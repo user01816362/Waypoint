@@ -74,17 +74,97 @@ function Read-MsixIdentity([string]$PackagePath) {
     }
 }
 
-function Get-PeMachine([string]$Path) {
+function Get-PeInfo([string]$Path) {
     $stream = [IO.File]::OpenRead($Path)
     try {
         $reader = [IO.BinaryReader]::new($stream)
         if ($stream.Length -lt 64) { return $null }
         $stream.Position = 0x3c
-        $peOffset = $reader.ReadInt32()
-        if ($peOffset -lt 64 -or $peOffset + 6 -gt $stream.Length) { return $null }
+        $peOffset = [int64]$reader.ReadUInt32()
+        if ($peOffset -lt 64 -or $peOffset + 24 -gt $stream.Length) { return $null }
         $stream.Position = $peOffset
         if ($reader.ReadUInt32() -ne 0x00004550) { return $null }
-        return $reader.ReadUInt16()
+        $machine = $reader.ReadUInt16()
+        $stream.Position = $peOffset + 6
+        $sectionCount = $reader.ReadUInt16()
+        $stream.Position = $peOffset + 20
+        $optionalHeaderSize = $reader.ReadUInt16()
+        $optionalHeaderOffset = $peOffset + 24
+        if ($optionalHeaderSize -lt 2 -or $optionalHeaderOffset + $optionalHeaderSize -gt $stream.Length) {
+            return [pscustomobject]@{ Machine = $machine; IsManagedAnyCpu = $false }
+        }
+
+        $stream.Position = $optionalHeaderOffset
+        $optionalHeaderMagic = $reader.ReadUInt16()
+        if ($optionalHeaderMagic -eq 0x010b) {
+            $numberOfDirectoriesOffset = 92
+            $dataDirectoriesOffset = 96
+        }
+        elseif ($optionalHeaderMagic -eq 0x020b) {
+            $numberOfDirectoriesOffset = 108
+            $dataDirectoriesOffset = 112
+        }
+        else {
+            return [pscustomobject]@{ Machine = $machine; IsManagedAnyCpu = $false }
+        }
+
+        if ($optionalHeaderSize -lt ($numberOfDirectoriesOffset + 4)) {
+            return [pscustomobject]@{ Machine = $machine; IsManagedAnyCpu = $false }
+        }
+        $stream.Position = $optionalHeaderOffset + $numberOfDirectoriesOffset
+        $directoryCount = $reader.ReadUInt32()
+        if ($directoryCount -lt 15 -or $optionalHeaderSize -lt ($dataDirectoriesOffset + (15 * 8))) {
+            return [pscustomobject]@{ Machine = $machine; IsManagedAnyCpu = $false }
+        }
+
+        # IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR is directory 14. Its RVA points
+        # to IMAGE_COR20_HEADER, whose Flags identify IL-only and 32-bit-only code.
+        $cliDirectoryOffset = $optionalHeaderOffset + $dataDirectoriesOffset + (14 * 8)
+        $stream.Position = $cliDirectoryOffset
+        $cliHeaderRva = $reader.ReadUInt32()
+        $cliHeaderSize = $reader.ReadUInt32()
+        if ($cliHeaderRva -eq 0 -or $cliHeaderSize -lt 20 -or $sectionCount -gt 96) {
+            return [pscustomobject]@{ Machine = $machine; IsManagedAnyCpu = $false }
+        }
+
+        $sectionTableOffset = $optionalHeaderOffset + $optionalHeaderSize
+        if ($sectionTableOffset + ([int64]$sectionCount * 40) -gt $stream.Length) {
+            return [pscustomobject]@{ Machine = $machine; IsManagedAnyCpu = $false }
+        }
+        $cliHeaderFileOffset = $null
+        for ($index = 0; $index -lt $sectionCount; $index++) {
+            $sectionOffset = $sectionTableOffset + ([int64]$index * 40)
+            $stream.Position = $sectionOffset + 8
+            $virtualSize = [uint64]$reader.ReadUInt32()
+            $virtualAddress = [uint64]$reader.ReadUInt32()
+            $rawSize = [uint64]$reader.ReadUInt32()
+            $rawOffset = [uint64]$reader.ReadUInt32()
+            $mappedSize = [Math]::Max($virtualSize, $rawSize)
+            $rva = [uint64]$cliHeaderRva
+            if ($rva -ge $virtualAddress -and $rva -lt ($virtualAddress + $mappedSize)) {
+                $delta = $rva - $virtualAddress
+                if ($delta + 20 -le $rawSize) {
+                    $candidate = $rawOffset + $delta
+                    if ($candidate + 20 -le [uint64]$stream.Length) {
+                        $cliHeaderFileOffset = [int64]$candidate
+                    }
+                }
+                break
+            }
+        }
+        if ($null -eq $cliHeaderFileOffset) {
+            return [pscustomobject]@{ Machine = $machine; IsManagedAnyCpu = $false }
+        }
+
+        $stream.Position = $cliHeaderFileOffset + 16
+        $cliFlags = $reader.ReadUInt32()
+        $ilOnly = ($cliFlags -band 0x00000001) -ne 0
+        $requires32Bit = ($cliFlags -band 0x00000002) -ne 0
+        $prefers32Bit = ($cliFlags -band 0x00020000) -ne 0
+        return [pscustomobject]@{
+            Machine = $machine
+            IsManagedAnyCpu = ($machine -eq 0x014c) -and $ilOnly -and -not $requires32Bit -and -not $prefers32Bit
+        }
     }
     finally {
         $stream.Dispose()
@@ -165,7 +245,8 @@ $coreDllPath = Join-Path $buildDirectory 'waypoint_desktop_ffi.dll'
 foreach ($requiredFile in @($executablePath, $coreDllPath)) {
     if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) { Stop-Package "required MSBuild release output is missing: $requiredFile" }
     if ([IO.File]::GetAttributes($requiredFile) -band [IO.FileAttributes]::ReparsePoint) { Stop-Package "release output must not be a symbolic link or reparse point: $requiredFile" }
-    if ((Get-PeMachine $requiredFile) -ne 0x8664) { Stop-Package "release output is not an x64 PE image: $requiredFile" }
+    $peInfo = Get-PeInfo $requiredFile
+    if ($null -eq $peInfo -or $peInfo.Machine -ne 0x8664) { Stop-Package "release output is not an x64 PE image: $requiredFile" }
 }
 
 $cargoVersion = Get-WorkspaceVersion (Join-Path $repoRoot 'Cargo.toml')
@@ -228,7 +309,11 @@ try {
     }
 
     foreach ($file in $portableFiles | Where-Object { [IO.Path]::GetExtension($_.Path) -in @('.exe', '.dll') }) {
-        if ((Get-PeMachine $file.Path) -ne 0x8664) { Stop-Package "portable runtime includes a non-x64 PE image: $($file.RelativePath)" }
+        $peInfo = Get-PeInfo $file.Path
+        if ($null -eq $peInfo -or ($peInfo.Machine -ne 0x8664 -and -not $peInfo.IsManagedAnyCpu)) {
+            $machine = if ($null -eq $peInfo) { 'not a valid PE image' } else { '0x{0:x4}' -f $peInfo.Machine }
+            Stop-Package "portable runtime includes an incompatible PE image ($machine): $($file.RelativePath)"
+        }
     }
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
