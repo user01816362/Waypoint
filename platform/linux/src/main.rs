@@ -633,10 +633,7 @@ fn build_alert_dialog(
     default_button: i32,
 ) -> AlertDialog {
     let button_labels = buttons.iter().map(String::as_str).collect::<Vec<_>>();
-    let dialog = AlertDialog::builder()
-        .message(title)
-        .detail(detail)
-        .build();
+    let dialog = AlertDialog::builder().message(title).detail(detail).build();
     dialog.set_buttons(&button_labels);
     dialog.set_cancel_button(0);
     dialog.set_default_button(default_button);
@@ -774,16 +771,14 @@ fn import_profile(
             match manager
                 .request(json!({"type": "preview-profile-import", "archive_json": archive}))
             {
-                Ok(preview) => {
-                    show_import_review(
-                        &parent_for_callback,
-                        &manager,
-                        &list,
-                        &status,
-                        preview,
-                        archive,
-                    )
-                }
+                Ok(preview) => show_import_review(
+                    &parent_for_callback,
+                    &manager,
+                    &list,
+                    &status,
+                    preview,
+                    archive,
+                ),
                 Err(error) => status.set_text(&error),
             }
         },
@@ -862,9 +857,8 @@ fn show_import_review(
                     .as_nanos();
                 Some(json!({"type": "keep-both", "new_id": format!("imported-{nonce}")}))
             }
-            Some(2) if existing_revision.is_some() => existing_revision.map(|revision| {
-                json!({"type": "replace-existing", "expected_revision": revision})
-            }),
+            Some(2) if existing_revision.is_some() => existing_revision
+                .map(|revision| json!({"type": "replace-existing", "expected_revision": revision})),
             Some(1) if existing_revision.is_none() => Some(json!({"type": "use-archive-id"})),
             _ => None,
         };
