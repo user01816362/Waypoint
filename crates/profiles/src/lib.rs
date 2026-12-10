@@ -231,7 +231,7 @@ impl FileProfileStore {
                 });
             }
         }
-        summaries.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+        summaries.sort_by_cached_key(|summary| summary.name.to_lowercase());
         Ok(summaries)
     }
 
