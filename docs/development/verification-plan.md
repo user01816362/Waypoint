@@ -21,7 +21,7 @@ For each game build × OS × CPU × runtime × loader cell:
 
 ## UI checks per desktop OS
 
-Verify native controls, keyboard navigation, native dialogs, accessibility labels, screen-reader behavior, text scaling, high contrast, reduced motion, RTL layout, update prompts, package size, and app signing/distribution. The launcher and in-game menu have separate checks.
+Verify native controls, keyboard navigation, native dialogs, accessibility labels, VoiceOver/Narrator/Orca behavior as applicable, IME composition/candidate input, focus restoration after dialogs, text scaling, high contrast, reduced motion, RTL layout, update prompts, package size, and app signing/distribution. Build with deprecation warnings denied for Waypoint-owned code. The launcher and in-game menu have separate checks; a canvas overlay is not assumed to expose native screen-reader semantics.
 
 ## Performance evidence
 

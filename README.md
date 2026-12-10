@@ -24,6 +24,7 @@ GitHub repository: [user01816362/Waypoint](https://github.com/user01816362/Waypo
 - [Architecture](docs/architecture/overview.md): manager, Rust core, game adapter, and payload boundaries.
 - [UI and UX](docs/architecture/ui-ux.md): launcher navigation, user journeys, native shell behavior, and overlay acceptance.
 - [Loading and injection](docs/architecture/loading-and-injection.md): loader boundaries, evidence, and Rust-only runtime release gate.
+- [App updates](docs/architecture/app-updates.md): stable/nightly channels, package integrity, and rollback behavior.
 - [Operating modes and onboarding](docs/onboarding-and-modes.md): Vanilla, Modded, Offline, Recovery, and skip/resume setup.
 - [Supported platform matrix](docs/reference/supported-platforms.md): intended platforms and verification state.
 - [Documentation index](docs/README.md): specs, architecture, guides, and references.

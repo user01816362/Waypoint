@@ -34,6 +34,8 @@ Keep the selected game and profile visible in the shell. Keep the current mode v
 
 Every long-running action displays a named stage, progress when measurable, cancel availability, and a persistent result. A failed action gives the next safe action, not only a generic toast. Destructive profile/file restoration requires a preview and explicit confirmation.
 
+Always design explicit empty and failure states: no detected game; game found but unsupported; conflicting runtime evidence; no catalog results; stale/offline catalog; interrupted or partial download; dependency/conflict resolution blocked; cancelled operation; update deferred; rollback complete; and recovery-required. Each state names the reason, safe next action, and whether any files changed. Import previews identify duplicate profile/package IDs and let the user keep, replace after backup, or cancel; never silently merge or overwrite.
+
 ## Visual and interaction rules
 
 - Follow each OS's conventions for window chrome, navigation, dialogs, context menus, shortcuts, and focus traversal.
@@ -42,6 +44,7 @@ Every long-running action displays a named stage, progress when measurable, canc
 - Keep keyboard navigation, visible focus, accessible names/roles, large text, high contrast, reduced motion, IME/text entry, and RTL layout in scope.
 - Externalize strings and allow text expansion. Avoid fixed-width text layouts and unlabeled icon-only actions.
 - Test launcher and overlay separately. Overlay checks cover toggle, focus/input capture, keyboard navigation, categories, settings state, per-profile values, safe defaults, and clean exit.
+- Validate overlay accessibility semantics separately from launcher assistive technology support; do not infer that an in-game canvas has native screen-reader access.
 
 ## Platform-specific ownership
 

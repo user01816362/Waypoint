@@ -1,5 +1,10 @@
 {
   "schema_version": 1,
   "release_platforms": ["windows-x86_64", "macos-arm64", "linux-x86_64"],
+  "build_targets": [
+    {"release_platform": "windows-x86_64", "runner": "windows-2025", "rust_target": "x86_64-pc-windows-msvc", "host_target": "x86_64-pc-windows-msvc"},
+    {"release_platform": "macos-arm64", "runner": "macos-26", "rust_target": "aarch64-apple-darwin", "host_target": "aarch64-apple-darwin"},
+    {"release_platform": "linux-x86_64", "runner": "ubuntu-26.04", "rust_target": "x86_64-unknown-linux-gnu", "host_target": "x86_64-unknown-linux-gnu"}
+  ],
   "cells": []
 }

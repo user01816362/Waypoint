@@ -24,6 +24,7 @@ Waypoint is in a documentation-first planning stage. Read the product scope and 
 - Support only exact game/build/OS/CPU/runtime/loader combinations with recorded runtime evidence. Unknown or conflicting evidence fails closed.
 - The Rust-only game-load path is a release blocker until verified. Do not hide that gap with a different managed or instrumentation stack.
 - Read current source and authoritative docs before asserting implementation, compatibility, API support, or performance.
+- Before using or changing a library/platform API, consult current official documentation through Context7 where available; record the source and version/date for platform decisions. Use stable APIs only and treat deprecation warnings in Waypoint-owned code as errors. Do not call an API current merely because an older report uses it.
 - Make one source of truth per product decision. Update the canonical spec and link to it; do not duplicate requirements across docs.
 - Assign one writer per file when delegating. Review all agent output and the final diff yourself.
 - Report only checks actually performed. Never label code `Verified` from a source review or compile alone.

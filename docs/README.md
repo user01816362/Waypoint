@@ -11,6 +11,7 @@
 - [System overview](architecture/overview.md)
 - [Desktop and in-game UI/UX](architecture/ui-ux.md)
 - [Game loading and injection boundary](architecture/loading-and-injection.md)
+- [Waypoint app updates](architecture/app-updates.md)
 - [Game adapter contract](architecture/game-adapter-contract.md)
 - [Package transactions and recovery](architecture/package-transactions.md)
 - [Repository layout](architecture/repository-layout.md)

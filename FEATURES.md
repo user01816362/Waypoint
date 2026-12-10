@@ -8,8 +8,8 @@ The detailed boundaries and the Rust-only integration release gate are in [the f
 
 | ID | Feature | First-release acceptance |
 |---|---|---|
-| WP-F01 | Supported-game registry | Record game/build, OS, CPU, runtime, loader/payload, launch route, graphics/input path, verification date, and limitations for every supported combination. |
-| WP-F02 | Smart discovery | Read known launcher metadata and known install locations; provide manual path selection; validate game identity using visible evidence. Discovery never modifies files. |
+| WP-F01 | Supported-game registry | Record game/build, OS, CPU, runtime, loader/payload, native/Proton/Wine execution environment and process namespace, launch route, graphics/input path, verification date, and limitations for every supported combination. |
+| WP-F02 | Smart discovery | Read known launcher metadata and known install locations; provide manual path selection; validate game identity using visible evidence. Show identity detection separately from runtime/loader support. Discovery never modifies files. |
 | WP-F03 | Compatibility status | Show `source-reviewed`, `build-verified`, `runtime-verified`, or `unsupported`. Only runtime-verified combinations can use Modded launch. |
 | WP-F04 | Multiple installations | Save and switch among verified installations and their profiles. Unknown or conflicting evidence stops the modded path. |
 
@@ -17,10 +17,10 @@ The detailed boundaries and the Rust-only integration release gate are in [the f
 
 | ID | Feature | First-release acceptance |
 |---|---|---|
-| WP-F05 | Catalog search | Browse/search approved catalogs; show mod ID, author, source, versions, supported game/runtime, dependencies, conflicts, description, and release notes when provided. Cache metadata for offline display. |
+| WP-F05 | Catalog search | Browse/search approved catalogs; show mod ID, author, source, versions, supported game/runtime, dependencies, conflicts, description/readme, and release notes when provided. Cache metadata for offline display. |
 | WP-F06 | Local package import | Accept only documented archive formats; preview identity, files, source, and compatibility before install. |
 | WP-F07 | Dependency-aware mod lifecycle | Install, enable, disable, update one/all, pin or ignore versions, and uninstall. Resolve dependencies and report conflicts before applying. |
-| WP-F08 | Isolated profiles | Create, select, clone, rename, export, import, restore, and delete profiles. Keep enabled mods, versions, config, and load order isolated per profile. |
+| WP-F08 | Isolated profiles | Create, select, clone, rename, export, import, restore, and delete profiles. Preview imports and resolve duplicate/conflicting profile IDs before applying. Confirm destructive changes. Keep enabled mods, versions, config, and load order isolated; never modify game saves. |
 | WP-F09 | Load order | Show and edit order only when the selected adapter can enforce it; explain dependency ordering and file conflicts. |
 | WP-F10 | Configuration editor | Offer typed controls for supported schemas, text-editor fallback, unsaved-change prompts, restore defaults, and profile-scoped config. |
 | WP-F11 | Profile sharing and sync | Export/import a versioned profile archive. Support an optional user-selected sync folder with revision tracking and conflict copies; never silently replace a newer profile. No account is required. |
@@ -43,13 +43,13 @@ The detailed boundaries and the Rust-only integration release gate are in [the f
 | WP-F18 | Safe installs and recovery | Validate paths, archive entries, file sizes, hashes, and package ownership. Stage changes, back up affected files, commit after validation, recover interrupted transactions, and roll back failures. |
 | WP-F19 | Offline mode | Manage local profiles and cached catalogs/packages when offline; label remote status as stale and never imply it is current. |
 | WP-F20 | Recovery mode | Inspect incomplete operations, restore known-good files, disable the modded route, and open diagnostics. Preview changes and confirm destructive restoration. |
-| WP-F21 | Update status | Separate Waypoint, catalog, loader, payload, and mod updates. Show source/version/release notes/progress/result/restart requirement; ask before non-critical updates and preserve rollback. |
+| WP-F21 | Update status | Separate stable/nightly Waypoint app updates from catalog, loader, payload, and mod updates. Verify signed update metadata and package integrity before apply. Show source/version/release notes/progress/result/restart requirement; allow defer/retry; recover or roll back failed app updates without changing game-support status. |
 | WP-F22 | Diagnostics | Show timestamped operation states, stable error codes, manager/loader logs when available, and a previewable redacted support bundle. Telemetry is not required. |
 | WP-F23 | Onboarding | Offer welcome, game selection/verification, profile setup, package review, and ready state. Skip, close, resume, and reset without deleting profiles. |
 | WP-F24 | Accessibility and localization readiness | Keyboard operation, visible focus, accessible names/roles, large text/high contrast support, state not communicated by color alone, externalized strings, text expansion, and RTL-ready layout. Verify launcher and overlay separately. |
 | WP-F25 | Appearance and navigation | System/light/dark theme, UI scaling, searchable lists, configurable shortcuts with conflict checks, and visible shortcut hints. Respect reduced-motion/high-contrast preferences when supported. |
 | WP-F26 | Native desktop controls | Use WinUI 3/C++/WinRT on Windows, SwiftUI/AppKit on macOS, and GTK 4 on Linux. Keep OS shells isolated and call the Rust core through a versioned C ABI. Production builds omit web, webview, TUI, HTML, and browser features. |
-| WP-F27 | Signed distribution and app updates | Provide per-OS packages with platform signing where available; show version and update status; keep profiles intact and recover interrupted app updates. |
+| WP-F27 | Signed distribution and app updates | Provide installable per-OS packages with platform signing/notarization where available; show stable channel by default with explicit nightly opt-in; verify integrity/provenance; preserve profiles and recover interrupted app updates. |
 
 ## Release exclusions
 

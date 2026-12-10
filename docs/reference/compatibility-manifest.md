@@ -6,6 +6,8 @@ The machine-readable release matrix is [`support/compatibility.json`](../../supp
 
 ## Required fields
 
+The root object contains `schema_version`, `release_platforms`, `build_targets`, and `cells`. `build_targets` maps each release key to the pinned GitHub runner image and Rust target triple. CI asserts the actual runner host and builds the declared target; runtime verification remains separate.
+
 | Field | Purpose |
 |---|---|
 | `schema_version` | Version the manifest format independently of the app |
@@ -15,13 +17,14 @@ The machine-readable release matrix is [`support/compatibility.json`](../../supp
 | `os` / `os_version` | Platform and tested OS baseline |
 | `cpu` | Exact CPU architecture and process bitness |
 | `engine` / `runtime` | Engine and backend, such as Unity Mono or IL2CPP, only when verified |
+| `execution_environment` / `process_namespace` | Native vs Proton/Wine and the process/filesystem namespace in which the game executes |
 | `graphics_api` | Render integration target for the in-game menu |
 | `loader_id` / `loader_version` | Exact supported loader or native adapter |
 | `payload_id` / `payload_version` | Expected Waypoint payload identity and version |
 | `launch_route` | Verified launcher/process hand-off |
 | `capabilities` | Supported install, ordering, config, reload, and shutdown behaviors |
 | `artifacts` | Source, version, hash/signature, destination, and owned files |
-| `status` | One of the defined support labels |
+| `status` | One of `source-reviewed`, `build-verified`, `runtime-verified`, or `unsupported` |
 | `verified_on` / `evidence_ref` | Date and review/test record |
 | `limitations` | Known unsupported behaviors and user-facing explanation |
 

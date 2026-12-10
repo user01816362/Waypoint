@@ -23,6 +23,7 @@ Waypoint/
 │   ├── manager-platform/              # discovery, paths, process launch, OS capabilities
 │   ├── runtime-contract/              # adapter/payload lifecycle contracts
 │   ├── diagnostics/                   # structured, redacted diagnostics
+│   ├── desktop-ui-contract/           # stable UI-facing commands and view state
 │   └── overlay-ui/                    # game-menu state/view only
 ├── adapters/
 │   ├── games/<game-id>/               # game/build-specific adapter
@@ -37,6 +38,8 @@ Waypoint/
 ├── src/                               # empty migration scaffold until workspace starts
 └── docs/{product,architecture,decisions,reference,user-guide,development}/
 ```
+
+The first implementation crate is `crates/compatibility`; the remaining members are added when their contracts are ready. Do not create empty workspace crates just to mirror this diagram.
 
 ## Ownership rules
 
