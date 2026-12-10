@@ -12,7 +12,7 @@
 
 - [ ] Native Rust payload path passes the integration gate in [ADR-0002](decisions/ADR-0002-runtime-loading.md).
 - [ ] Each support-matrix row has runtime evidence, not only source/CI/build evidence.
-- [ ] Vanilla, Modded, Offline, and Recovery flows pass on every claimed cell.
+- [ ] Standard and Modded launch routes, Offline use, and Recovery flows pass on every claimed cell.
 - [ ] No managed project payload or browser-based desktop UI is included in Waypoint artifacts.
 - [ ] General-purpose process instrumentation, anti-cheat/DRM bypass, stealth, and security-policy bypass are absent from the player release.
 
@@ -20,7 +20,7 @@
 
 - [ ] Package identity, hashes/signatures, archive paths, destination roots, and ownership manifests are checked.
 - [ ] Interrupted install/update recovery and rollback pass.
-- [ ] Restore-vanilla does not delete unmanaged or user-changed files.
+- [ ] Restoring the original game state does not delete unmanaged or user-changed files.
 - [ ] Profile import/export and sync conflict handling preserve both revisions.
 
 ## UI and support

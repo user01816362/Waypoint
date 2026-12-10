@@ -30,7 +30,7 @@ The detailed boundaries and the Rust-only integration release gate are in [the f
 
 | ID | Feature | First-release acceptance |
 |---|---|---|
-| WP-F13 | Vanilla launch | Launch through the normal game route with Waypoint's payload disabled or restored; show the resulting state. |
+| WP-F13 | Standard launch | Launch through the normal game route with Waypoint's payload disabled or restored; show the resulting state. |
 | WP-F14 | Modded launch | Launch the selected supported adapter and active profile. Do not report success until the expected payload confirms readiness. |
 | WP-F15 | Loader and payload management | Detect, install, update, repair, disable, and remove only adapter-declared files; verify versions/hashes and keep rollback data. |
 | WP-F16 | Game-specific menu | Provide a toggleable Rust menu for the first verified game with configurable hotkey, categories, keyboard navigation, visible settings state, per-profile values, safe defaults, and clean exit. |

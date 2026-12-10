@@ -9,7 +9,7 @@ Use Diátaxis to match the reader's task:
 | Type | Reader need | Waypoint example |
 |---|---|---|
 | Tutorial | Learn through a guided first result | Set up one supported game and launch a profile |
-| How-to | Complete or recover a task | Update a mod, switch profiles, restore vanilla files |
+| How-to | Complete or recover a task | Update a mod, switch profiles, restore original game files |
 | Explanation | Understand why the system behaves this way | Runtime adapter boundary and platform differences |
 | Reference | Look up exact facts | Compatibility matrix, manifest fields, settings, error codes |
 

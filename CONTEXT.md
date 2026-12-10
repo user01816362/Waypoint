@@ -16,6 +16,10 @@ _Avoid_: General game support when only one combination has been verified.
 An isolated set of package versions, enabled states, load order, and package configuration for a game installation.
 _Avoid_: Modpack when referring to the editable local state.
 
+**Standard launch**:
+A launch through the game's normal route, with Waypoint's payload disabled or restored.
+_Avoid_: Default launch.
+
 **Mod package**:
 A versioned installable game extension identified by package ID and provenance.
 _Avoid_: Mod when the package artifact and its installed state need to be distinguished.

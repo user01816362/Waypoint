@@ -18,7 +18,7 @@ Waypoint removes only files listed in its ownership manifest. If a file changed 
 
 ## Recovery guarantees
 
-- Vanilla restoration uses the adapter's explicit ownership manifest and backup baseline.
+- Restoring the original game state uses the adapter's explicit ownership manifest and backup baseline.
 - Recovery previews affected files before destructive operations.
 - User data and save files are not part of mod-file rollback by default.
 - If rollback cannot complete, mark `recovery-required`, preserve remaining backups, and provide actionable diagnostics.

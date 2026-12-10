@@ -40,12 +40,12 @@
 "library.verified_support_count" = "Runtime-verified support combinations: %1$@";
 "library.modded_launch_unavailable" = "Modded launch is unavailable until a game adapter passes the full runtime checks.";
 
-/* Launch modes. */
-"mode.vanilla" = "Vanilla";
-"mode.modded" = "Modded";
-"mode.offline" = "Offline";
-"mode.recovery" = "Recovery";
-"mode.accessibility" = "%1$@: %2$@";
+/* Launch routes and manager states. */
+"route.standard" = "Standard launch";
+"route.modded" = "Modded launch";
+"state.offline" = "Offline";
+"state.recovery" = "Recovery";
+"availability.accessibility" = "%1$@: %2$@";
 
 /* Setup and onboarding. */
 "onboarding.title" = "Setup";

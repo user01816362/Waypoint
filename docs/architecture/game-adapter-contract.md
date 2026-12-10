@@ -10,7 +10,7 @@ Each adapter is a versioned declaration for one game/load route. It does not tur
 - OS version range, CPU architecture, engine/runtime backend, graphics API, and launch type.
 - Detection evidence sources and the confidence/contradiction rules used for each fact.
 - Loader/payload identifiers, pinned versions, hashes/signatures, and owned files.
-- Install, update, disable, remove, repair, rollback, and restore-vanilla behavior.
+- Install, update, disable, remove, repair, rollback, and original game-state restoration behavior.
 - Runtime-ready handshake and expected payload identity.
 - Menu rendering/input integration, thread requirements, and shutdown contract.
 - Supported profile/config/load-order capabilities.

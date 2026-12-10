@@ -13,7 +13,7 @@ For each game build × OS × CPU × runtime × loader cell:
 3. Create/select a profile and inspect catalog metadata.
 4. Install a package into staging; verify hash/path checks, ownership manifest, and rollback after forced failure.
 5. Enable/update/remove a mod and confirm only owned files change.
-6. Launch Vanilla and Modded; require a positive payload-ready acknowledgement for Modded.
+6. Launch through the Standard and Modded routes; require a positive payload-ready acknowledgement for Modded.
 7. Open/close the in-game menu, exercise keyboard/input/focus, and verify game state remains stable.
 8. Exit normally and through a failed launch; inspect logs and restore/recovery state.
 9. Test offline behavior, stale metadata, profile import/export, and sync conflict preservation.

@@ -229,10 +229,10 @@ struct ContentView: View {
                     Text(waypointString("library.modded_launch_unavailable"))
                         .foregroundStyle(.secondary)
                     HStack {
-                        modeBadge(waypointString("mode.vanilla"), available: false)
-                        modeBadge(waypointString("mode.modded"), available: false)
-                        modeBadge(waypointString("mode.offline"), available: true)
-                        modeBadge(waypointString("mode.recovery"), available: false)
+                        availabilityBadge(waypointString("route.standard"), available: false)
+                        availabilityBadge(waypointString("route.modded"), available: false)
+                        availabilityBadge(waypointString("state.offline"), available: true)
+                        availabilityBadge(waypointString("state.recovery"), available: false)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -369,13 +369,13 @@ struct ContentView: View {
         }
     }
 
-    private func modeBadge(_ title: String, available: Bool) -> some View {
+    private func availabilityBadge(_ title: String, available: Bool) -> some View {
         Label(title, systemImage: available ? "checkmark.circle" : "minus.circle")
             .font(.caption)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.quaternary, in: Capsule())
-            .accessibilityLabel(waypointString("mode.accessibility", title, waypointString(available ? "common.available" : "common.unavailable")))
+            .accessibilityLabel(waypointString("availability.accessibility", title, waypointString(available ? "common.available" : "common.unavailable")))
     }
 
     private func edit(_ profile: ProfileSummary, mode: ProfileEditMode) {

@@ -8,7 +8,7 @@ Waypoint is a cross-platform game mod manager in development. It is being built 
 - **Profiles:** create, copy, switch, import, and export isolated mod setups with their own settings.
 - **Mods and catalogs:** browse packages, inspect versions and dependencies, work offline with cached information, and manage updates.
 - **Safe changes:** review package contents, apply changes through recoverable transactions, and restore files managed by Waypoint.
-- **Launch and recovery:** use vanilla, modded, offline, and recovery modes when the selected game integration supports them.
+- **Launch and recovery:** play normally or with a supported mod setup, work offline, and recover interrupted changes.
 - **Diagnostics:** review operation history and prepare a redacted support report.
 - **Native desktop experience:** use platform controls on Windows, macOS, and Linux, with keyboard and accessibility support.
 - **Game menu:** provide a separate in-game menu for each game integration that has been verified.

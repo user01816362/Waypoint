@@ -22,13 +22,13 @@ Use task-based navigation with these primary areas:
 5. **Activity and diagnostics:** operation progress/history, actionable errors, relevant manager/loader logs, and previewable support export.
 6. **Settings and help:** appearance, scale, shortcuts, onboarding resume/reset, supported-platform details, and user help.
 
-Keep the selected game and profile visible in the shell. Keep the current mode visible whenever it changes launch or package behavior. Show compatibility summary first; expose detailed executable/runtime evidence and full logs in a detail view.
+Keep the selected game and profile visible in the shell. Keep the active launch route visible when it changes game launch behavior. Show compatibility summary first; expose detailed executable/runtime evidence and full logs in a detail view.
 
 ## Core journeys and states
 
 - **First run:** explain support boundaries → known-install discovery or folder picker → compatibility result → choose/create profile → review loader/file changes → apply or defer → ready state. Skip, close, resume, and explicit reset remain available without deleting profiles or saves.
 - **Install/update:** select package → show source/version/dependencies/conflicts/files and trust/hash status → review plan → stage with progress/cancel → commit → show result and rollback/retry action.
-- **Launch:** choose Vanilla or Modded → show game/profile/loader and effect → launch → show process and payload lifecycle → report ready only after adapter acknowledgement.
+- **Launch:** show **Play** as the default action; offer a Standard or Modded route choice only when needed → show the game/profile/loader and effect → launch → show process and payload lifecycle → report ready only after adapter acknowledgement.
 - **Recovery:** identify pending transaction → preview affected owned files/backups → confirm restore → report complete or recovery-required with diagnostics.
 - **Offline:** preserve local profile and cached catalog use; mark remote information stale and disable only network-dependent actions.
 

@@ -160,17 +160,15 @@ impl Default for OnboardingRecord {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum ManagerMode {
-    Vanilla,
+pub enum LaunchRoute {
+    Standard,
     Modded,
-    Offline,
-    Recovery,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ModeAvailability {
-    pub vanilla: bool,
+pub struct CapabilityAvailability {
+    pub standard: bool,
     pub modded: bool,
     pub offline: bool,
     pub recovery: bool,
@@ -190,16 +188,16 @@ pub enum ModdedUnavailableReason {
     PayloadNotVerified,
 }
 
-/// Derive user-visible modes from observed capabilities and exact runtime
+/// Derive user-visible capabilities from observed evidence and exact runtime
 /// evidence. A generic manager never treats unknown compatibility as support.
-pub fn mode_availability(
+pub fn capability_availability(
     game_identified: bool,
-    vanilla_launch_route_known: bool,
+    standard_launch_route_known: bool,
     support: &SupportDecision,
     adapter_can_launch: bool,
     payload_ready_channel_verified: bool,
     has_pending_recovery: bool,
-) -> ModeAvailability {
+) -> CapabilityAvailability {
     let mut modded_reasons = Vec::new();
     if !game_identified {
         modded_reasons.push(ModdedUnavailableReason::GameNotIdentified);
@@ -242,8 +240,8 @@ pub fn mode_availability(
     }
     modded_reasons.sort();
     modded_reasons.dedup();
-    ModeAvailability {
-        vanilla: game_identified && vanilla_launch_route_known,
+    CapabilityAvailability {
+        standard: game_identified && standard_launch_route_known,
         modded: modded_reasons.is_empty(),
         offline: true,
         recovery: has_pending_recovery,
@@ -266,7 +264,7 @@ pub enum LaunchState {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LaunchLifecycle {
-    mode: ManagerMode,
+    route: LaunchRoute,
     state: LaunchState,
 }
 
@@ -278,8 +276,8 @@ pub struct LaunchCoordinator {
 impl LaunchCoordinator {
     pub fn start(
         &mut self,
-        mode: ManagerMode,
-        availability: &ModeAvailability,
+        route: LaunchRoute,
+        availability: &CapabilityAvailability,
     ) -> Result<(), ApplicationError> {
         if self
             .active
@@ -288,7 +286,7 @@ impl LaunchCoordinator {
         {
             return Err(ApplicationError::LaunchAlreadyActive);
         }
-        self.active = Some(LaunchLifecycle::new(mode, availability)?);
+        self.active = Some(LaunchLifecycle::new(route, availability)?);
         self.active
             .as_mut()
             .ok_or(ApplicationError::LaunchAlreadyActive)?
@@ -305,19 +303,19 @@ impl LaunchCoordinator {
 }
 
 impl LaunchLifecycle {
-    pub fn new(mode: ManagerMode, available: &ModeAvailability) -> Result<Self, ApplicationError> {
-        let is_available = match mode {
-            ManagerMode::Vanilla => available.vanilla,
-            ManagerMode::Modded => available.modded,
-            ManagerMode::Offline | ManagerMode::Recovery => {
-                return Err(ApplicationError::NotLaunchMode);
-            }
+    pub fn new(
+        route: LaunchRoute,
+        available: &CapabilityAvailability,
+    ) -> Result<Self, ApplicationError> {
+        let is_available = match route {
+            LaunchRoute::Standard => available.standard,
+            LaunchRoute::Modded => available.modded,
         };
         if !is_available {
-            return Err(ApplicationError::ModeUnavailable(mode));
+            return Err(ApplicationError::LaunchRouteUnavailable(route));
         }
         Ok(Self {
-            mode,
+            route,
             state: LaunchState::Idle,
         })
     }
@@ -326,31 +324,31 @@ impl LaunchLifecycle {
         self.state
     }
 
-    pub fn mode(&self) -> ManagerMode {
-        self.mode
+    pub fn route(&self) -> LaunchRoute {
+        self.route
     }
 
     pub fn transition(&mut self, next: LaunchState) -> Result<(), ApplicationError> {
         let allowed = matches!(
-            (self.mode, self.state, next),
+            (self.route, self.state, next),
             (_, LaunchState::Idle, LaunchState::StartingManagerRoute)
                 | (
-                    ManagerMode::Vanilla,
+                    LaunchRoute::Standard,
                     LaunchState::StartingManagerRoute,
                     LaunchState::Ready
                 )
                 | (
-                    ManagerMode::Modded,
+                    LaunchRoute::Modded,
                     LaunchState::StartingManagerRoute,
                     LaunchState::StartingLoader,
                 )
                 | (
-                    ManagerMode::Modded,
+                    LaunchRoute::Modded,
                     LaunchState::StartingLoader,
                     LaunchState::WaitingForPayload,
                 )
                 | (
-                    ManagerMode::Modded,
+                    LaunchRoute::Modded,
                     LaunchState::WaitingForPayload,
                     LaunchState::Ready,
                 )
@@ -527,8 +525,7 @@ pub enum ApplicationError {
     UnexpectedOnboardingAction,
     SelectionRequired(&'static str),
     ReviewRequired,
-    NotLaunchMode,
-    ModeUnavailable(ManagerMode),
+    LaunchRouteUnavailable(LaunchRoute),
     LaunchAlreadyActive,
     InvalidLaunchTransition { from: LaunchState, to: LaunchState },
     InvalidOperationId,
@@ -550,11 +547,8 @@ impl fmt::Display for ApplicationError {
             Self::ReviewRequired => {
                 formatter.write_str("review the planned setup changes before continuing")
             }
-            Self::NotLaunchMode => {
-                formatter.write_str("offline and recovery are not game launch modes")
-            }
-            Self::ModeUnavailable(mode) => {
-                write!(formatter, "{mode:?} mode is unavailable for this game")
+            Self::LaunchRouteUnavailable(route) => {
+                write!(formatter, "{route:?} launch is unavailable for this game")
             }
             Self::LaunchAlreadyActive => formatter.write_str("a game launch is already active"),
             Self::InvalidLaunchTransition { from, to } => write!(
@@ -646,15 +640,15 @@ mod tests {
 
     #[test]
     fn launch_lifecycle_rejects_early_success_and_tracks_payload_readiness() {
-        let available = ModeAvailability {
-            vanilla: true,
+        let available = CapabilityAvailability {
+            standard: true,
             modded: true,
             offline: true,
             recovery: false,
             modded_reasons: Vec::new(),
         };
         let mut launch =
-            LaunchLifecycle::new(ManagerMode::Modded, &available).expect("create modded launch");
+            LaunchLifecycle::new(LaunchRoute::Modded, &available).expect("create modded launch");
         assert!(launch.transition(LaunchState::Ready).is_err());
         launch
             .transition(LaunchState::StartingManagerRoute)
@@ -676,8 +670,8 @@ mod tests {
 
     #[test]
     fn launch_coordinator_blocks_duplicate_launches_until_exit() {
-        let available = ModeAvailability {
-            vanilla: true,
+        let available = CapabilityAvailability {
+            standard: true,
             modded: false,
             offline: true,
             recovery: false,
@@ -685,10 +679,10 @@ mod tests {
         };
         let mut coordinator = LaunchCoordinator::default();
         coordinator
-            .start(ManagerMode::Vanilla, &available)
+            .start(LaunchRoute::Standard, &available)
             .expect("start first launch");
         assert_eq!(
-            coordinator.start(ManagerMode::Vanilla, &available),
+            coordinator.start(LaunchRoute::Standard, &available),
             Err(ApplicationError::LaunchAlreadyActive)
         );
         coordinator
@@ -707,7 +701,7 @@ mod tests {
             .transition(LaunchState::Exited)
             .expect("game exited");
         coordinator
-            .start(ManagerMode::Vanilla, &available)
+            .start(LaunchRoute::Standard, &available)
             .expect("start after exit");
     }
 
@@ -740,12 +734,12 @@ mod tests {
         let decision = SupportDecision::Unsupported {
             reasons: vec![UnsupportedReason::NoExactCell],
         };
-        let modes = mode_availability(true, true, &decision, true, true, false);
-        assert!(modes.vanilla);
-        assert!(!modes.modded);
-        assert!(modes.offline);
+        let availability = capability_availability(true, true, &decision, true, true, false);
+        assert!(availability.standard);
+        assert!(!availability.modded);
+        assert!(availability.offline);
         assert!(
-            modes
+            availability
                 .modded_reasons
                 .contains(&ModdedUnavailableReason::NoExactCompatibilityCell)
         );
