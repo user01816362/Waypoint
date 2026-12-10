@@ -307,6 +307,27 @@ jobs:
           echo "$RUNNER_TEMP/waypoint-appimage-tools" >> "$GITHUB_PATH"
           echo 'APPIMAGE_EXTRACT_AND_RUN=1' >> "$GITHUB_ENV"
           echo "APPIMAGETOOL_RUNTIME_FILE=$RUNNER_TEMP/waypoint-appimage-tools/runtime-x86_64" >> "$GITHUB_ENV"
+      - name: Install checksum-pinned AppRun v2.0.0 assets
+        if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset_dir="$RUNNER_TEMP/waypoint-appimage-tools/apprun-v2.0.0"
+          install -d "$asset_dir"
+          curl --fail --location --retry 3 \
+            'https://github.com/AppImageCrafters/AppRun/releases/download/v2.0.0/AppRun-Release-x86_64' \
+            -o "$asset_dir/AppRun-Release-x86_64"
+          printf '%s  %s\n' \
+            'c74e7e3a085c624260f0d144c02968d00fa9383f5d7fc46b32f1dc80d371d7ff' \
+            "$asset_dir/AppRun-Release-x86_64" | sha256sum --check
+          curl --fail --location --retry 3 \
+            'https://github.com/AppImageCrafters/AppRun/releases/download/v2.0.0/libapprun_hooks-Release-x86_64.so' \
+            -o "$asset_dir/libapprun_hooks-Release-x86_64.so"
+          printf '%s  %s\n' \
+            '1f64dd2161be3242f106c891b2daf27bbdd2103c20b28f57f61a56cdccb1eb6a' \
+            "$asset_dir/libapprun_hooks-Release-x86_64.so" | sha256sum --check
+          echo "WAYPOINT_APPRUN_BINARY=$asset_dir/AppRun-Release-x86_64" >> "$GITHUB_ENV"
+          echo "WAYPOINT_APPRUN_HOOKS=$asset_dir/libapprun_hooks-Release-x86_64.so" >> "$GITHUB_ENV"
       - name: Install current stable Rust toolchain
         shell: bash
         run: |
@@ -389,7 +410,7 @@ jobs:
           $msixFiles = @(Get-ChildItem -LiteralPath $packageDirectory -Filter '*.msix' -File -Recurse)
           if ($msixFiles.Count -ne 1) { throw "Expected one unsigned MSIX under $packageDirectory; found $($msixFiles.Count)." }
           "WAYPOINT_WINDOWS_MSIX=$($msixFiles[0].FullName)" >> $env:GITHUB_ENV
-          "WAYPOINT_WINDOWS_BUILD_DIR=$(Join-Path $env:GITHUB_WORKSPACE 'platform/windows/x64/Release')" >> $env:GITHUB_ENV
+          "WAYPOINT_WINDOWS_BUILD_DIR=$(Join-Path $env:GITHUB_WORKSPACE 'platform/windows/x64/Release/WaypointWindows')" >> $env:GITHUB_ENV
       - name: Package unsigned Linux build
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         env:
@@ -405,7 +426,7 @@ jobs:
           WAYPOINT_OUTPUT_DIR: dist/${{ matrix.release_platform }}
           WAYPOINT_COMMIT_SHA: ${{ github.sha }}
           WAYPOINT_RELEASE_PLATFORM: ${{ matrix.release_platform }}
-          WAYPOINT_WINDOWS_BUILD_DIR: platform/windows/x64/Release
+          WAYPOINT_WINDOWS_BUILD_DIR: platform/windows/x64/Release/WaypointWindows
         shell: pwsh
         run: ./packaging/windows/package.ps1
       - name: Package unsigned macOS build
@@ -428,7 +449,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: waypoint-native-shell-windows-${{ github.sha }}
-          path: platform/windows/x64/Release/
+          path: platform/windows/x64/Release/WaypointWindows/
           if-no-files-found: error
           retention-days: 14
       - name: Upload installable package

@@ -126,6 +126,12 @@ exported_fingerprint="$(gpg --batch --show-keys --with-colons "$archive_key" | a
 [[ "$exported_fingerprint" == "$archive_key_fingerprint" ]] \
   || fail "exported Ubuntu archive key fingerprint does not match the expected $archive_key_fingerprint"
 archive_key_url="file://$archive_key"
+appimage_runtime="${APPIMAGETOOL_RUNTIME_FILE:-}"
+[[ -s "$appimage_runtime" ]] || fail "APPIMAGETOOL_RUNTIME_FILE must point to the checksum-verified AppImage runtime"
+apprun_binary="${WAYPOINT_APPRUN_BINARY:-}"
+[[ -s "$apprun_binary" ]] || fail "WAYPOINT_APPRUN_BINARY must point to the checksum-verified AppRun v2.0.0 executable"
+apprun_hooks="${WAYPOINT_APPRUN_HOOKS:-}"
+[[ -s "$apprun_hooks" ]] || fail "WAYPOINT_APPRUN_HOOKS must point to the checksum-verified AppRun v2.0.0 hooks library"
 
 dependency_packages="$temp_dir/runtime-packages.txt"
 : > "$dependency_packages"
@@ -169,7 +175,7 @@ version: 1
 AppDir:
   path: $appdir
   app_info:
-    id: com.waypoint.manager
+    id: waypoint
     name: Waypoint
     icon: waypoint
     version: $version
@@ -192,6 +198,8 @@ EOF
   cat <<'EOF'
     exclude:
       - libc6
+  runtime:
+    version: v2.0.0
 EOF
   cat <<EOF
 AppImage:
@@ -202,7 +210,14 @@ EOF
 
 (
   cd -- "$workdir"
-  appimage-builder --recipe "$recipe" --skip-test
+  runtime_cache="$workdir/appimage-build/prime/runtime-x86_64"
+  mkdir -p -- "$(dirname -- "$runtime_cache")"
+  install -m 755 -- "$appimage_runtime" "$runtime_cache"
+  apprun_cache="$workdir/appimage-build/AppRun/v2.0.0"
+  mkdir -p -- "$apprun_cache"
+  install -m 755 -- "$apprun_binary" "$apprun_cache/AppRun-Release-x86_64"
+  install -m 644 -- "$apprun_hooks" "$apprun_cache/libapprun_hooks-Release-x86_64.so"
+  appimage-builder --recipe "$recipe" --appdir "$appdir" --build-dir "$workdir/appimage-build" --skip-test
 )
 
 appimage="$workdir/Waypoint-linux-x86_64.AppImage"
