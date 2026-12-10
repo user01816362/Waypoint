@@ -60,7 +60,7 @@ At startup the Linux shell binds the `waypoint` domain and UTF-8 output codeset 
 
 Package compiled catalogs at `share/locale/<locale>/LC_MESSAGES/waypoint.mo`; the runtime finds this directory relative to the installed executable prefix. `WAYPOINT_LOCALEDIR` can override it for development or a nonstandard bundle layout. Linux package creation compiles each catalog listed in `LINGUAS` and places it beside the binary's locale directory in both portable package formats. English is the only locale included in the current release source. Adding a language requires a matching `.po` file and an entry in `LINGUAS`.
 
-GTK’s Rust book covers [internationalization with gettext](https://gtk-rs.org/gtk4-rs/stable/latest/book/i18n.html); the [GNU gettext manual](https://www.gnu.org/software/gettext/manual/gettext.html) defines catalog extraction, plural forms, and compilation. The exact build integration and locale installation paths should be fixed with the Linux packaging design, since they depend on how the application bundle installs message catalogs.
+GTK’s Rust book covers [internationalization with gettext](https://gtk-rs.org/gtk4-rs/stable/latest/book/i18n.html); the [GNU gettext manual](https://www.gnu.org/software/gettext/manual/gettext.html) defines catalog extraction, plural forms, and compilation. The Linux package scripts compile the catalogs listed in `LINGUAS` and place them under `usr/share/locale` in both portable package formats. The hosted validation workflow regenerates the Rust message template into a temporary file and compares its message set against both the checked-in template and English catalog, so source changes cannot silently leave the catalog set stale.
 
 ## Locale behavior and accessible text
 

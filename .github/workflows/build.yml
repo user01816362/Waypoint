@@ -53,6 +53,31 @@ jobs:
       - uses: actions/checkout@v7
       - name: Validate Markdown links and compatibility data
         run: python3 .github/scripts/check_docs.py
+      - name: Check Linux gettext source and catalog coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes gettext
+          cd platform/linux
+          sources=()
+          while IFS= read -r source; do
+            [[ -z "$source" ]] || sources+=("$source")
+          done < po/POTFILES.in
+          xgettext --language=Rust --from-code=UTF-8 \
+            --keyword=gettext --keyword=ngettext:1,2 \
+            --package-name=Waypoint \
+            --output="$RUNNER_TEMP/waypoint-current.pot" "${sources[@]}"
+          msgmerge --quiet --no-fuzzy-matching --no-location \
+            --output-file="$RUNNER_TEMP/waypoint-template.po" \
+            po/en.po po/waypoint.pot
+          msgcmp "$RUNNER_TEMP/waypoint-template.po" "$RUNNER_TEMP/waypoint-current.pot"
+          msgmerge --quiet --no-fuzzy-matching --no-location \
+            --output-file="$RUNNER_TEMP/waypoint-en.po" \
+            po/en.po "$RUNNER_TEMP/waypoint-current.pot"
+          msgcmp "$RUNNER_TEMP/waypoint-en.po" "$RUNNER_TEMP/waypoint-current.pot"
+          msgfmt --check --check-header --check-format \
+            --output-file=/dev/null "$RUNNER_TEMP/waypoint-en.po"
 
   release-preflight:
     needs: [validate]

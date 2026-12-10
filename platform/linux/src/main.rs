@@ -622,11 +622,7 @@ fn plural_count_u64(count: u64) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
-fn localized_dropdown(labels: &[&str]) -> DropDown {
-    let localized = labels
-        .iter()
-        .map(|label| gettext(label))
-        .collect::<Vec<_>>();
+fn localized_dropdown(localized: &[String]) -> DropDown {
     let references = localized.iter().map(String::as_str).collect::<Vec<_>>();
     DropDown::from_strings(&references)
 }
@@ -984,11 +980,13 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
             "Set appearance, accessibility, and update preferences for this manager installation.",
         ),
     );
-    let appearance = localized_dropdown(&["System", "Light", "Dark"]);
+    let appearance_labels = [gettext("System"), gettext("Light"), gettext("Dark")];
+    let appearance = localized_dropdown(&appearance_labels);
     let scale = SpinButton::with_range(75.0, 200.0, 5.0);
     let high_contrast = CheckButton::with_label(&gettext("High contrast"));
     let reduced_motion = CheckButton::with_label(&gettext("Reduce motion"));
-    let update_channel = localized_dropdown(&["Stable", "Nightly"]);
+    let channel_labels = [gettext("Stable"), gettext("Nightly")];
+    let update_channel = localized_dropdown(&channel_labels);
     let check_updates = CheckButton::with_label(&gettext("Check for updates at startup"));
     let automatic_download = CheckButton::with_label(&gettext("Download updates automatically"));
     let save = Button::with_label(&gettext("Save settings"));
