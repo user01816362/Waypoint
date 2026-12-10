@@ -109,7 +109,7 @@ jobs:
               print("publish_packages=false")
               print("release_tag=")
               print("release_version=")
-              print("Routine CI build: package publication is not requested.")
+              print("Routine CI build: package publication is not requested.", file=sys.stderr)
               raise SystemExit(0)
 
           manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
@@ -146,7 +146,7 @@ jobs:
                   print("publish_packages=false")
                   print("release_tag=")
                   print("release_version=")
-                  print(f"Automatic nightly publication skipped; hosted builds will still run. {message}")
+                  print(f"Automatic nightly publication skipped; hosted builds will still run. {message}", file=sys.stderr)
                   raise SystemExit(0)
 
           if tag:
@@ -173,14 +173,14 @@ jobs:
           readiness_args = [sys.executable, ".github/scripts/check_release_ready.py"]
           if mode == "nightly":
               readiness_args.append("--allow-unsupported-games")
-          check = subprocess.run(readiness_args, check=False)
+          check = subprocess.run(readiness_args, check=False, stdout=sys.stderr)
           if check.returncode:
               if explicit:
                   raise SystemExit("Explicit release request blocked by its compatibility evidence gate. No tag or release was created.")
               print("publish_packages=false")
               print("release_tag=")
               print("release_version=")
-              print("Scheduled nightly skipped: the compatibility manifest is invalid.")
+              print("Scheduled nightly skipped: the compatibility manifest is invalid.", file=sys.stderr)
               raise SystemExit(0)
 
           for script in ("packaging/linux/package.sh", "packaging/macos/package.sh", "packaging/windows/package.ps1"):
@@ -191,7 +191,7 @@ jobs:
                   print("publish_packages=false")
                   print("release_tag=")
                   print("release_version=")
-                  print(f"Scheduled nightly skipped: {message}")
+                  print(f"Scheduled nightly skipped: {message}", file=sys.stderr)
                   raise SystemExit(0)
 
           print("publish_packages=true")
