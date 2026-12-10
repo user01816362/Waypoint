@@ -1,0 +1,36 @@
+# Documentation index
+
+## Product
+
+- [First-release scope](product/first-release-scope.md)
+- [First-release feature list](../FEATURES.md)
+- [Onboarding and operating modes](onboarding-and-modes.md)
+
+## Architecture
+
+- [System overview](architecture/overview.md)
+- [Desktop and in-game UI/UX](architecture/ui-ux.md)
+- [Game loading and injection boundary](architecture/loading-and-injection.md)
+- [Game adapter contract](architecture/game-adapter-contract.md)
+- [Package transactions and recovery](architecture/package-transactions.md)
+- [Repository layout](architecture/repository-layout.md)
+
+## References
+
+- [Supported platforms](reference/supported-platforms.md)
+- [Compatibility manifest](reference/compatibility-manifest.md)
+- [Glossary](reference/glossary.md)
+
+## Development and operations
+
+- [Agent workflow](development/agent-workflow.md)
+- [Documentation standard](development/documentation-standard.md)
+- [Verification plan](development/verification-plan.md)
+- [Release checklist](release-checklist.md)
+- [User guide status](user-guide/README.md)
+
+## Decisions
+
+- [ADR-0001: native desktop UI](decisions/ADR-0001-native-ui.md)
+- [ADR-0002: game runtime and payload loading](decisions/ADR-0002-runtime-loading.md)
+- [ADR-0003: profile portability and sync](decisions/ADR-0003-profile-portability.md)

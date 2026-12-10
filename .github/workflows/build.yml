@@ -1,0 +1,141 @@
+name: Hosted build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    outputs:
+      has_workspace: ${{ steps.probe.outputs.has_workspace }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: probe
+        shell: bash
+        run: |
+          if [[ -f Cargo.toml ]]; then
+            echo 'has_workspace=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'has_workspace=false' >> "$GITHUB_OUTPUT"
+            echo 'Documentation-only scaffold: application build is not available yet.'
+          fi
+
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate Markdown links and compatibility data
+        run: python3 .github/scripts/check_docs.py
+
+  build:
+    needs: [probe, validate]
+    if: needs.probe.outputs.has_workspace == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux desktop development libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pkg-config libgtk-4-dev libadwaita-1-dev
+      - name: Install current stable Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup component add rustfmt clippy
+          rustc --version --verbose
+          cargo --version
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace --all-targets
+      - name: Build release artifacts
+        run: cargo build --workspace --all-targets --release
+      - name: Build Windows native shell when present
+        if: runner.os == 'Windows' && hashFiles('platform/windows/*.sln') != ''
+        shell: pwsh
+        run: Get-ChildItem platform/windows -Filter *.sln | ForEach-Object { msbuild $_.FullName -restore -p:Configuration=Release }
+      - name: Build macOS native shell when present
+        if: runner.os == 'macOS' && hashFiles('platform/macos/Package.swift') != ''
+        run: swift build --package-path platform/macos --configuration release
+      - name: Upload hosted build output
+        uses: actions/upload-artifact@v7
+        with:
+          name: waypoint-${{ runner.os }}-${{ github.sha }}
+          path: target/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  release-gate:
+    needs: [build]
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: gate
+        name: Check runtime support matrix
+        shell: bash
+        run: |
+          if python3 .github/scripts/check_release_ready.py; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo 'Release skipped until every declared release platform has runtime-verified support.'
+          fi
+
+  nightly-release:
+    needs: [build, release-gate]
+    if: needs.release-gate.outputs.ready == 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Check runtime support gate
+        run: python3 .github/scripts/check_release_ready.py
+      - name: Assemble release archive
+        run: tar -czf Waypoint-nightly-${GITHUB_SHA::7}.tar.gz -C artifacts .
+      - name: Publish nightly prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "nightly-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" "Waypoint-nightly-${GITHUB_SHA::7}.tar.gz" --prerelease --title "Waypoint nightly ${GITHUB_RUN_NUMBER}" --notes "Hosted build for commit ${GITHUB_SHA}. Compatibility is limited to runtime-verified cells listed in support/compatibility.json."
+
+  stable-release:
+    needs: [build, release-gate]
+    if: needs.release-gate.outputs.ready == 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Check runtime support gate
+        run: python3 .github/scripts/check_release_ready.py
+      - name: Assemble release archive
+        run: tar -czf Waypoint-${GITHUB_REF_NAME}.tar.gz -C artifacts .
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "Waypoint-${GITHUB_REF_NAME}.tar.gz" --title "Waypoint ${GITHUB_REF_NAME}" --generate-notes

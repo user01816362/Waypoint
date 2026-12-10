@@ -1,0 +1,18 @@
+# Rust workspace and generated packaging output
+/target/
+/dist/
+/build/
+/artifacts/
+
+# Platform-generated build state
+**/DerivedData/
+**/xcuserdata/
+**/bin/
+**/obj/
+**/.vs/
+
+# Local logs and secrets
+*.log
+.env
+.env.*
+!.env.example

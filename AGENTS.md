@@ -1,0 +1,34 @@
+# Agent instructions
+
+Waypoint is in a documentation-first planning stage. Read the product scope and relevant architecture docs before editing implementation or product behavior.
+
+## Required context
+
+- [README.md](README.md) for project identity and constraints.
+- [FEATURES.md](FEATURES.md) for the first-release feature contract.
+- [First-release scope](docs/product/first-release-scope.md) for target assumptions and release blockers.
+- [Architecture](docs/architecture/overview.md) for process and runtime boundaries.
+- [UI and UX](docs/architecture/ui-ux.md) when changing launcher or in-game menu behavior.
+- [Loading and injection](docs/architecture/loading-and-injection.md) when changing game/runtime integrations.
+- [Repository layout](docs/architecture/repository-layout.md) when adding source, platform, or packaging directories.
+- [Agent workflow](docs/development/agent-workflow.md) for delegation and hand-off rules.
+
+## Working rules
+
+- Keep the product implementation Rust-based. Do not add C# or an HTML/WebView/Tauri manager UI.
+- Keep the launcher outside the game process. Treat the in-game payload as a separate game-specific artifact.
+- Put OS-specific UI/OS API code under `platform/<os>` and packaging/signing code under `packaging/<os>`; keep shared product behavior in Rust crates.
+- Treat Windows C++/WinRT and macOS Swift as UI/integration glue only. Do not place product logic or payload behavior in those shells.
+- Build and package on GitHub-hosted runners. Do not run app builds on the developer Mac; use local inspection/editing only unless the project owner explicitly changes this constraint.
+- Do not add Frida to the player-facing release. Do not add universal injection, stealth, anti-cheat/DRM bypass, or OS-protection bypass.
+- Support only exact game/build/OS/CPU/runtime/loader combinations with recorded runtime evidence. Unknown or conflicting evidence fails closed.
+- The Rust-only game-load path is a release blocker until verified. Do not hide that gap with a different managed or instrumentation stack.
+- Read current source and authoritative docs before asserting implementation, compatibility, API support, or performance.
+- Make one source of truth per product decision. Update the canonical spec and link to it; do not duplicate requirements across docs.
+- Assign one writer per file when delegating. Review all agent output and the final diff yourself.
+- Report only checks actually performed. Never label code `Verified` from a source review or compile alone.
+- Keep changes bounded and state changed paths, evidence, assumptions, unresolved decisions, and verification results in hand-offs.
+
+## Documentation pointer
+
+Read [the documentation standard](docs/development/documentation-standard.md) when creating or revising project documentation. `AGENT.md` is a pointer to this file, not a second rule set.

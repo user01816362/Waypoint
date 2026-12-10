@@ -1,0 +1,41 @@
+# Verification plan
+
+**Status:** planned. No checks in this file have been run.
+
+All app builds and release artifacts run on GitHub-hosted Actions runners. The developer Mac is not a build runner. Until the Cargo workspace and native shell projects exist, Actions can validate documentation/workflows but cannot produce a Waypoint application artifact.
+
+## Release flow per support cell
+
+For each game build × OS × CPU × runtime × loader cell:
+
+1. Discover/select the game and record evidence.
+2. Confirm the exact compatibility entry and explain unsupported cases.
+3. Create/select a profile and inspect catalog metadata.
+4. Install a package into staging; verify hash/path checks, ownership manifest, and rollback after forced failure.
+5. Enable/update/remove a mod and confirm only owned files change.
+6. Launch Vanilla and Modded; require a positive payload-ready acknowledgement for Modded.
+7. Open/close the in-game menu, exercise keyboard/input/focus, and verify game state remains stable.
+8. Exit normally and through a failed launch; inspect logs and restore/recovery state.
+9. Test offline behavior, stale metadata, profile import/export, and sync conflict preservation.
+10. Repeat the same flow on all OS/CPU cells advertised as supported.
+
+## UI checks per desktop OS
+
+Verify native controls, keyboard navigation, native dialogs, accessibility labels, screen-reader behavior, text scaling, high contrast, reduced motion, RTL layout, update prompts, package size, and app signing/distribution. The launcher and in-game menu have separate checks.
+
+## Performance evidence
+
+Measure manager cold/warm startup, idle CPU/memory, search/list response, install/update time, and overlay frame-time/allocation overhead on the same game build and hardware. Record baseline, method, sample count, and p50/p95. Do not quote native-gui or other upstream benchmarks as Waypoint measurements.
+
+## Evidence record
+
+Each result records date, app commit, game build, OS version, CPU, runtime, loader, graphics API, scenario, expected result, observed result, and logs/artifact references. A CI compile matrix is build evidence only.
+
+## GitHub Actions release flow
+
+- Run pull-request checks before merge and hosted OS build jobs after merge to the default branch.
+- Build Rust crates on hosted Linux, Windows, and macOS runners. Build each native shell and package on its corresponding OS runner once that shell has a buildable project.
+- Upload per-OS artifacts with commit, target triple, toolchain/SDK baseline, and compatibility-manifest digest.
+- Create an automatic nightly prerelease only after all required build jobs succeed and at least one release-supported compatibility cell is runtime-verified. Never publish a release from a docs-only run or a failed/partial required matrix.
+- Create a stable first release only from a version tag after the full release checklist passes. Keep nightly artifacts distinct from stable releases.
+- Update Rust dependencies and GitHub Actions through reviewed automated update PRs. Use stable toolchains/SDKs, keep lockfiles, and refresh platform baselines on a scheduled maintenance review; “latest” means latest stable and supported, never preview.

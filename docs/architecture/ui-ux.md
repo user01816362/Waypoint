@@ -1,0 +1,58 @@
+# Desktop and in-game UI/UX
+
+**Status:** proposed first-release behavior. Platform acceptance has not been run.
+
+## Surfaces and ownership
+
+| Surface | Implementation | Responsibility |
+|---|---|---|
+| Desktop manager | WinUI 3/C++/WinRT, SwiftUI/AppKit, GTK 4; native OS controls | Library, profiles, catalogs, packages, configuration, launch, updates, recovery, diagnostics |
+| In-game menu | Rust state/view layer rendered through a verified game integration; egui is only a candidate | Game-specific settings and controls while the game is running |
+
+The desktop UI calls Rust use cases through the shared C ABI. Platform shells own native navigation, window lifecycle, dialogs, menu bars, shortcuts, accessibility integration, and platform appearance. They do not duplicate package or compatibility rules. The in-game surface does not use desktop OS controls and must not own downloads, profile files, or manager operations.
+
+## Information architecture
+
+Use task-based navigation with these primary areas:
+
+1. **Library:** game installations, detected evidence, compatibility, selected profile, and primary Launch action.
+2. **Profiles:** create/select/clone/rename, enabled package set, import/export, restore, and delete with a clear impact preview.
+3. **Mods:** catalog and installed views, search/filter/sort, package provenance, compatibility, dependencies, conflicts, versions, and lifecycle actions.
+4. **Configuration:** typed editor for supported schemas, text-editor fallback, unsaved state, restore defaults, and profile context.
+5. **Activity and diagnostics:** operation progress/history, actionable errors, relevant manager/loader logs, and previewable support export.
+6. **Settings and help:** appearance, scale, shortcuts, onboarding resume/reset, supported-platform details, and user help.
+
+Keep the selected game and profile visible in the shell. Keep the current mode visible whenever it changes launch or package behavior. Show compatibility summary first; expose detailed executable/runtime evidence and full logs in a detail view.
+
+## Core journeys and states
+
+- **First run:** explain support boundaries → known-install discovery or folder picker → compatibility result → choose/create profile → review loader/file changes → apply or defer → ready state. Skip, close, resume, and explicit reset remain available without deleting profiles or saves.
+- **Install/update:** select package → show source/version/dependencies/conflicts/files and trust/hash status → review plan → stage with progress/cancel → commit → show result and rollback/retry action.
+- **Launch:** choose Vanilla or Modded → show game/profile/loader and effect → launch → show process and payload lifecycle → report ready only after adapter acknowledgement.
+- **Recovery:** identify pending transaction → preview affected owned files/backups → confirm restore → report complete or recovery-required with diagnostics.
+- **Offline:** preserve local profile and cached catalog use; mark remote information stale and disable only network-dependent actions.
+
+Every long-running action displays a named stage, progress when measurable, cancel availability, and a persistent result. A failed action gives the next safe action, not only a generic toast. Destructive profile/file restoration requires a preview and explicit confirmation.
+
+## Visual and interaction rules
+
+- Follow each OS's conventions for window chrome, navigation, dialogs, context menus, shortcuts, and focus traversal.
+- Provide system/light/dark appearance, adjustable UI scale, searchable lists, configurable shortcuts with collision checks, and visible shortcut hints.
+- Make status understandable without color; include text/icon or accessible state labels.
+- Keep keyboard navigation, visible focus, accessible names/roles, large text, high contrast, reduced motion, IME/text entry, and RTL layout in scope.
+- Externalize strings and allow text expansion. Avoid fixed-width text layouts and unlabeled icon-only actions.
+- Test launcher and overlay separately. Overlay checks cover toggle, focus/input capture, keyboard navigation, categories, settings state, per-profile values, safe defaults, and clean exit.
+
+## Platform-specific ownership
+
+| OS | Shell responsibility |
+|---|---|
+| Windows | WinUI 3 navigation/controls, native file dialogs, keyboard/accessibility integration, Windows packaging/signing, stable Windows App SDK baseline |
+| macOS | SwiftUI controls, AppKit desktop integration where needed, native file panels, VoiceOver/keyboard behavior, signing/notarization, deployment baseline |
+| Linux | GTK 4 controls/dialogs, accessibility/keyboard behavior, optional GNOME libadwaita styling, declared distro/Flatpak baseline |
+
+Linux support must name its packaging/runtime combinations; it does not imply identical behavior across all desktop environments.
+
+## Acceptance evidence
+
+For every supported OS shell, verify the same task flows plus native dialogs, text input/IME, keyboard-only use, screen-reader labels/focus, larger text, high contrast, RTL expansion, system appearance, update prompts, and package/signing behavior. Record OS/toolkit versions and runtime results. A screenshot or successful compile alone does not establish accessibility or native behavior.
