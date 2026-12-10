@@ -741,7 +741,7 @@ fn inspect_open_archive<R: Read + Seek>(
                 return Err(PackageError::UnsupportedEntry);
             }
         }
-        let name = entry.name()?.to_owned();
+        let name = entry.name()?.clone();
         let path = validate_archive_path(&name, entry.is_dir())?;
         let folded_path = path.to_lowercase();
         if folded_path == OWNERSHIP_FILE.to_lowercase() {
