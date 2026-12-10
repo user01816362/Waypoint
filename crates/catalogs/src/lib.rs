@@ -2,13 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
 use semver::{Version as SemverVersion, VersionReq};
+use serde::{Deserialize, Serialize};
 use url::Url;
+use waypoint_domain::{CatalogId, DomainError, GameId, PackageId, Version, validate_sha256};
 use waypoint_network::{HttpsClient, NetworkError};
-use waypoint_domain::{
-    CatalogId, DomainError, GameId, PackageId, Version, validate_sha256,
-};
 
 pub const CATALOG_SCHEMA_VERSION: u32 = 1;
 pub const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
@@ -207,18 +205,28 @@ impl CatalogIndex {
             let mut versions = BTreeSet::new();
             for release in &package.releases {
                 if !versions.insert(&release.version) {
-                    return Err(CatalogError::InvalidIndex("duplicate package release version"));
+                    return Err(CatalogError::InvalidIndex(
+                        "duplicate package release version",
+                    ));
                 }
-                SemverVersion::parse(release.version.as_str())
-                    .map_err(|_| CatalogError::InvalidIndex("release version is not semantic versioning"))?;
+                SemverVersion::parse(release.version.as_str()).map_err(|_| {
+                    CatalogError::InvalidIndex("release version is not semantic versioning")
+                })?;
                 if release.release_notes.len() > 64 * 1024 {
                     return Err(CatalogError::InvalidIndex("release notes are too long"));
                 }
                 validate_dependencies(&release.dependencies, &package.id)?;
                 validate_unique_ids(&release.conflicts, &package.id)?;
-                let dependency_set: BTreeSet<_> =
-                    release.dependencies.iter().map(|dependency| &dependency.package_id).collect();
-                if release.conflicts.iter().any(|id| dependency_set.contains(id)) {
+                let dependency_set: BTreeSet<_> = release
+                    .dependencies
+                    .iter()
+                    .map(|dependency| &dependency.package_id)
+                    .collect();
+                if release
+                    .conflicts
+                    .iter()
+                    .any(|id| dependency_set.contains(id))
+                {
                     return Err(CatalogError::InvalidIndex(
                         "a package cannot both require and conflict with the same package",
                     ));
@@ -246,14 +254,16 @@ impl CatalogIndex {
                 }
                 let mut artifact_targets = BTreeSet::new();
                 for artifact in &release.artifacts {
-                    if !artifact_targets.insert((artifact.operating_system, artifact.architecture)) {
+                    if !artifact_targets.insert((artifact.operating_system, artifact.architecture))
+                    {
                         return Err(CatalogError::InvalidIndex(
                             "release contains more than one artifact for a platform and architecture",
                         ));
                     }
                     validate_filename(&artifact.filename)?;
                     validate_https_url(&artifact.download_url)?;
-                    if artifact.size_bytes == 0 || artifact.size_bytes > MAX_CATALOG_ARTIFACT_BYTES {
+                    if artifact.size_bytes == 0 || artifact.size_bytes > MAX_CATALOG_ARTIFACT_BYTES
+                    {
                         return Err(CatalogError::InvalidIndex(
                             "artifact size must be positive and within the download limit",
                         ));
@@ -341,13 +351,19 @@ pub struct PackageSearchHit<'a> {
 pub enum CatalogError {
     Json(serde_json::Error),
     Domain(DomainError),
-    TooLarge { actual: usize, limit: usize },
+    TooLarge {
+        actual: usize,
+        limit: usize,
+    },
     TooManyPackages,
     ConfirmationRequired,
     SourceNotFound(CatalogId),
     SourceAlreadyExists(CatalogId),
     DisabledSource(CatalogId),
-    CatalogMismatch { expected: CatalogId, actual: CatalogId },
+    CatalogMismatch {
+        expected: CatalogId,
+        actual: CatalogId,
+    },
     InvalidSource(&'static str),
     InvalidIndex(&'static str),
     InvalidState(&'static str),
@@ -419,21 +435,31 @@ impl std::fmt::Display for CatalogError {
             Self::Json(error) => write!(formatter, "catalog index is invalid: {error}"),
             Self::Domain(error) => write!(formatter, "catalog index is invalid: {error}"),
             Self::TooLarge { actual, limit } => {
-                write!(formatter, "catalog index is {actual} bytes; limit is {limit}")
+                write!(
+                    formatter,
+                    "catalog index is {actual} bytes; limit is {limit}"
+                )
             }
             Self::TooManyPackages => formatter.write_str("catalog contains too many packages"),
             Self::ConfirmationRequired => {
                 formatter.write_str("adding a custom catalog requires explicit user confirmation")
             }
             Self::SourceNotFound(id) => write!(formatter, "catalog source {id} was not found"),
-            Self::SourceAlreadyExists(id) => write!(formatter, "catalog source {id} already exists"),
+            Self::SourceAlreadyExists(id) => {
+                write!(formatter, "catalog source {id} already exists")
+            }
             Self::DisabledSource(id) => write!(formatter, "catalog source {id} is disabled"),
             Self::CatalogMismatch { expected, actual } => {
-                write!(formatter, "catalog returned ID {actual}; expected {expected}")
+                write!(
+                    formatter,
+                    "catalog returned ID {actual}; expected {expected}"
+                )
             }
             Self::InvalidSource(reason) => write!(formatter, "catalog source is invalid: {reason}"),
             Self::InvalidIndex(reason) => write!(formatter, "catalog index is invalid: {reason}"),
-            Self::InvalidState(reason) => write!(formatter, "catalog cache state is invalid: {reason}"),
+            Self::InvalidState(reason) => {
+                write!(formatter, "catalog cache state is invalid: {reason}")
+            }
         }
     }
 }
@@ -520,9 +546,14 @@ impl CatalogManager {
     }
 
     pub fn remove_custom_source(&mut self, id: &CatalogId) -> Result<(), CatalogError> {
-        let source = self.sources.get(id).ok_or_else(|| CatalogError::SourceNotFound(id.clone()))?;
+        let source = self
+            .sources
+            .get(id)
+            .ok_or_else(|| CatalogError::SourceNotFound(id.clone()))?;
         if source.origin != CatalogOrigin::UserAdded {
-            return Err(CatalogError::InvalidSource("included catalogs cannot be removed"));
+            return Err(CatalogError::InvalidSource(
+                "included catalogs cannot be removed",
+            ));
         }
         self.sources.remove(id);
         self.cache.remove(id);
@@ -639,7 +670,12 @@ impl CatalogManager {
             let Some(source) = self.sources.get(catalog_id) else {
                 continue;
             };
-            if !source.enabled || query.source.as_ref().is_some_and(|selected| selected != catalog_id) {
+            if !source.enabled
+                || query
+                    .source
+                    .as_ref()
+                    .is_some_and(|selected| selected != catalog_id)
+            {
                 continue;
             }
             let freshness = cached.freshness(now_unix_seconds, ttl_seconds);
@@ -653,8 +689,7 @@ impl CatalogManager {
                             .flat_map(|release| &release.targets)
                             .any(|target| &target.game_id == game)
                     })
-                    || (!needle.is_empty()
-                        && !package_matches(package, &needle))
+                    || (!needle.is_empty() && !package_matches(package, &needle))
                 {
                     continue;
                 }
@@ -713,8 +748,13 @@ fn contains_case_insensitive(value: &str, lowered_needle: &str) -> bool {
     }
 }
 
-fn validate_text(value: &str, maximum_bytes: usize, label: &'static str) -> Result<(), CatalogError> {
-    if value.trim().is_empty() || value.len() > maximum_bytes || value.chars().any(char::is_control) {
+fn validate_text(
+    value: &str,
+    maximum_bytes: usize,
+    label: &'static str,
+) -> Result<(), CatalogError> {
+    if value.trim().is_empty() || value.len() > maximum_bytes || value.chars().any(char::is_control)
+    {
         return Err(CatalogError::InvalidIndex(label));
     }
     Ok(())
@@ -850,20 +890,24 @@ mod tests {
 
     #[test]
     fn source_and_download_urls_reject_non_https_credentials_and_fragments() {
-        assert!(CatalogSource::user_added(
-            CatalogId::new("custom").expect("valid ID"),
-            "Custom",
-            "http://example.org/index.json",
-            true
-        )
-        .is_err());
-        assert!(CatalogSource::user_added(
-            CatalogId::new("custom").expect("valid ID"),
-            "Custom",
-            "https://user:secret@example.org/index.json",
-            true
-        )
-        .is_err());
+        assert!(
+            CatalogSource::user_added(
+                CatalogId::new("custom").expect("valid ID"),
+                "Custom",
+                "http://example.org/index.json",
+                true
+            )
+            .is_err()
+        );
+        assert!(
+            CatalogSource::user_added(
+                CatalogId::new("custom").expect("valid ID"),
+                "Custom",
+                "https://user:secret@example.org/index.json",
+                true
+            )
+            .is_err()
+        );
         let mut broken = index("custom");
         broken.packages[0].releases[0].artifacts[0].download_url =
             "https://example.org/download.zip#fragment".to_owned();
@@ -876,8 +920,14 @@ mod tests {
             index: index("custom"),
             fetched_at_unix_seconds: 100,
         };
-        assert_eq!(cached.freshness(110, 20), CacheFreshness::Fresh { age_seconds: 10 });
-        assert_eq!(cached.freshness(150, 20), CacheFreshness::Stale { age_seconds: 50 });
+        assert_eq!(
+            cached.freshness(110, 20),
+            CacheFreshness::Fresh { age_seconds: 10 }
+        );
+        assert_eq!(
+            cached.freshness(150, 20),
+            CacheFreshness::Stale { age_seconds: 50 }
+        );
         assert_eq!(cached.freshness(90, 20), CacheFreshness::ClockSkew);
     }
 
@@ -900,7 +950,10 @@ mod tests {
         };
         let results = manager.search(&query, 110, 20);
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].freshness, CacheFreshness::Fresh { age_seconds: 10 });
+        assert_eq!(
+            results[0].freshness,
+            CacheFreshness::Fresh { age_seconds: 10 }
+        );
         assert_eq!(results[0].origin, CatalogOrigin::UserAdded);
     }
 
@@ -919,12 +972,16 @@ mod tests {
             .cached_catalog_to_json(&catalog_id)
             .expect("serialize cache")
             .expect("cache exists");
-        let mut reopened = CatalogManager::sources_from_json(&source_document).expect("restore sources");
+        let mut reopened =
+            CatalogManager::sources_from_json(&source_document).expect("restore sources");
         reopened
             .restore_cached_catalog(&catalog_id, &cache_document)
             .expect("restore offline cache");
         assert_eq!(reopened.search(&PackageSearch::default(), 200, 20).len(), 1);
-        assert_eq!(reopened.search(&PackageSearch::default(), 200, 20)[0].freshness, CacheFreshness::Stale { age_seconds: 100 });
+        assert_eq!(
+            reopened.search(&PackageSearch::default(), 200, 20)[0].freshness,
+            CacheFreshness::Stale { age_seconds: 100 }
+        );
     }
 
     #[test]
@@ -939,7 +996,11 @@ mod tests {
         manager
             .set_enabled(&catalog_id, false)
             .expect("disable source");
-        assert!(manager.search(&PackageSearch::default(), 100, 20).is_empty());
+        assert!(
+            manager
+                .search(&PackageSearch::default(), 100, 20)
+                .is_empty()
+        );
         assert!(manager.cached_catalog(&catalog_id).is_some());
         manager
             .set_enabled(&catalog_id, true)
@@ -960,7 +1021,9 @@ mod tests {
             manager.replace_cache(&catalog_id, index("custom"), 100),
             Err(CatalogError::DisabledSource(_))
         ));
-        manager.set_enabled(&catalog_id, true).expect("enable source");
+        manager
+            .set_enabled(&catalog_id, true)
+            .expect("enable source");
         assert!(matches!(
             manager.replace_cache(&catalog_id, index("different"), 100),
             Err(CatalogError::CatalogMismatch { .. })

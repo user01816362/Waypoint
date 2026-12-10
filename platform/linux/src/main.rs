@@ -6,12 +6,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, ngettext, textdomain};
 use gtk::{
-    Application, ApplicationWindow, Box as GtkBox, Button, Entry, FileDialog, Label, Orientation,
-    Stack, StackSidebar, CheckButton, ComboBoxText, ScrolledWindow, SpinButton, TextView,
+    Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, ComboBoxText, Entry,
+    FileDialog, Label, Orientation, ScrolledWindow, SpinButton, Stack, StackSidebar, TextView,
     prelude::*,
 };
-use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, ngettext, textdomain};
 use serde_json::{Value, json};
 use waypoint_desktop_ffi::ManagerClient;
 
@@ -78,14 +78,18 @@ fn build_window(application: &Application) {
         "mods",
         gettext("Mods"),
         gettext("Catalogs and installable packages"),
-        gettext("Catalog browsing and package installation are being connected. Modded install and launch remain disabled until a game adapter is verified."),
+        gettext(
+            "Catalog browsing and package installation are being connected. Modded install and launch remain disabled until a game adapter is verified.",
+        ),
     );
     add_read_only_page(
         &stack,
         "configuration",
         gettext("Configuration"),
         gettext("Profile-scoped mod settings"),
-        gettext("Choose a supported game and profile to edit configuration. No game currently has runtime-verified support."),
+        gettext(
+            "Choose a supported game and profile to edit configuration. No game currently has runtime-verified support.",
+        ),
     );
     add_activity_page(&stack, manager.clone(), &window);
     add_settings_page(&stack, manager);
@@ -94,13 +98,21 @@ fn build_window(application: &Application) {
     window.present();
 }
 
-fn add_library_page(stack: &Stack, window: &ApplicationWindow, manager: Result<ManagerClient, String>) {
+fn add_library_page(
+    stack: &Stack,
+    window: &ApplicationWindow,
+    manager: Result<ManagerClient, String>,
+) {
     let content = page_content(
         gettext("Game library"),
-        gettext("Choose a game folder to inspect it. Waypoint only enables modded launch for an exact runtime-verified support entry."),
+        gettext(
+            "Choose a game folder to inspect it. Waypoint only enables modded launch for an exact runtime-verified support entry.",
+        ),
     );
     let state = Label::builder()
-        .label(&gettext("No game has runtime-verified support. Modded launch is unavailable."))
+        .label(&gettext(
+            "No game has runtime-verified support. Modded launch is unavailable.",
+        ))
         .wrap(true)
         .xalign(0.0)
         .build();
@@ -111,7 +123,11 @@ fn add_library_page(stack: &Stack, window: &ApplicationWindow, manager: Result<M
     choose_folder.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Choose a game installation folder",
     ))]);
-    let selected = Label::builder().label(&gettext("No folder selected")).wrap(true).xalign(0.0).build();
+    let selected = Label::builder()
+        .label(&gettext("No folder selected"))
+        .wrap(true)
+        .xalign(0.0)
+        .build();
     let parent = window.clone();
     choose_folder.connect_clicked(move |_| {
         let dialog = FileDialog::builder().title(&gettext("Select game folder")).build();
@@ -141,8 +157,12 @@ fn add_library_page(stack: &Stack, window: &ApplicationWindow, manager: Result<M
     let setup_actions = GtkBox::new(Orientation::Horizontal, 8);
     let begin = Button::with_label(&gettext("Start or resume setup"));
     let skip = Button::with_label(&gettext("Skip for now"));
-    begin.update_property(&[gtk::accessible::Property::Label(&gettext("Start or resume onboarding setup"))]);
-    skip.update_property(&[gtk::accessible::Property::Label(&gettext("Skip onboarding for now"))]);
+    begin.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Start or resume onboarding setup",
+    ))]);
+    skip.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Skip onboarding for now",
+    ))]);
     match manager {
         Ok(manager) => {
             refresh_onboarding(&manager, &setup_status);
@@ -211,8 +231,14 @@ fn add_library_page(stack: &Stack, window: &ApplicationWindow, manager: Result<M
 fn refresh_onboarding(manager: &ManagerClient, status: &Label) {
     match manager.request(json!({"type": "get-onboarding"})) {
         Ok(record) => {
-            let step = record.get("step").and_then(Value::as_str).unwrap_or("unknown");
-            let state = record.get("status").and_then(Value::as_str).unwrap_or("unknown");
+            let step = record
+                .get("step")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let state = record
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
             status.set_text(&interpolate(
                 gettext("Setup: {state} · {step}. Game discovery is not connected yet; unknown game folders stay unsupported."),
                 &[
@@ -225,15 +251,23 @@ fn refresh_onboarding(manager: &ManagerClient, status: &Label) {
     }
 }
 
-fn add_profiles_page(stack: &Stack, manager: Result<ManagerClient, String>, window: &ApplicationWindow) {
+fn add_profiles_page(
+    stack: &Stack,
+    manager: Result<ManagerClient, String>,
+    window: &ApplicationWindow,
+) {
     let content = page_content(
         gettext("Profiles"),
-        gettext("Profiles keep enabled mods, versions, order, and configuration isolated from one another."),
+        gettext(
+            "Profiles keep enabled mods, versions, order, and configuration isolated from one another.",
+        ),
     );
     let status = Label::builder().wrap(true).xalign(0.0).build();
     let list = GtkBox::new(Orientation::Vertical, 8);
     let create = Button::with_label(&gettext("Create profile"));
-    create.update_property(&[gtk::accessible::Property::Label(&gettext("Create a new profile"))]);
+    create.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Create a new profile",
+    ))]);
     let import = Button::with_label(&gettext("Import profile"));
 
     match manager {
@@ -249,19 +283,30 @@ fn add_profiles_page(stack: &Stack, manager: Result<ManagerClient, String>, wind
                 let manager = manager_for_create.clone();
                 let list = list_for_create.clone();
                 let status = status_for_create.clone();
-                ask_profile_name(&window, &gettext("Create profile"), "", &gettext("Create"), move |name| {
-                    match manager.request(json!({"type": "create-profile", "name": name})) {
+                ask_profile_name(
+                    &window,
+                    &gettext("Create profile"),
+                    "",
+                    &gettext("Create"),
+                    move |name| match manager
+                        .request(json!({"type": "create-profile", "name": name}))
+                    {
                         Ok(_) => refresh_profiles(&manager, &list, &status, &window),
                         Err(error) => status.set_text(&error),
-                    }
-                });
+                    },
+                );
             });
             let manager_for_import = manager.clone();
             let list_for_import = list.clone();
             let status_for_import = status.clone();
             let window_for_import = window.clone();
             import.connect_clicked(move |_| {
-                import_profile(&window_for_import, &manager_for_import, &list_for_import, &status_for_import);
+                import_profile(
+                    &window_for_import,
+                    &manager_for_import,
+                    &list_for_import,
+                    &status_for_import,
+                );
             });
         }
         Err(error) => {
@@ -278,12 +323,23 @@ fn add_profiles_page(stack: &Stack, manager: Result<ManagerClient, String>, wind
     stack.add_titled(&content, Some("profiles"), &gettext("Profiles"));
 }
 
-fn refresh_profiles(manager: &ManagerClient, list: &GtkBox, status: &Label, window: &ApplicationWindow) {
+fn refresh_profiles(
+    manager: &ManagerClient,
+    list: &GtkBox,
+    status: &Label,
+    window: &ApplicationWindow,
+) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
     match manager.request(json!({"type": "list-profiles"})) {
-        Ok(profiles) if profiles.as_array().is_some_and(|profiles| profiles.is_empty()) => status.set_text(&gettext("No profiles yet. Create one to begin.")),
+        Ok(profiles)
+            if profiles
+                .as_array()
+                .is_some_and(|profiles| profiles.is_empty()) =>
+        {
+            status.set_text(&gettext("No profiles yet. Create one to begin."))
+        }
         Ok(profiles) => {
             let Some(profiles) = profiles.as_array() else {
                 status.set_text(&gettext("Manager returned an invalid profile list."));
@@ -294,13 +350,37 @@ fn refresh_profiles(manager: &ManagerClient, list: &GtkBox, status: &Label, wind
                 &[("count", &profiles.len().to_string())],
             ));
             for profile in profiles {
-                let id = profile.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
-                let name = profile.get("name").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| gettext("Unnamed profile"));
-                let revision = profile.get("revision").and_then(Value::as_u64).unwrap_or_default();
-                let installed_count = profile.get("installed_package_count").and_then(Value::as_u64).unwrap_or_default();
-                let enabled_count = profile.get("enabled_package_count").and_then(Value::as_u64).unwrap_or_default();
-                let is_active = profile.get("is_active").and_then(Value::as_bool).unwrap_or_default();
-                let active = if is_active { gettext("active") } else { String::new() };
+                let id = profile
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let name = profile
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| gettext("Unnamed profile"));
+                let revision = profile
+                    .get("revision")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default();
+                let installed_count = profile
+                    .get("installed_package_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default();
+                let enabled_count = profile
+                    .get("enabled_package_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default();
+                let is_active = profile
+                    .get("is_active")
+                    .and_then(Value::as_bool)
+                    .unwrap_or_default();
+                let active = if is_active {
+                    gettext("active")
+                } else {
+                    String::new()
+                };
                 let row = GtkBox::new(Orientation::Horizontal, 12);
                 let label = Label::builder()
                     .label(interpolate(
@@ -330,10 +410,14 @@ fn refresh_profiles(manager: &ManagerClient, list: &GtkBox, status: &Label, wind
                     let list = list.clone();
                     let status = status.clone();
                     let window = window.clone();
-            let profile_id_for_select = id.clone();
-            select.connect_clicked(move |_| match manager.request(json!({"type": "select-profile", "profile_id": profile_id_for_select})) {
-                        Ok(_) => refresh_profiles(&manager, &list, &status, &window),
-                        Err(error) => status.set_text(&error),
+                    let profile_id_for_select = id.clone();
+                    select.connect_clicked(move |_| {
+                        match manager.request(
+                            json!({"type": "select-profile", "profile_id": profile_id_for_select}),
+                        ) {
+                            Ok(_) => refresh_profiles(&manager, &list, &status, &window),
+                            Err(error) => status.set_text(&error),
+                        }
                     });
                     row.append(&select);
                 }
@@ -343,11 +427,21 @@ fn refresh_profiles(manager: &ManagerClient, list: &GtkBox, status: &Label, wind
                 let export = Button::with_label(&gettext("Export"));
                 let history = Button::with_label(&gettext("History"));
                 let delete = Button::with_label(&gettext("Delete"));
-                duplicate.update_property(&[gtk::accessible::Property::Label(&gettext("Duplicate profile"))]);
-                rename.update_property(&[gtk::accessible::Property::Label(&gettext("Rename profile"))]);
-                export.update_property(&[gtk::accessible::Property::Label(&gettext("Export profile"))]);
-                history.update_property(&[gtk::accessible::Property::Label(&gettext("View profile history"))]);
-                delete.update_property(&[gtk::accessible::Property::Label(&gettext("Delete profile"))]);
+                duplicate.update_property(&[gtk::accessible::Property::Label(&gettext(
+                    "Duplicate profile",
+                ))]);
+                rename.update_property(&[gtk::accessible::Property::Label(&gettext(
+                    "Rename profile",
+                ))]);
+                export.update_property(&[gtk::accessible::Property::Label(&gettext(
+                    "Export profile",
+                ))]);
+                history.update_property(&[gtk::accessible::Property::Label(&gettext(
+                    "View profile history",
+                ))]);
+                delete.update_property(&[gtk::accessible::Property::Label(&gettext(
+                    "Delete profile",
+                ))]);
 
                 let profile_id = id.clone();
                 let profile_name = name.clone();
@@ -394,7 +488,13 @@ fn refresh_profiles(manager: &ManagerClient, list: &GtkBox, status: &Label, wind
                 let status_for_export = status.clone();
                 let window_for_export = window.clone();
                 export.connect_clicked(move |_| {
-                    export_profile(&window_for_export, &manager_for_export, &profile_id, &profile_name, &status_for_export);
+                    export_profile(
+                        &window_for_export,
+                        &manager_for_export,
+                        &profile_id,
+                        &profile_name,
+                        &status_for_export,
+                    );
                 });
 
                 let profile_id = id.clone();
@@ -403,7 +503,14 @@ fn refresh_profiles(manager: &ManagerClient, list: &GtkBox, status: &Label, wind
                 let status_for_history = status.clone();
                 let window_for_history = window.clone();
                 history.connect_clicked(move |_| {
-                    show_profile_history(&window_for_history, &manager_for_history, &profile_id, &profile_name, revision, &status_for_history);
+                    show_profile_history(
+                        &window_for_history,
+                        &manager_for_history,
+                        &profile_id,
+                        &profile_name,
+                        revision,
+                        &status_for_history,
+                    );
                 });
 
                 let profile_id = id.clone();
@@ -460,10 +567,14 @@ fn ask_profile_name(
         .activates_default(true)
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(&gettext("Profile name"))]);
-    dialog.content_area().append(&Label::new(Some(&gettext("Profile name"))));
+    dialog
+        .content_area()
+        .append(&Label::new(Some(&gettext("Profile name"))));
     dialog.content_area().append(&entry);
     dialog.set_default_response(gtk::ResponseType::Accept);
-    let submit = Rc::new(RefCell::new(Some(Box::new(submit) as Box<dyn FnOnce(String)>)));
+    let submit = Rc::new(RefCell::new(Some(
+        Box::new(submit) as Box<dyn FnOnce(String)>
+    )));
     dialog.connect_response(move |dialog, response| {
         if response == gtk::ResponseType::Accept {
             if let Some(submit) = submit.borrow_mut().take() {
@@ -489,7 +600,13 @@ fn confirm_action(
         .build();
     dialog.add_button(&gettext("Cancel"), gtk::ResponseType::Cancel);
     dialog.add_button(action, gtk::ResponseType::Accept);
-    dialog.content_area().append(&Label::builder().label(detail).wrap(true).xalign(0.0).build());
+    dialog.content_area().append(
+        &Label::builder()
+            .label(detail)
+            .wrap(true)
+            .xalign(0.0)
+            .build(),
+    );
     let confirm = Rc::new(RefCell::new(Some(Box::new(confirm) as Box<dyn FnOnce()>)));
     dialog.connect_response(move |dialog, response| {
         if response == gtk::ResponseType::Accept {
@@ -509,32 +626,51 @@ fn export_profile(
     profile_name: &str,
     status: &Label,
 ) {
-    let exported = match manager.request(json!({"type": "export-profile", "profile_id": profile_id})) {
-        Ok(value) => value.get("archive_json").and_then(Value::as_str).map(str::to_owned),
-        Err(error) => {
-            status.set_text(&error);
-            return;
-        }
-    };
+    let exported =
+        match manager.request(json!({"type": "export-profile", "profile_id": profile_id})) {
+            Ok(value) => value
+                .get("archive_json")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            Err(error) => {
+                status.set_text(&error);
+                return;
+            }
+        };
     let Some(archive) = exported else {
         status.set_text(&gettext("Manager returned an invalid profile archive."));
         return;
     };
-    let dialog = FileDialog::builder().title(&gettext("Export profile")).build();
-    dialog.set_initial_name(Some(&format!("Waypoint-{}.json", profile_name.replace(' ', "-"))));
+    let dialog = FileDialog::builder()
+        .title(&gettext("Export profile"))
+        .build();
+    dialog.set_initial_name(Some(&format!(
+        "Waypoint-{}.json",
+        profile_name.replace(' ', "-")
+    )));
     let status = status.clone();
-    dialog.save(Some(parent), None::<&gtk::gio::Cancellable>, move |result| {
-        match result {
+    dialog.save(
+        Some(parent),
+        None::<&gtk::gio::Cancellable>,
+        move |result| match result {
             Ok(file) => match file.path() {
                 Some(path) => match fs::write(path, archive.as_bytes()) {
                     Ok(()) => status.set_text(&gettext("Profile exported.")),
-                    Err(error) => status.set_text(&interpolate(gettext("Could not save profile: {detail}"), &[("detail", &error.to_string())])),
+                    Err(error) => status.set_text(&interpolate(
+                        gettext("Could not save profile: {detail}"),
+                        &[("detail", &error.to_string())],
+                    )),
                 },
-                None => status.set_text(&gettext("The selected export location is not a local file.")),
+                None => status.set_text(&gettext(
+                    "The selected export location is not a local file.",
+                )),
             },
-            Err(error) => status.set_text(&interpolate(gettext("Profile export canceled or failed: {detail}"), &[("detail", &error.to_string())])),
-        }
-    });
+            Err(error) => status.set_text(&interpolate(
+                gettext("Profile export canceled or failed: {detail}"),
+                &[("detail", &error.to_string())],
+            )),
+        },
+    );
 }
 
 fn import_profile(
@@ -543,30 +679,43 @@ fn import_profile(
     list: &GtkBox,
     status: &Label,
 ) {
-    let dialog = FileDialog::builder().title(&gettext("Import profile")).build();
+    let dialog = FileDialog::builder()
+        .title(&gettext("Import profile"))
+        .build();
     let manager = manager.clone();
     let list = list.clone();
     let status = status.clone();
     let parent = parent.clone();
-    dialog.open(Some(&parent), None::<&gtk::gio::Cancellable>, move |result| {
-        let archive = match result {
-            Ok(file) => match file.path().and_then(|path| fs::read_to_string(path).ok()) {
-                Some(archive) => archive,
-                None => {
-                    status.set_text(&gettext("Could not read the selected profile file."));
+    dialog.open(
+        Some(&parent),
+        None::<&gtk::gio::Cancellable>,
+        move |result| {
+            let archive = match result {
+                Ok(file) => match file.path().and_then(|path| fs::read_to_string(path).ok()) {
+                    Some(archive) => archive,
+                    None => {
+                        status.set_text(&gettext("Could not read the selected profile file."));
+                        return;
+                    }
+                },
+                Err(error) => {
+                    status.set_text(&interpolate(
+                        gettext("Profile import canceled or failed: {detail}"),
+                        &[("detail", &error.to_string())],
+                    ));
                     return;
                 }
-            },
-            Err(error) => {
-                status.set_text(&interpolate(gettext("Profile import canceled or failed: {detail}"), &[("detail", &error.to_string())]));
-                return;
+            };
+            match manager
+                .request(json!({"type": "preview-profile-import", "archive_json": archive}))
+            {
+                Ok(preview) => {
+                    show_import_review(&parent, &manager, &list, &status, preview, archive)
+                }
+                Err(error) => status.set_text(&error),
             }
-        };
-        match manager.request(json!({"type": "preview-profile-import", "archive_json": archive})) {
-            Ok(preview) => show_import_review(&parent, &manager, &list, &status, preview, archive),
-            Err(error) => status.set_text(&error),
-        }
-    });
+        },
+    );
 }
 
 fn show_import_review(
@@ -577,13 +726,20 @@ fn show_import_review(
     preview: Value,
     archive: String,
 ) {
-    let profile_id = preview.get("profile_id").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let profile_id = preview
+        .get("profile_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
     let name = preview
         .get("name")
         .and_then(Value::as_str)
         .map(str::to_owned)
         .unwrap_or_else(|| gettext("Unnamed profile"));
-    let mod_count = preview.get("mod_count").and_then(Value::as_u64).unwrap_or_default();
+    let mod_count = preview
+        .get("mod_count")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
     let existing_revision = preview.get("existing_revision").and_then(Value::as_u64);
     let dialog = gtk::Dialog::builder()
         .title(&gettext("Review profile import"))
@@ -621,14 +777,23 @@ fn show_import_review(
             &[("name", &name), ("count", &mod_count.to_string())],
         )
     };
-    dialog.content_area().append(&Label::builder().label(detail).wrap(true).xalign(0.0).build());
+    dialog.content_area().append(
+        &Label::builder()
+            .label(detail)
+            .wrap(true)
+            .xalign(0.0)
+            .build(),
+    );
     let manager = manager.clone();
     let list = list.clone();
     let status = status.clone();
     let parent = parent.clone();
     dialog.connect_response(move |dialog, response| {
         let resolution = if response == gtk::ResponseType::Apply {
-            let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
             Some(json!({"type": "keep-both", "new_id": format!("imported-{nonce}")}))
         } else if response == gtk::ResponseType::Accept {
             existing_revision.map_or_else(
@@ -664,15 +829,19 @@ fn show_profile_history(
     current_revision: u64,
     status: &Label,
 ) {
-    let history = match manager.request(json!({"type": "list-profile-history", "profile_id": profile_id})) {
-        Ok(history) => history,
-        Err(error) => {
-            status.set_text(&error);
-            return;
-        }
-    };
+    let history =
+        match manager.request(json!({"type": "list-profile-history", "profile_id": profile_id})) {
+            Ok(history) => history,
+            Err(error) => {
+                status.set_text(&error);
+                return;
+            }
+        };
     let dialog = gtk::Dialog::builder()
-        .title(interpolate(gettext("{name} history"), &[("name", profile_name)]))
+        .title(interpolate(
+            gettext("{name} history"),
+            &[("name", profile_name)],
+        ))
         .transient_for(parent)
         .modal(true)
         .default_width(520)
@@ -680,14 +849,25 @@ fn show_profile_history(
     dialog.add_button(&gettext("Close"), gtk::ResponseType::Close);
     let items = history.as_array().cloned().unwrap_or_default();
     for item in items {
-        let Some(revision) = item.get("revision").and_then(Value::as_u64) else { continue };
-        let deleted = item.get("deleted").and_then(Value::as_bool).unwrap_or(false);
+        let Some(revision) = item.get("revision").and_then(Value::as_u64) else {
+            continue;
+        };
+        let deleted = item
+            .get("deleted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let row = GtkBox::new(Orientation::Horizontal, 8);
         let label = Label::builder()
             .label(if deleted {
-                interpolate(gettext("Revision {revision} · deleted"), &[("revision", &revision.to_string())])
+                interpolate(
+                    gettext("Revision {revision} · deleted"),
+                    &[("revision", &revision.to_string())],
+                )
             } else {
-                interpolate(gettext("Revision {revision}"), &[("revision", &revision.to_string())])
+                interpolate(
+                    gettext("Revision {revision}"),
+                    &[("revision", &revision.to_string())],
+                )
             })
             .hexpand(true)
             .xalign(0.0)
@@ -706,8 +886,12 @@ fn show_profile_history(
                 let id = profile_id.clone();
                 let history_dialog = dialog_for_restore.clone();
                 let parent = parent.clone();
-                confirm_action(&parent, &gettext("Restore this revision?"), &gettext("Waypoint saves the restored state as a new revision."), &gettext("Restore"), move || {
-                    match manager.request(json!({
+                confirm_action(
+                    &parent,
+                    &gettext("Restore this revision?"),
+                    &gettext("Waypoint saves the restored state as a new revision."),
+                    &gettext("Restore"),
+                    move || match manager.request(json!({
                         "type": "restore-profile",
                         "profile_id": id,
                         "source_revision": revision,
@@ -719,8 +903,8 @@ fn show_profile_history(
                             history_dialog.close();
                         }
                         Err(error) => status.set_text(&error),
-                    }
-                });
+                    },
+                );
             });
             row.append(&restore);
         }
@@ -739,7 +923,11 @@ fn add_read_only_page(
 ) {
     let title = title.as_ref();
     let content = page_content(title, subtitle);
-    let state = Label::builder().label(message.as_ref()).wrap(true).xalign(0.0).build();
+    let state = Label::builder()
+        .label(message.as_ref())
+        .wrap(true)
+        .xalign(0.0)
+        .build();
     state.add_css_class("card");
     content.append(&state);
     stack.add_titled(&content, Some(name), title);
@@ -748,7 +936,9 @@ fn add_read_only_page(
 fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
     let content = page_content(
         gettext("Settings"),
-        gettext("Set appearance, accessibility, and update preferences for this manager installation."),
+        gettext(
+            "Set appearance, accessibility, and update preferences for this manager installation.",
+        ),
     );
     let appearance = ComboBoxText::new();
     for (id, title) in [
@@ -767,21 +957,56 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
     let check_updates = CheckButton::with_label(&gettext("Check for updates at startup"));
     let automatic_download = CheckButton::with_label(&gettext("Download updates automatically"));
     let save = Button::with_label(&gettext("Save settings"));
-    save.update_property(&[gtk::accessible::Property::Label(&gettext("Save manager settings"))]);
+    save.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Save manager settings",
+    ))]);
     let status = Label::builder().wrap(true).xalign(0.0).build();
 
     match manager {
         Ok(manager) => match manager.request(json!({"type": "get-settings"})) {
             Ok(settings) => {
                 appearance.set_active_id(settings.get("appearance").and_then(Value::as_str));
-                scale.set_value(settings.get("ui_scale_percent").and_then(Value::as_u64).unwrap_or(100) as f64);
-                high_contrast.set_active(settings.get("high_contrast").and_then(Value::as_bool).unwrap_or(false));
-                reduced_motion.set_active(settings.get("reduced_motion").and_then(Value::as_bool).unwrap_or(false));
-                update_channel.set_active_id(settings.get("update_channel").and_then(Value::as_str));
-                check_updates.set_active(settings.get("check_for_updates_on_start").and_then(Value::as_bool).unwrap_or(true));
-                automatic_download.set_active(settings.get("download_updates_automatically").and_then(Value::as_bool).unwrap_or(false));
-                let shortcuts = settings.get("shortcuts").cloned().unwrap_or_else(|| json!({}));
-                let locale = settings.get("locale").and_then(Value::as_str).unwrap_or("system").to_owned();
+                scale.set_value(
+                    settings
+                        .get("ui_scale_percent")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(100) as f64,
+                );
+                high_contrast.set_active(
+                    settings
+                        .get("high_contrast")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                );
+                reduced_motion.set_active(
+                    settings
+                        .get("reduced_motion")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                );
+                update_channel
+                    .set_active_id(settings.get("update_channel").and_then(Value::as_str));
+                check_updates.set_active(
+                    settings
+                        .get("check_for_updates_on_start")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
+                );
+                automatic_download.set_active(
+                    settings
+                        .get("download_updates_automatically")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                );
+                let shortcuts = settings
+                    .get("shortcuts")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let locale = settings
+                    .get("locale")
+                    .and_then(Value::as_str)
+                    .unwrap_or("system")
+                    .to_owned();
                 let appearance_for_save = appearance.clone();
                 let scale_for_save = scale.clone();
                 let contrast_for_save = high_contrast.clone();
@@ -823,9 +1048,15 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
     for (title, widget) in [
         (gettext("Color scheme"), appearance.upcast::<gtk::Widget>()),
         (gettext("UI scale (75–200%)"), scale.upcast::<gtk::Widget>()),
-        (gettext("Accessibility"), high_contrast.upcast::<gtk::Widget>()),
+        (
+            gettext("Accessibility"),
+            high_contrast.upcast::<gtk::Widget>(),
+        ),
         (String::new(), reduced_motion.upcast::<gtk::Widget>()),
-        (gettext("Update channel"), update_channel.upcast::<gtk::Widget>()),
+        (
+            gettext("Update channel"),
+            update_channel.upcast::<gtk::Widget>(),
+        ),
         (String::new(), check_updates.upcast::<gtk::Widget>()),
         (String::new(), automatic_download.upcast::<gtk::Widget>()),
     ] {
@@ -839,10 +1070,16 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
     stack.add_titled(&content, Some("settings"), &gettext("Settings"));
 }
 
-fn add_activity_page(stack: &Stack, manager: Result<ManagerClient, String>, window: &ApplicationWindow) {
+fn add_activity_page(
+    stack: &Stack,
+    manager: Result<ManagerClient, String>,
+    window: &ApplicationWindow,
+) {
     let content = page_content(
         gettext("Activity & diagnostics"),
-        gettext("Review recent manager activity and preview redacted support data before saving it."),
+        gettext(
+            "Review recent manager activity and preview redacted support data before saving it.",
+        ),
     );
     let preview_button = Button::with_label(&gettext("Preview support bundle"));
     let save_button = Button::with_label(&gettext("Save preview"));
@@ -850,7 +1087,9 @@ fn add_activity_page(stack: &Stack, manager: Result<ManagerClient, String>, wind
     text.set_editable(false);
     text.set_monospace(true);
     text.set_wrap_mode(gtk::WrapMode::WordChar);
-    text.update_property(&[gtk::accessible::Property::Label(&gettext("Redacted support bundle preview"))]);
+    text.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Redacted support bundle preview",
+    ))]);
     let scrolled = ScrolledWindow::builder()
         .min_content_height(240)
         .vexpand(true)
@@ -869,7 +1108,9 @@ fn add_activity_page(stack: &Stack, manager: Result<ManagerClient, String>, wind
                         Ok(bundle) => {
                             text_for_preview.buffer().set_text(&bundle);
                             *bundle_for_preview.borrow_mut() = Some(bundle);
-                            status_for_preview.set_text(&gettext("Preview is redacted. Review it before saving."));
+                            status_for_preview.set_text(&gettext(
+                                "Preview is redacted. Review it before saving.",
+                            ));
                         }
                         Err(error) => status_for_preview.set_text(&interpolate(
                             gettext("Could not format the support preview: {detail}"),
@@ -883,24 +1124,37 @@ fn add_activity_page(stack: &Stack, manager: Result<ManagerClient, String>, wind
             let status_for_save = status.clone();
             save_button.connect_clicked(move |_| {
                 let Some(contents) = bundle.borrow().clone() else {
-                    status_for_save.set_text(&gettext("Create a support preview before saving it."));
+                    status_for_save
+                        .set_text(&gettext("Create a support preview before saving it."));
                     return;
                 };
-                let dialog = FileDialog::builder().title(&gettext("Save support bundle")).build();
+                let dialog = FileDialog::builder()
+                    .title(&gettext("Save support bundle"))
+                    .build();
                 dialog.set_initial_name(Some("Waypoint-support-bundle.json"));
                 let status = status_for_save.clone();
-                dialog.save(Some(&parent), None::<&gtk::gio::Cancellable>, move |result| {
-                    match result {
+                dialog.save(
+                    Some(&parent),
+                    None::<&gtk::gio::Cancellable>,
+                    move |result| match result {
                         Ok(file) => match file.path() {
                             Some(path) => match fs::write(path, contents.as_bytes()) {
                                 Ok(()) => status.set_text(&gettext("Support bundle saved.")),
-                                Err(error) => status.set_text(&interpolate(gettext("Could not save support bundle: {detail}"), &[("detail", &error.to_string())])),
+                                Err(error) => status.set_text(&interpolate(
+                                    gettext("Could not save support bundle: {detail}"),
+                                    &[("detail", &error.to_string())],
+                                )),
                             },
-                            None => status.set_text(&gettext("The selected save location is not a local file.")),
+                            None => status.set_text(&gettext(
+                                "The selected save location is not a local file.",
+                            )),
                         },
-                        Err(error) => status.set_text(&interpolate(gettext("Saving support bundle was canceled or failed: {detail}"), &[("detail", &error.to_string())])),
-                    }
-                });
+                        Err(error) => status.set_text(&interpolate(
+                            gettext("Saving support bundle was canceled or failed: {detail}"),
+                            &[("detail", &error.to_string())],
+                        )),
+                    },
+                );
             });
         }
         Err(error) => {

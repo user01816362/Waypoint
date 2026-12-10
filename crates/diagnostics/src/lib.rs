@@ -90,11 +90,18 @@ impl fmt::Display for DiagnosticError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(formatter, "diagnostic log write failed: {error}"),
-            Self::Json(error) => write!(formatter, "diagnostic bundle serialization failed: {error}"),
+            Self::Json(error) => {
+                write!(formatter, "diagnostic bundle serialization failed: {error}")
+            }
             Self::InvalidCode => formatter.write_str("diagnostic error code is invalid"),
-            Self::TooManyEvents => formatter.write_str("diagnostic bundle contains too many events"),
+            Self::TooManyEvents => {
+                formatter.write_str("diagnostic bundle contains too many events")
+            }
             Self::BundleTooLarge { actual, limit } => {
-                write!(formatter, "diagnostic bundle is {actual} bytes; limit is {limit}")
+                write!(
+                    formatter,
+                    "diagnostic bundle is {actual} bytes; limit is {limit}"
+                )
             }
             Self::UnsafeLogPath => formatter.write_str("diagnostic log path is not a regular file"),
         }
@@ -221,7 +228,10 @@ impl DiagnosticLog {
         {
             rotate_log(&self.path)?;
         }
-        let mut file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
         file.write_all(&bytes)?;
         file.write_all(b"\n")?;
         file.sync_data()?;
@@ -310,16 +320,28 @@ fn validate_regular_file_if_present(path: &Path) -> Result<(), DiagnosticError> 
 fn valid_code(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
-        && value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
-        })
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
 fn is_sensitive_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
-    ["token", "secret", "password", "authorization", "cookie", "credential", "email", "username", "home", "path", "directory"]
-        .iter()
-        .any(|needle| key.contains(needle))
+    [
+        "token",
+        "secret",
+        "password",
+        "authorization",
+        "cookie",
+        "credential",
+        "email",
+        "username",
+        "home",
+        "path",
+        "directory",
+    ]
+    .iter()
+    .any(|needle| key.contains(needle))
 }
 
 fn redact_urls(value: &str) -> String {
@@ -346,7 +368,12 @@ fn split_trailing_punctuation(value: &str) -> (&str, &str) {
     let end = value
         .char_indices()
         .rev()
-        .find(|(_, character)| !matches!(character, '.' | ',' | ';' | ':' | ')' | ']' | '}' | '"' | '\''))
+        .find(|(_, character)| {
+            !matches!(
+                character,
+                '.' | ',' | ';' | ':' | ')' | ']' | '}' | '"' | '\''
+            )
+        })
         .map_or(0, |(index, character)| index + character.len_utf8());
     value.split_at(end)
 }
@@ -412,15 +439,27 @@ mod tests {
             .expect("open diagnostic log");
         let fields = BTreeMap::from([
             ("profile_path".to_owned(), "/Users/alice/Game".to_owned()),
-            ("catalog_url".to_owned(), "https://mods.example/index?token=abc".to_owned()),
+            (
+                "catalog_url".to_owned(),
+                "https://mods.example/index?token=abc".to_owned(),
+            ),
         ]);
         let event = log
-            .record(LogLevel::Warning, LogComponent::Catalog, "catalog_timeout", "failed for alice@example.org at https://mods.example/a?token=abc", fields)
+            .record(
+                LogLevel::Warning,
+                LogComponent::Catalog,
+                "catalog_timeout",
+                "failed for alice@example.org at https://mods.example/a?token=abc",
+                fields,
+            )
             .expect("record structured diagnostic");
         assert!(!event.message.contains("alice@example.org"));
         assert!(!event.message.contains("token=abc"));
         assert!(!event.message.contains("/Users/alice"));
-        assert_eq!(event.fields.get("profile_path").map(String::as_str), Some("<redacted>"));
+        assert_eq!(
+            event.fields.get("profile_path").map(String::as_str),
+            Some("<redacted>")
+        );
         let bundle = log.preview_bundle().expect("preview redacted bundle");
         assert_eq!(bundle.bundle().event_count, 1);
         assert!(!String::from_utf8_lossy(bundle.save_bytes()).contains("token=abc"));
@@ -432,11 +471,20 @@ mod tests {
         let root = temp_dir();
         {
             let mut log = DiagnosticLog::open(&root, RedactionRules::default()).expect("open log");
-            log.record(LogLevel::Info, LogComponent::Manager, "manager_started", "ready", BTreeMap::new())
-                .expect("record event");
+            log.record(
+                LogLevel::Info,
+                LogComponent::Manager,
+                "manager_started",
+                "ready",
+                BTreeMap::new(),
+            )
+            .expect("record event");
         }
         let log = DiagnosticLog::open(&root, RedactionRules::default()).expect("reload log");
-        assert_eq!(log.recent(1).next().map(|event| event.code.as_str()), Some("manager_started"));
+        assert_eq!(
+            log.recent(1).next().map(|event| event.code.as_str()),
+            Some("manager_started")
+        );
         fs::remove_dir_all(root).expect("clean diagnostic data");
     }
 }

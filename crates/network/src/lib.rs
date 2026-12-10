@@ -1,6 +1,10 @@
 //! Small reusable HTTPS client with bounded responses and no automatic redirects.
 
-use std::{fmt, io::{Read, Write}, time::Duration};
+use std::{
+    fmt,
+    io::{Read, Write},
+    time::Duration,
+};
 
 use reqwest::{blocking::Client, redirect::Policy};
 use url::Url;
@@ -23,7 +27,9 @@ pub enum NetworkError {
 impl fmt::Display for NetworkError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidUrl => formatter.write_str("request URL must use HTTPS and include a host"),
+            Self::InvalidUrl => {
+                formatter.write_str("request URL must use HTTPS and include a host")
+            }
             Self::InvalidRedirect => formatter.write_str("server redirected to an unapproved URL"),
             Self::TooManyRedirects => formatter.write_str("server redirected too many times"),
             Self::RequestFailed => formatter.write_str("HTTPS request failed"),
@@ -94,7 +100,10 @@ impl HttpsClient {
         if !response.status().is_success() {
             return Err(NetworkError::HttpStatus(response.status().as_u16()));
         }
-        if response.content_length().is_some_and(|length| length > limit) {
+        if response
+            .content_length()
+            .is_some_and(|length| length > limit)
+        {
             return Err(NetworkError::ResponseTooLarge { limit });
         }
         let mut total = 0_u64;

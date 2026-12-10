@@ -93,7 +93,9 @@ impl fmt::Display for PackageError {
             Self::Zip(error) => write!(formatter, "package archive is invalid: {error}"),
             Self::Json(error) => write!(formatter, "package ownership data is invalid: {error}"),
             Self::Domain(error) => write!(formatter, "package identity is invalid: {error}"),
-            Self::InvalidArchive(reason) => write!(formatter, "package archive is invalid: {reason}"),
+            Self::InvalidArchive(reason) => {
+                write!(formatter, "package archive is invalid: {reason}")
+            }
             Self::ArchiveTooLarge { actual, limit } => {
                 write!(formatter, "archive is {actual} bytes; the limit is {limit}")
             }
@@ -104,12 +106,13 @@ impl fmt::Display for PackageError {
             Self::IntegrityMismatch => {
                 formatter.write_str("archive changed after review or failed its content check")
             }
-            Self::UnsupportedEntry => formatter.write_str(
-                "archive contains an encrypted, symbolic-link, or special-file entry",
-            ),
+            Self::UnsupportedEntry => formatter
+                .write_str("archive contains an encrypted, symbolic-link, or special-file entry"),
             Self::InvalidStorePath => formatter.write_str("package store path is not safe"),
             Self::InvalidOperationId => formatter.write_str("staging operation ID is invalid"),
-            Self::AlreadyInstalled => formatter.write_str("this package version is already installed"),
+            Self::AlreadyInstalled => {
+                formatter.write_str("this package version is already installed")
+            }
             Self::StagedPackageMismatch => {
                 formatter.write_str("staged package identity or contents do not match")
             }
@@ -214,7 +217,9 @@ impl PackageStore {
         let uncompressed_bytes = entries
             .iter()
             .filter(|entry| !entry.is_directory)
-            .try_fold(0_u64, |total, entry| total.checked_add(entry.uncompressed_bytes))
+            .try_fold(0_u64, |total, entry| {
+                total.checked_add(entry.uncompressed_bytes)
+            })
             .ok_or(PackageError::UncompressedLimitExceeded)?;
         if uncompressed_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
             return Err(PackageError::UncompressedLimitExceeded);
@@ -442,9 +447,9 @@ impl PackageStore {
                 Ok(())
             }
             Ok(_) => Err(PackageError::InvalidStorePath),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                Err(PackageError::PendingOperationNotFound(operation_id.to_owned()))
-            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Err(
+                PackageError::PendingOperationNotFound(operation_id.to_owned()),
+            ),
             Err(error) => Err(PackageError::Io(error)),
         }
     }
@@ -502,14 +507,22 @@ fn preflight_archive(path: &Path) -> Result<(), PackageError> {
     let eocd_offset = candidates[0];
     let eocd_absolute = tail_start + eocd_offset as u64;
     let eocd = &tail[eocd_offset..eocd_offset + EOCD_FIXED_BYTES];
-    let disk_number = read_u16(&eocd[4..6]).ok_or(PackageError::InvalidArchive("bad end record"))?;
-    let directory_disk = read_u16(&eocd[6..8]).ok_or(PackageError::InvalidArchive("bad end record"))?;
-    let entries_on_disk = read_u16(&eocd[8..10]).ok_or(PackageError::InvalidArchive("bad end record"))?;
-    let legacy_entry_count = read_u16(&eocd[10..12]).ok_or(PackageError::InvalidArchive("bad end record"))?;
-    let legacy_directory_size = read_u32(&eocd[12..16]).ok_or(PackageError::InvalidArchive("bad end record"))?;
-    let legacy_directory_offset = read_u32(&eocd[16..20]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let disk_number =
+        read_u16(&eocd[4..6]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let directory_disk =
+        read_u16(&eocd[6..8]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let entries_on_disk =
+        read_u16(&eocd[8..10]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let legacy_entry_count =
+        read_u16(&eocd[10..12]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let legacy_directory_size =
+        read_u32(&eocd[12..16]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let legacy_directory_offset =
+        read_u32(&eocd[16..20]).ok_or(PackageError::InvalidArchive("bad end record"))?;
     if disk_number != 0 || directory_disk != 0 || entries_on_disk != legacy_entry_count {
-        return Err(PackageError::InvalidArchive("multi-volume archives are unsupported"));
+        return Err(PackageError::InvalidArchive(
+            "multi-volume archives are unsupported",
+        ));
     }
 
     let locator_offset = eocd_absolute.checked_sub(ZIP64_LOCATOR_BYTES);
@@ -523,13 +536,16 @@ fn preflight_archive(path: &Path) -> Result<(), PackageError> {
     };
 
     let (entry_count, directory_size, directory_end) = if has_zip64_locator {
-        let locator_absolute = locator_offset
-            .ok_or(PackageError::InvalidArchive("ZIP64 locator position is invalid"))?;
+        let locator_absolute = locator_offset.ok_or(PackageError::InvalidArchive(
+            "ZIP64 locator position is invalid",
+        ))?;
         if read_u32(&locator[4..8]) != Some(0) || read_u32(&locator[16..20]) != Some(1) {
-            return Err(PackageError::InvalidArchive("multi-volume ZIP64 is unsupported"));
+            return Err(PackageError::InvalidArchive(
+                "multi-volume ZIP64 is unsupported",
+            ));
         }
-        let zip64_offset = read_u64(&locator[8..16])
-            .ok_or(PackageError::InvalidArchive("bad ZIP64 locator"))?;
+        let zip64_offset =
+            read_u64(&locator[8..16]).ok_or(PackageError::InvalidArchive("bad ZIP64 locator"))?;
         let mut zip64_end = [0_u8; ZIP64_EOCD_FIXED_BYTES as usize];
         file.seek(SeekFrom::Start(zip64_offset))?;
         file.read_exact(&mut zip64_end)?;
@@ -543,7 +559,9 @@ fn preflight_archive(path: &Path) -> Result<(), PackageError> {
             .and_then(|start| start.checked_add(record_size))
             .ok_or(PackageError::InvalidArchive("ZIP64 record size overflows"))?;
         if record_size < 44 || record_end != locator_absolute {
-            return Err(PackageError::InvalidArchive("ZIP64 end record size is invalid"));
+            return Err(PackageError::InvalidArchive(
+                "ZIP64 end record size is invalid",
+            ));
         }
         let disk_number = read_u32(&zip64_end[16..20])
             .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
@@ -556,13 +574,17 @@ fn preflight_archive(path: &Path) -> Result<(), PackageError> {
         let directory_size = read_u64(&zip64_end[40..48])
             .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
         if disk_number != 0 || directory_disk != 0 || entries_on_disk != entry_count {
-            return Err(PackageError::InvalidArchive("multi-volume ZIP64 is unsupported"));
+            return Err(PackageError::InvalidArchive(
+                "multi-volume ZIP64 is unsupported",
+            ));
         }
         if (legacy_entry_count != u16::MAX && u64::from(legacy_entry_count) != entry_count)
             || (legacy_directory_size != u32::MAX
                 && u64::from(legacy_directory_size) != directory_size)
         {
-            return Err(PackageError::InvalidArchive("ZIP64 and legacy end records disagree"));
+            return Err(PackageError::InvalidArchive(
+                "ZIP64 and legacy end records disagree",
+            ));
         }
         (entry_count, directory_size, zip64_offset)
     } else {
@@ -590,28 +612,43 @@ fn preflight_archive(path: &Path) -> Result<(), PackageError> {
             "central directory exceeds the metadata limit",
         ));
     }
-    let directory_start = directory_end
-        .checked_sub(directory_size)
-        .ok_or(PackageError::InvalidArchive("central directory bounds are invalid"))?;
-    let directory_limit = directory_start
-        .checked_add(directory_size)
-        .ok_or(PackageError::InvalidArchive("central directory bounds overflow"))?;
+    let directory_start =
+        directory_end
+            .checked_sub(directory_size)
+            .ok_or(PackageError::InvalidArchive(
+                "central directory bounds are invalid",
+            ))?;
+    let directory_limit =
+        directory_start
+            .checked_add(directory_size)
+            .ok_or(PackageError::InvalidArchive(
+                "central directory bounds overflow",
+            ))?;
     if directory_limit != directory_end || directory_limit > file_len {
-        return Err(PackageError::InvalidArchive("central directory bounds are invalid"));
+        return Err(PackageError::InvalidArchive(
+            "central directory bounds are invalid",
+        ));
     }
 
     file.seek(SeekFrom::Start(directory_start))?;
     let mut offset = directory_start;
     for _ in 0..entry_count {
-        if offset.checked_add(46).is_none_or(|end| end > directory_limit) {
-            return Err(PackageError::InvalidArchive("central directory entry is truncated"));
+        if offset
+            .checked_add(46)
+            .is_none_or(|end| end > directory_limit)
+        {
+            return Err(PackageError::InvalidArchive(
+                "central directory entry is truncated",
+            ));
         }
         let mut header = [0_u8; 46];
         file.read_exact(&mut header)?;
         if read_u32(&header[..4]) != Some(CENTRAL_FILE_SIGNATURE)
             || read_u16(&header[34..36]).is_none_or(|disk| disk != 0)
         {
-            return Err(PackageError::InvalidArchive("central directory entry is invalid"));
+            return Err(PackageError::InvalidArchive(
+                "central directory entry is invalid",
+            ));
         }
         let name_bytes = u64::from(read_u16(&header[28..30]).unwrap_or_default());
         let extra_bytes = u64::from(read_u16(&header[30..32]).unwrap_or_default());
@@ -619,20 +656,25 @@ fn preflight_archive(path: &Path) -> Result<(), PackageError> {
         let record_bytes = 46_u64 + name_bytes + extra_bytes + comment_bytes;
         offset = offset
             .checked_add(record_bytes)
-            .ok_or(PackageError::InvalidArchive("central directory entry size overflows"))?;
+            .ok_or(PackageError::InvalidArchive(
+                "central directory entry size overflows",
+            ))?;
         if offset > directory_limit {
-            return Err(PackageError::InvalidArchive("central directory entry is truncated"));
+            return Err(PackageError::InvalidArchive(
+                "central directory entry is truncated",
+            ));
         }
         file.seek(SeekFrom::Start(offset))?;
     }
     if offset < directory_limit {
         let mut signature = [0_u8; 6];
         file.read_exact(&mut signature)?;
-        let signed_data_bytes = read_u16(&signature[4..6])
-            .ok_or(PackageError::InvalidArchive("bad central directory signature"))?;
-        let signature_end = offset
-            .checked_add(6 + u64::from(signed_data_bytes))
-            .ok_or(PackageError::InvalidArchive("central directory signature overflows"))?;
+        let signed_data_bytes = read_u16(&signature[4..6]).ok_or(PackageError::InvalidArchive(
+            "bad central directory signature",
+        ))?;
+        let signature_end = offset.checked_add(6 + u64::from(signed_data_bytes)).ok_or(
+            PackageError::InvalidArchive("central directory signature overflows"),
+        )?;
         if read_u32(&signature[..4]) != Some(CENTRAL_DIRECTORY_SIGNATURE)
             || signature_end != directory_limit
         {
@@ -643,7 +685,9 @@ fn preflight_archive(path: &Path) -> Result<(), PackageError> {
         offset = signature_end;
     }
     if offset != directory_limit {
-        return Err(PackageError::InvalidArchive("central directory length is inconsistent"));
+        return Err(PackageError::InvalidArchive(
+            "central directory length is inconsistent",
+        ));
     }
     Ok(())
 }
@@ -670,10 +714,14 @@ fn inspect_open_archive<R: Read + Seek>(
         return Err(PackageError::TooManyEntries);
     }
     if archive.has_duplicate_names() {
-        return Err(PackageError::InvalidArchive("archive has duplicate entry names"));
+        return Err(PackageError::InvalidArchive(
+            "archive has duplicate entry names",
+        ));
     }
     if archive.has_overlapping_entries()? {
-        return Err(PackageError::InvalidArchive("archive has overlapping entries"));
+        return Err(PackageError::InvalidArchive(
+            "archive has overlapping entries",
+        ));
     }
 
     let mut entries = Vec::with_capacity(archive.len());
@@ -733,7 +781,10 @@ fn inspect_open_archive<R: Read + Seek>(
         let mut parent = Path::new(path.as_str()).parent();
         while let Some(parent_path) = parent {
             let parent = parent_path.to_string_lossy().to_lowercase();
-            if paths.get(&parent).is_some_and(|parent_is_directory| !parent_is_directory) {
+            if paths
+                .get(&parent)
+                .is_some_and(|parent_is_directory| !parent_is_directory)
+            {
                 return Err(PackageError::InvalidArchive(
                     "a file path is also used as a directory",
                 ));
@@ -785,7 +836,9 @@ fn validate_archive_path(name: &str, is_directory: bool) -> Result<String, Packa
                 || is_windows_reserved_name(component)
         })
     {
-        return Err(PackageError::InvalidArchive("entry path contains an unsafe component"));
+        return Err(PackageError::InvalidArchive(
+            "entry path contains an unsafe component",
+        ));
     }
     let path = components.join("/");
     validate_relative_path(&path)?;
@@ -795,13 +848,19 @@ fn validate_archive_path(name: &str, is_directory: bool) -> Result<String, Packa
             .components()
             .all(|component| matches!(component, Component::Normal(_)))
     {
-        return Err(PackageError::InvalidArchive("entry path escapes its package"));
+        return Err(PackageError::InvalidArchive(
+            "entry path escapes its package",
+        ));
     }
     Ok(path)
 }
 
 fn is_windows_reserved_name(component: &str) -> bool {
-    let base = component.split('.').next().unwrap_or(component).to_ascii_uppercase();
+    let base = component
+        .split('.')
+        .next()
+        .unwrap_or(component)
+        .to_ascii_uppercase();
     matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (base.len() == 4
             && (base.starts_with("COM") || base.starts_with("LPT"))
@@ -919,8 +978,7 @@ fn safe_child(root: &Path, relative_path: &str) -> Result<PathBuf, PackageError>
         };
         current.push(name);
         let metadata = fs::symlink_metadata(&current)?;
-        if metadata.file_type().is_symlink()
-            || (index + 1 < components.len() && !metadata.is_dir())
+        if metadata.file_type().is_symlink() || (index + 1 < components.len() && !metadata.is_dir())
         {
             return Err(PackageError::InvalidStorePath);
         }
@@ -993,7 +1051,11 @@ fn verify_package_tree(root: &Path, manifest: &OwnershipManifest) -> Result<(), 
     Ok(())
 }
 
-fn collect_tree_files(root: &Path, directory: &Path, output: &mut BTreeSet<String>) -> Result<(), PackageError> {
+fn collect_tree_files(
+    root: &Path,
+    directory: &Path,
+    output: &mut BTreeSet<String>,
+) -> Result<(), PackageError> {
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let path = entry.path();
@@ -1066,9 +1128,7 @@ fn existing_owned_directories(
             };
             current.push(name);
             match fs::symlink_metadata(&current) {
-                Ok(metadata)
-                    if !metadata.file_type().is_symlink()
-                        && metadata.is_dir() => {}
+                Ok(metadata) if !metadata.file_type().is_symlink() && metadata.is_dir() => {}
                 Ok(_) => return Err(PackageError::InvalidStorePath),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     missing = true;
@@ -1151,12 +1211,17 @@ fn copy_and_hash<R: Read, W: Write>(
         if read == 0 {
             break;
         }
-        total = total.checked_add(read as u64).ok_or(PackageError::ArchiveTooLarge {
-            actual: u64::MAX,
-            limit,
-        })?;
+        total = total
+            .checked_add(read as u64)
+            .ok_or(PackageError::ArchiveTooLarge {
+                actual: u64::MAX,
+                limit,
+            })?;
         if total > limit {
-            return Err(PackageError::ArchiveTooLarge { actual: total, limit });
+            return Err(PackageError::ArchiveTooLarge {
+                actual: total,
+                limit,
+            });
         }
         hasher.update(&buffer[..read]);
         writer.write_all(&buffer[..read])?;
@@ -1189,7 +1254,9 @@ fn new_operation_id() -> String {
 fn validate_operation_id(operation_id: &str) -> Result<(), PackageError> {
     if operation_id.is_empty()
         || operation_id.len() > 80
-        || !operation_id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+        || !operation_id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
     {
         return Err(PackageError::InvalidOperationId);
     }
@@ -1223,11 +1290,9 @@ mod tests {
         let cursor = Cursor::new(Vec::new());
         let mut writer = zip::ZipWriter::new(cursor);
         for (name, contents) in entries {
-            let options = SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored);
-        writer
-            .start_file(*name, options)
-            .expect("start zip entry");
+            let options =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            writer.start_file(*name, options).expect("start zip entry");
             writer.write_all(contents).expect("write zip entry");
         }
         writer.finish().expect("finish zip archive").into_inner()
@@ -1257,8 +1322,15 @@ mod tests {
             .stage_archive(&archive_path, &preview, package_id.clone(), version.clone())
             .expect("stage reviewed archive");
         let committed = store.commit(staged).expect("commit immutable version");
-        assert!(committed.installed_directory.join("Assets/mod.json").is_file());
-        let result = store.uninstall(&package_id, &version).expect("uninstall owned files");
+        assert!(
+            committed
+                .installed_directory
+                .join("Assets/mod.json")
+                .is_file()
+        );
+        let result = store
+            .uninstall(&package_id, &version)
+            .expect("uninstall owned files");
         assert_eq!(result.removed_files, 1);
         assert!(!committed.installed_directory.exists());
         fs::remove_dir_all(root).expect("clean test data");
@@ -1277,7 +1349,12 @@ mod tests {
             store.stage_archive(&archive_path, &preview, package_id, version),
             Err(PackageError::IntegrityMismatch)
         ));
-        assert!(store.pending_operations().expect("read pending state").is_empty());
+        assert!(
+            store
+                .pending_operations()
+                .expect("read pending state")
+                .is_empty()
+        );
         fs::remove_dir_all(root).expect("clean test data");
     }
 

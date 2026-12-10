@@ -312,7 +312,9 @@ impl LaunchLifecycle {
         let is_available = match mode {
             ManagerMode::Vanilla => available.vanilla,
             ManagerMode::Modded => available.modded,
-            ManagerMode::Offline | ManagerMode::Recovery => return Err(ApplicationError::NotLaunchMode),
+            ManagerMode::Offline | ManagerMode::Recovery => {
+                return Err(ApplicationError::NotLaunchMode);
+            }
         };
         if !is_available {
             return Err(ApplicationError::ModeUnavailable(mode));
@@ -335,13 +337,25 @@ impl LaunchLifecycle {
         let allowed = match (self.mode, self.state, next) {
             (_, LaunchState::Idle, LaunchState::StartingManagerRoute) => true,
             (ManagerMode::Vanilla, LaunchState::StartingManagerRoute, LaunchState::Ready) => true,
-            (ManagerMode::Modded, LaunchState::StartingManagerRoute, LaunchState::StartingLoader) => true,
-            (ManagerMode::Modded, LaunchState::StartingLoader, LaunchState::WaitingForPayload) => true,
+            (
+                ManagerMode::Modded,
+                LaunchState::StartingManagerRoute,
+                LaunchState::StartingLoader,
+            ) => true,
+            (ManagerMode::Modded, LaunchState::StartingLoader, LaunchState::WaitingForPayload) => {
+                true
+            }
             (ManagerMode::Modded, LaunchState::WaitingForPayload, LaunchState::Ready) => true,
             (_, LaunchState::Ready, LaunchState::Stopping) => true,
             (_, LaunchState::Ready, LaunchState::Failed) => true,
             (_, LaunchState::Stopping, LaunchState::Exited) => true,
-            (_, LaunchState::StartingManagerRoute | LaunchState::StartingLoader | LaunchState::WaitingForPayload, LaunchState::Failed) => true,
+            (
+                _,
+                LaunchState::StartingManagerRoute
+                | LaunchState::StartingLoader
+                | LaunchState::WaitingForPayload,
+                LaunchState::Failed,
+            ) => true,
             (_, LaunchState::Failed, LaunchState::Exited) => true,
             _ => false,
         };
@@ -431,8 +445,10 @@ impl OperationRecord {
         {
             return Err(ApplicationError::InvalidOperationId);
         }
-        if matches!(self.status, OperationStatus::Failed | OperationStatus::RecoveryRequired)
-            != self.error_code.is_some()
+        if matches!(
+            self.status,
+            OperationStatus::Failed | OperationStatus::RecoveryRequired
+        ) != self.error_code.is_some()
         {
             return Err(ApplicationError::InvalidErrorCode);
         }
@@ -453,15 +469,32 @@ impl OperationRecord {
     ) -> Result<(), ApplicationError> {
         let allowed = matches!(
             (self.status, next),
-            (OperationStatus::Queued, OperationStatus::Running | OperationStatus::Cancelled)
-                | (OperationStatus::Running, OperationStatus::Cancelling | OperationStatus::Succeeded | OperationStatus::Failed | OperationStatus::RecoveryRequired)
-                | (OperationStatus::Cancelling, OperationStatus::Cancelled | OperationStatus::Failed | OperationStatus::RecoveryRequired)
-                | (OperationStatus::RecoveryRequired, OperationStatus::Running | OperationStatus::Failed | OperationStatus::Succeeded)
+            (
+                OperationStatus::Queued,
+                OperationStatus::Running | OperationStatus::Cancelled
+            ) | (
+                OperationStatus::Running,
+                OperationStatus::Cancelling
+                    | OperationStatus::Succeeded
+                    | OperationStatus::Failed
+                    | OperationStatus::RecoveryRequired
+            ) | (
+                OperationStatus::Cancelling,
+                OperationStatus::Cancelled
+                    | OperationStatus::Failed
+                    | OperationStatus::RecoveryRequired
+            ) | (
+                OperationStatus::RecoveryRequired,
+                OperationStatus::Running | OperationStatus::Failed | OperationStatus::Succeeded
+            )
         );
         if !allowed {
             return Err(ApplicationError::InvalidOperationTransition);
         }
-        if matches!(next, OperationStatus::Failed | OperationStatus::RecoveryRequired) {
+        if matches!(
+            next,
+            OperationStatus::Failed | OperationStatus::RecoveryRequired
+        ) {
             let code = error_code.as_deref().unwrap_or_default();
             if !valid_error_code(code) {
                 return Err(ApplicationError::InvalidErrorCode);
@@ -500,16 +533,31 @@ impl fmt::Display for ApplicationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidOnboarding => formatter.write_str("onboarding state is invalid"),
-            Self::OnboardingAlreadyComplete => formatter.write_str("onboarding is already complete"),
-            Self::UnexpectedOnboardingAction => formatter.write_str("action does not match the onboarding step"),
+            Self::OnboardingAlreadyComplete => {
+                formatter.write_str("onboarding is already complete")
+            }
+            Self::UnexpectedOnboardingAction => {
+                formatter.write_str("action does not match the onboarding step")
+            }
             Self::SelectionRequired(kind) => write!(formatter, "select a {kind} to continue"),
-            Self::ReviewRequired => formatter.write_str("review the planned setup changes before continuing"),
-            Self::NotLaunchMode => formatter.write_str("offline and recovery are not game launch modes"),
-            Self::ModeUnavailable(mode) => write!(formatter, "{mode:?} mode is unavailable for this game"),
+            Self::ReviewRequired => {
+                formatter.write_str("review the planned setup changes before continuing")
+            }
+            Self::NotLaunchMode => {
+                formatter.write_str("offline and recovery are not game launch modes")
+            }
+            Self::ModeUnavailable(mode) => {
+                write!(formatter, "{mode:?} mode is unavailable for this game")
+            }
             Self::LaunchAlreadyActive => formatter.write_str("a game launch is already active"),
-            Self::InvalidLaunchTransition { from, to } => write!(formatter, "invalid launch state transition: {from:?} to {to:?}"),
+            Self::InvalidLaunchTransition { from, to } => write!(
+                formatter,
+                "invalid launch state transition: {from:?} to {to:?}"
+            ),
             Self::InvalidOperationId => formatter.write_str("operation ID is invalid"),
-            Self::InvalidOperationTransition => formatter.write_str("operation state transition is invalid"),
+            Self::InvalidOperationTransition => {
+                formatter.write_str("operation state transition is invalid")
+            }
             Self::InvalidErrorCode => formatter.write_str("operation error code is invalid"),
         }
     }
@@ -542,12 +590,19 @@ mod tests {
         let mut onboarding = OnboardingRecord::new();
         onboarding.skip_for_now().expect("skip onboarding");
         assert_eq!(onboarding.status, OnboardingStatus::Skipped);
-        assert_eq!(onboarding.begin_or_resume().expect("resume onboarding"), OnboardingStep::Welcome);
+        assert_eq!(
+            onboarding.begin_or_resume().expect("resume onboarding"),
+            OnboardingStep::Welcome
+        );
         onboarding.advance().expect("welcome to game selection");
-        onboarding.choose_game(Some(game_id())).expect("choose game");
+        onboarding
+            .choose_game(Some(game_id()))
+            .expect("choose game");
         onboarding.advance().expect("verify screen");
         onboarding.advance().expect("profile screen");
-        onboarding.choose_profile(profile_id()).expect("choose profile");
+        onboarding
+            .choose_profile(profile_id())
+            .expect("choose profile");
         onboarding.advance().expect("review screen");
         onboarding.mark_setup_reviewed().expect("review setup");
         onboarding.advance().expect("ready screen");
@@ -562,12 +617,22 @@ mod tests {
     fn onboarding_blocks_progress_until_required_selection_and_review() {
         let mut onboarding = OnboardingRecord::new();
         onboarding.advance().expect("start onboarding");
-        assert_eq!(onboarding.advance(), Err(ApplicationError::SelectionRequired("game")));
-        onboarding.choose_game(Some(game_id())).expect("select game");
+        assert_eq!(
+            onboarding.advance(),
+            Err(ApplicationError::SelectionRequired("game"))
+        );
+        onboarding
+            .choose_game(Some(game_id()))
+            .expect("select game");
         onboarding.advance().expect("show compatibility");
         onboarding.advance().expect("show profiles");
-        assert_eq!(onboarding.advance(), Err(ApplicationError::SelectionRequired("profile")));
-        onboarding.choose_profile(profile_id()).expect("select profile");
+        assert_eq!(
+            onboarding.advance(),
+            Err(ApplicationError::SelectionRequired("profile"))
+        );
+        onboarding
+            .choose_profile(profile_id())
+            .expect("select profile");
         onboarding.advance().expect("show review");
         assert_eq!(onboarding.advance(), Err(ApplicationError::ReviewRequired));
     }
@@ -581,15 +646,25 @@ mod tests {
             recovery: false,
             modded_reasons: Vec::new(),
         };
-        let mut launch = LaunchLifecycle::new(ManagerMode::Modded, &available)
-            .expect("create modded launch");
+        let mut launch =
+            LaunchLifecycle::new(ManagerMode::Modded, &available).expect("create modded launch");
         assert!(launch.transition(LaunchState::Ready).is_err());
-        launch.transition(LaunchState::StartingManagerRoute).expect("launch route");
-        launch.transition(LaunchState::StartingLoader).expect("start loader");
-        launch.transition(LaunchState::WaitingForPayload).expect("wait for payload");
-        launch.transition(LaunchState::Ready).expect("payload ready");
+        launch
+            .transition(LaunchState::StartingManagerRoute)
+            .expect("launch route");
+        launch
+            .transition(LaunchState::StartingLoader)
+            .expect("start loader");
+        launch
+            .transition(LaunchState::WaitingForPayload)
+            .expect("wait for payload");
+        launch
+            .transition(LaunchState::Ready)
+            .expect("payload ready");
         launch.transition(LaunchState::Stopping).expect("shutdown");
-        launch.transition(LaunchState::Exited).expect("process exited");
+        launch
+            .transition(LaunchState::Exited)
+            .expect("process exited");
     }
 
     #[test]
@@ -631,15 +706,25 @@ mod tests {
 
     #[test]
     fn operations_require_valid_transitions_and_stable_error_codes() {
-        let mut operation = OperationRecord::new("op-1", OperationKind::Install).expect("new operation");
-        operation.transition(OperationStatus::Running, None).expect("start operation");
+        let mut operation =
+            OperationRecord::new("op-1", OperationKind::Install).expect("new operation");
+        operation
+            .transition(OperationStatus::Running, None)
+            .expect("start operation");
         operation.set_progress(45).expect("update progress");
         assert!(operation.set_progress(20).is_err());
         operation
-            .transition(OperationStatus::RecoveryRequired, Some("rollback_incomplete".to_owned()))
+            .transition(
+                OperationStatus::RecoveryRequired,
+                Some("rollback_incomplete".to_owned()),
+            )
             .expect("mark recovery state");
         assert_eq!(operation.error_code.as_deref(), Some("rollback_incomplete"));
-        assert!(operation.transition(OperationStatus::Succeeded, None).is_ok());
+        assert!(
+            operation
+                .transition(OperationStatus::Succeeded, None)
+                .is_ok()
+        );
         assert_eq!(operation.progress_percent, 100);
     }
 
@@ -652,6 +737,10 @@ mod tests {
         assert!(modes.vanilla);
         assert!(!modes.modded);
         assert!(modes.offline);
-        assert!(modes.modded_reasons.contains(&ModdedUnavailableReason::NoExactCompatibilityCell));
+        assert!(
+            modes
+                .modded_reasons
+                .contains(&ModdedUnavailableReason::NoExactCompatibilityCell)
+        );
     }
 }

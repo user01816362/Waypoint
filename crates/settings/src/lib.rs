@@ -58,7 +58,9 @@ impl Shortcut {
             || self.key.chars().any(char::is_control)
             || self.modifiers.windows(2).any(|pair| pair[0] >= pair[1])
         {
-            return Err(SettingsError::Invalid("shortcut key or modifiers are invalid"));
+            return Err(SettingsError::Invalid(
+                "shortcut key or modifiers are invalid",
+            ));
         }
         Ok(())
     }
@@ -102,10 +104,14 @@ impl UserSettings {
             return Err(SettingsError::Invalid("unsupported settings schema"));
         }
         if !(75..=200).contains(&self.ui_scale_percent) {
-            return Err(SettingsError::Invalid("UI scale must be between 75% and 200%"));
+            return Err(SettingsError::Invalid(
+                "UI scale must be between 75% and 200%",
+            ));
         }
         if self.locale != "system" && !valid_locale(&self.locale) {
-            return Err(SettingsError::Invalid("locale must be a valid BCP 47-style tag"));
+            return Err(SettingsError::Invalid(
+                "locale must be a valid BCP 47-style tag",
+            ));
         }
         let mut assigned = BTreeMap::<Shortcut, &str>::new();
         for (action, shortcut) in &self.shortcuts {
@@ -309,8 +315,15 @@ mod tests {
             key: "k".to_owned(),
             modifiers: vec![Modifier::Control],
         };
-        settings.shortcuts.insert("open-search".to_owned(), shortcut.clone());
-        settings.shortcuts.insert("show-activity".to_owned(), shortcut);
-        assert!(matches!(settings.validate(), Err(SettingsError::ShortcutConflict { .. })));
+        settings
+            .shortcuts
+            .insert("open-search".to_owned(), shortcut.clone());
+        settings
+            .shortcuts
+            .insert("show-activity".to_owned(), shortcut);
+        assert!(matches!(
+            settings.validate(),
+            Err(SettingsError::ShortcutConflict { .. })
+        ));
     }
 }

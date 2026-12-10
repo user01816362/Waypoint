@@ -7,8 +7,7 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    ptr,
-    slice,
+    ptr, slice,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -67,8 +66,8 @@ impl ManagerClient {
             "request_id": format!("rust-{request_id}"),
             "command": command
         });
-        let bytes = serde_json::to_vec(&request)
-            .map_err(|_| "cannot encode manager request".to_owned())?;
+        let bytes =
+            serde_json::to_vec(&request).map_err(|_| "cannot encode manager request".to_owned())?;
         if bytes.len() > MAX_REQUEST_BYTES {
             return Err("manager request exceeds the supported size".to_owned());
         }
@@ -105,30 +104,60 @@ struct Request {
 enum Command {
     GetOverview,
     ListProfiles,
-    CreateProfile { name: String },
-    SelectProfile { profile_id: ProfileId },
-    CloneProfile { source_id: ProfileId, name: String },
-    RenameProfile { profile_id: ProfileId, name: String, expected_revision: u64 },
-    DeleteProfile { profile_id: ProfileId, expected_revision: u64, confirmed: bool },
-    ListProfileHistory { profile_id: ProfileId },
+    CreateProfile {
+        name: String,
+    },
+    SelectProfile {
+        profile_id: ProfileId,
+    },
+    CloneProfile {
+        source_id: ProfileId,
+        name: String,
+    },
+    RenameProfile {
+        profile_id: ProfileId,
+        name: String,
+        expected_revision: u64,
+    },
+    DeleteProfile {
+        profile_id: ProfileId,
+        expected_revision: u64,
+        confirmed: bool,
+    },
+    ListProfileHistory {
+        profile_id: ProfileId,
+    },
     RestoreProfile {
         profile_id: ProfileId,
         source_revision: u64,
         expected_current_revision: u64,
         confirmed: bool,
     },
-    ExportProfile { profile_id: ProfileId },
-    PreviewProfileImport { archive_json: String },
-    CommitProfileImport { archive_json: String, resolution: ImportResolutionRequest },
+    ExportProfile {
+        profile_id: ProfileId,
+    },
+    PreviewProfileImport {
+        archive_json: String,
+    },
+    CommitProfileImport {
+        archive_json: String,
+        resolution: ImportResolutionRequest,
+    },
     GetSettings,
-    SaveSettings { settings: UserSettings },
+    SaveSettings {
+        settings: UserSettings,
+    },
     GetOnboarding,
     BeginOrResumeOnboarding,
     AdvanceOnboarding,
     SkipOnboarding,
     ResetOnboarding,
-    ChooseOnboardingGame { game_id: Option<GameId> },
-    ChooseOnboardingProfile { profile_id: ProfileId },
+    ChooseOnboardingGame {
+        game_id: Option<GameId>,
+    },
+    ChooseOnboardingProfile {
+        profile_id: ProfileId,
+    },
     MarkSetupReviewed,
     PreviewDiagnostics,
 }
@@ -158,15 +187,16 @@ struct FfiError {
 
 impl CoreState {
     fn open(root: PathBuf) -> Result<Self, String> {
-        fs::create_dir_all(&root).map_err(|_| "cannot create Waypoint data directory".to_owned())?;
-        let root = fs::canonicalize(&root).map_err(|_| "cannot resolve Waypoint data directory".to_owned())?;
-        let profiles = FileProfileStore::open(root.join("profiles")).map_err(|error| error.to_string())?;
-        let settings = SettingsStore::open(root.join("settings")).map_err(|error| error.to_string())?;
-        let diagnostics = DiagnosticLog::open(
-            root.join("diagnostics"),
-            RedactionRules::default(),
-        )
-        .map_err(|error| error.to_string())?;
+        fs::create_dir_all(&root)
+            .map_err(|_| "cannot create Waypoint data directory".to_owned())?;
+        let root = fs::canonicalize(&root)
+            .map_err(|_| "cannot resolve Waypoint data directory".to_owned())?;
+        let profiles =
+            FileProfileStore::open(root.join("profiles")).map_err(|error| error.to_string())?;
+        let settings =
+            SettingsStore::open(root.join("settings")).map_err(|error| error.to_string())?;
+        let diagnostics = DiagnosticLog::open(root.join("diagnostics"), RedactionRules::default())
+            .map_err(|error| error.to_string())?;
         let onboarding_path = root.join("onboarding.json");
         let onboarding = load_onboarding(&onboarding_path)?;
         Ok(Self {
@@ -185,49 +215,83 @@ impl CoreState {
             Command::ListProfiles => self.list_profiles(),
             Command::CreateProfile { name } => self.create_profile(name),
             Command::SelectProfile { profile_id } => {
-                self.profiles.select(&profile_id).map_err(|error| error.to_string())?;
+                self.profiles
+                    .select(&profile_id)
+                    .map_err(|error| error.to_string())?;
                 Ok(json!({"profile_id": profile_id}))
             }
             Command::CloneProfile { source_id, name } => self.clone_profile(source_id, name),
-            Command::RenameProfile { profile_id, name, expected_revision } => {
-                let revision = self.profiles.rename(&profile_id, name, expected_revision)
+            Command::RenameProfile {
+                profile_id,
+                name,
+                expected_revision,
+            } => {
+                let revision = self
+                    .profiles
+                    .rename(&profile_id, name, expected_revision)
                     .map_err(|error| error.to_string())?;
                 Ok(json!({"profile_id": profile_id, "revision": revision}))
             }
-            Command::DeleteProfile { profile_id, expected_revision, confirmed } => {
+            Command::DeleteProfile {
+                profile_id,
+                expected_revision,
+                confirmed,
+            } => {
                 if !confirmed {
                     return Err("confirm profile deletion before continuing".to_owned());
                 }
-                let revision = self.profiles.delete(&profile_id, expected_revision)
+                let revision = self
+                    .profiles
+                    .delete(&profile_id, expected_revision)
                     .map_err(|error| error.to_string())?;
                 Ok(json!({"profile_id": profile_id, "revision": revision}))
             }
             Command::ListProfileHistory { profile_id } => {
-                let history = self.profiles.history(&profile_id).map_err(|error| error.to_string())?;
-                serde_json::to_value(history.iter().map(|entry| json!({
-                    "revision": entry.revision,
-                    "deleted": entry.deleted
-                })).collect::<Vec<_>>()).map_err(|error| error.to_string())
+                let history = self
+                    .profiles
+                    .history(&profile_id)
+                    .map_err(|error| error.to_string())?;
+                serde_json::to_value(
+                    history
+                        .iter()
+                        .map(|entry| {
+                            json!({
+                                "revision": entry.revision,
+                                "deleted": entry.deleted
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .map_err(|error| error.to_string())
             }
-            Command::RestoreProfile { profile_id, source_revision, expected_current_revision, confirmed } => {
+            Command::RestoreProfile {
+                profile_id,
+                source_revision,
+                expected_current_revision,
+                confirmed,
+            } => {
                 if !confirmed {
                     return Err("confirm profile restoration before continuing".to_owned());
                 }
-                let revision = self.profiles.restore(
-                    &profile_id,
-                    source_revision,
-                    expected_current_revision,
-                ).map_err(|error| error.to_string())?;
+                let revision = self
+                    .profiles
+                    .restore(&profile_id, source_revision, expected_current_revision)
+                    .map_err(|error| error.to_string())?;
                 Ok(json!({"profile_id": profile_id, "revision": revision}))
             }
             Command::ExportProfile { profile_id } => {
-                let bytes = self.profiles.export(&profile_id).map_err(|error| error.to_string())?;
+                let bytes = self
+                    .profiles
+                    .export(&profile_id)
+                    .map_err(|error| error.to_string())?;
                 let archive_json = String::from_utf8(bytes)
                     .map_err(|_| "profile archive encoding is invalid".to_owned())?;
                 Ok(json!({"profile_id": profile_id, "archive_json": archive_json}))
             }
             Command::PreviewProfileImport { archive_json } => {
-                let preview = self.profiles.preview_import(archive_json.as_bytes())
+                let preview = self
+                    .profiles
+                    .preview_import(archive_json.as_bytes())
                     .map_err(|error| error.to_string())?;
                 Ok(json!({
                     "profile_id": preview.profile().id,
@@ -236,17 +300,26 @@ impl CoreState {
                     "existing_revision": preview.existing_revision()
                 }))
             }
-            Command::CommitProfileImport { archive_json, resolution } => {
-                let preview = self.profiles.preview_import(archive_json.as_bytes())
+            Command::CommitProfileImport {
+                archive_json,
+                resolution,
+            } => {
+                let preview = self
+                    .profiles
+                    .preview_import(archive_json.as_bytes())
                     .map_err(|error| error.to_string())?;
                 let resolution = match resolution {
                     ImportResolutionRequest::UseArchiveId => ImportResolution::UseArchiveId,
-                    ImportResolutionRequest::KeepBoth { new_id } => ImportResolution::KeepBoth(new_id),
+                    ImportResolutionRequest::KeepBoth { new_id } => {
+                        ImportResolution::KeepBoth(new_id)
+                    }
                     ImportResolutionRequest::ReplaceExisting { expected_revision } => {
                         ImportResolution::ReplaceExisting { expected_revision }
                     }
                 };
-                let (profile_id, revision) = self.profiles.commit_import(preview, resolution)
+                let (profile_id, revision) = self
+                    .profiles
+                    .commit_import(preview, resolution)
                     .map_err(|error| error.to_string())?;
                 Ok(json!({"profile_id": profile_id, "revision": revision}))
             }
@@ -255,22 +328,32 @@ impl CoreState {
                 serde_json::to_value(settings).map_err(|error| error.to_string())
             }
             Command::SaveSettings { settings } => {
-                self.settings.save(&settings).map_err(|error| error.to_string())?;
+                self.settings
+                    .save(&settings)
+                    .map_err(|error| error.to_string())?;
                 serde_json::to_value(settings).map_err(|error| error.to_string())
             }
             Command::GetOnboarding => self.onboarding_json(),
             Command::BeginOrResumeOnboarding => {
-                let step = self.onboarding.begin_or_resume().map_err(|error| error.to_string())?;
+                let step = self
+                    .onboarding
+                    .begin_or_resume()
+                    .map_err(|error| error.to_string())?;
                 self.save_onboarding()?;
                 Ok(json!({"step": step}))
             }
             Command::AdvanceOnboarding => {
-                let step = self.onboarding.advance().map_err(|error| error.to_string())?;
+                let step = self
+                    .onboarding
+                    .advance()
+                    .map_err(|error| error.to_string())?;
                 self.save_onboarding()?;
                 Ok(json!({"step": step}))
             }
             Command::SkipOnboarding => {
-                self.onboarding.skip_for_now().map_err(|error| error.to_string())?;
+                self.onboarding
+                    .skip_for_now()
+                    .map_err(|error| error.to_string())?;
                 self.save_onboarding()?;
                 self.onboarding_json()
             }
@@ -280,23 +363,34 @@ impl CoreState {
                 self.onboarding_json()
             }
             Command::ChooseOnboardingGame { game_id } => {
-                self.onboarding.choose_game(game_id).map_err(|error| error.to_string())?;
+                self.onboarding
+                    .choose_game(game_id)
+                    .map_err(|error| error.to_string())?;
                 self.save_onboarding()?;
                 self.onboarding_json()
             }
             Command::ChooseOnboardingProfile { profile_id } => {
-                self.profiles.get(&profile_id).map_err(|error| error.to_string())?;
-                self.onboarding.choose_profile(profile_id).map_err(|error| error.to_string())?;
+                self.profiles
+                    .get(&profile_id)
+                    .map_err(|error| error.to_string())?;
+                self.onboarding
+                    .choose_profile(profile_id)
+                    .map_err(|error| error.to_string())?;
                 self.save_onboarding()?;
                 self.onboarding_json()
             }
             Command::MarkSetupReviewed => {
-                self.onboarding.mark_setup_reviewed().map_err(|error| error.to_string())?;
+                self.onboarding
+                    .mark_setup_reviewed()
+                    .map_err(|error| error.to_string())?;
                 self.save_onboarding()?;
                 self.onboarding_json()
             }
             Command::PreviewDiagnostics => {
-                let preview = self.diagnostics.preview_bundle().map_err(|error| error.to_string())?;
+                let preview = self
+                    .diagnostics
+                    .preview_bundle()
+                    .map_err(|error| error.to_string())?;
                 let bundle: Value = serde_json::from_slice(preview.save_bytes())
                     .map_err(|error| error.to_string())?;
                 Ok(bundle)
@@ -305,10 +399,9 @@ impl CoreState {
     }
 
     fn overview(&self) -> Result<Value, String> {
-        let manifest = CompatibilityManifest::from_json(
-            include_bytes!("../../../support/compatibility.json"),
-        )
-        .map_err(|error| error.to_string())?;
+        let manifest =
+            CompatibilityManifest::from_json(include_bytes!("../../../support/compatibility.json"))
+                .map_err(|error| error.to_string())?;
         let runtime_verified_cells = manifest
             .cells
             .iter()
@@ -332,30 +425,50 @@ impl CoreState {
 
     fn list_profiles(&self) -> Result<Value, String> {
         let profiles = self.profiles.list().map_err(|error| error.to_string())?;
-        serde_json::to_value(profiles.iter().map(|profile| json!({
-            "id": profile.id,
-            "name": profile.name,
-            "revision": profile.revision,
-            "installed_package_count": profile.installed_package_count,
-            "enabled_package_count": profile.enabled_package_count,
-            "is_active": profile.is_active
-        })).collect::<Vec<_>>()).map_err(|error| error.to_string())
+        serde_json::to_value(
+            profiles
+                .iter()
+                .map(|profile| {
+                    json!({
+                        "id": profile.id,
+                        "name": profile.name,
+                        "revision": profile.revision,
+                        "installed_package_count": profile.installed_package_count,
+                        "enabled_package_count": profile.enabled_package_count,
+                        "is_active": profile.is_active
+                    })
+                })
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|error| error.to_string())
     }
 
     fn create_profile(&self, name: String) -> Result<Value, String> {
         let id = profile_id_from_name(&name)?;
-        let profile = Profile::new(id.clone(), name.trim().to_owned())
+        let profile =
+            Profile::new(id.clone(), name.trim().to_owned()).map_err(|error| error.to_string())?;
+        let revision = self
+            .profiles
+            .create(profile)
             .map_err(|error| error.to_string())?;
-        let revision = self.profiles.create(profile).map_err(|error| error.to_string())?;
-        if self.profiles.active_profile().map_err(|error| error.to_string())?.is_none() {
-            self.profiles.select(&id).map_err(|error| error.to_string())?;
+        if self
+            .profiles
+            .active_profile()
+            .map_err(|error| error.to_string())?
+            .is_none()
+        {
+            self.profiles
+                .select(&id)
+                .map_err(|error| error.to_string())?;
         }
         Ok(json!({"profile_id": id, "revision": revision}))
     }
 
     fn clone_profile(&self, source_id: ProfileId, name: String) -> Result<Value, String> {
         let new_id = profile_id_from_name(&name)?;
-        let profile = self.profiles.clone_profile(&source_id, new_id.clone(), name.trim().to_owned())
+        let profile = self
+            .profiles
+            .clone_profile(&source_id, new_id.clone(), name.trim().to_owned())
             .map_err(|error| error.to_string())?;
         Ok(json!({"profile_id": profile.id, "revision": 1}))
     }
@@ -365,8 +478,11 @@ impl CoreState {
     }
 
     fn save_onboarding(&self) -> Result<(), String> {
-        self.onboarding.validate().map_err(|error| error.to_string())?;
-        let bytes = serde_json::to_vec_pretty(&self.onboarding).map_err(|error| error.to_string())?;
+        self.onboarding
+            .validate()
+            .map_err(|error| error.to_string())?;
+        let bytes =
+            serde_json::to_vec_pretty(&self.onboarding).map_err(|error| error.to_string())?;
         write_atomic(&self.root, &self.onboarding_path, &bytes)
     }
 }
@@ -391,7 +507,12 @@ pub unsafe extern "C" fn waypoint_core_create(
         let bytes = unsafe { slice::from_raw_parts(data_directory, length) };
         let path = std::str::from_utf8(bytes).ok()?;
         let state = CoreState::open(PathBuf::from(path)).ok()?;
-        Some(Box::into_raw(Box::new(CoreHandle { state: Mutex::new(state) })).cast())
+        Some(
+            Box::into_raw(Box::new(CoreHandle {
+                state: Mutex::new(state),
+            }))
+            .cast(),
+        )
     });
     result.ok().flatten().unwrap_or(ptr::null_mut())
 }
@@ -429,7 +550,10 @@ pub unsafe extern "C" fn waypoint_core_dispatch(
     }));
     match result {
         Ok(bytes) => make_buffer(bytes),
-        Err(_) => make_buffer(error_json("internal_error", "Waypoint could not complete the request")),
+        Err(_) => make_buffer(error_json(
+            "internal_error",
+            "Waypoint could not complete the request",
+        )),
     }
 }
 
@@ -498,7 +622,10 @@ fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
                     request_id: request.request_id,
                     success: false,
                     result: None,
-                    error: Some(FfiError { code: "operation_failed", message }),
+                    error: Some(FfiError {
+                        code: "operation_failed",
+                        message,
+                    }),
                 }
             }
         },
@@ -517,7 +644,8 @@ fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
 }
 
 fn encode_response(response: Response) -> Vec<u8> {
-    serde_json::to_vec(&response).unwrap_or_else(|_| error_json("internal_error", "response encoding failed"))
+    serde_json::to_vec(&response)
+        .unwrap_or_else(|_| error_json("internal_error", "response encoding failed"))
 }
 
 fn error_json(code: &'static str, message: &str) -> Vec<u8> {
@@ -578,7 +706,9 @@ fn load_onboarding(path: &Path) -> Result<OnboardingRecord, String> {
             let bytes = fs::read(path).map_err(|_| "cannot read onboarding state".to_owned())?;
             let record: OnboardingRecord = serde_json::from_slice(&bytes)
                 .map_err(|_| "onboarding state file is invalid".to_owned())?;
-            record.validate().map_err(|_| "onboarding state file is invalid".to_owned())?;
+            record
+                .validate()
+                .map_err(|_| "onboarding state file is invalid".to_owned())?;
             Ok(record)
         }
     }
@@ -627,7 +757,10 @@ mod tests {
 
     #[test]
     fn profile_names_generate_safe_ids() {
-        assert_eq!(profile_id_from_name("My Profile").unwrap().as_str(), "my-profile");
+        assert_eq!(
+            profile_id_from_name("My Profile").unwrap().as_str(),
+            "my-profile"
+        );
         assert!(profile_id_from_name("---").is_err());
     }
 
@@ -636,7 +769,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "waypoint-ffi-test-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         fs::create_dir_all(&root).unwrap();
         let state = CoreState::open(root.clone()).unwrap();

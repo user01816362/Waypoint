@@ -19,7 +19,8 @@ use waypoint_domain::validate_sha256;
 use waypoint_network::{HttpsClient, NetworkError};
 use waypoint_settings::UpdateChannel;
 
-const RELEASES_URL: &str = "https://api.github.com/repos/user01816362/Waypoint/releases?per_page=100";
+const RELEASES_URL: &str =
+    "https://api.github.com/repos/user01816362/Waypoint/releases?per_page=100";
 const MAX_RELEASES_JSON_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_UPDATE_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_RELEASE_NOTES_BYTES: usize = 512 * 1024;
@@ -55,10 +56,18 @@ impl fmt::Display for UpdateError {
             Self::InvalidVersion => formatter.write_str("installed Waypoint version is invalid"),
             Self::InvalidTarget => formatter.write_str("update platform target is invalid"),
             Self::InvalidRelease => formatter.write_str("update release metadata is invalid"),
-            Self::PlatformAssetMissing => formatter.write_str("update release has no package for this platform"),
-            Self::IntegrityRecordMissing => formatter.write_str("update package has no SHA-256 integrity record"),
-            Self::IntegrityMismatch => formatter.write_str("update package failed its SHA-256 integrity check"),
-            Self::TooLarge { actual, limit } => write!(formatter, "update data is {actual} bytes; limit is {limit}"),
+            Self::PlatformAssetMissing => {
+                formatter.write_str("update release has no package for this platform")
+            }
+            Self::IntegrityRecordMissing => {
+                formatter.write_str("update package has no SHA-256 integrity record")
+            }
+            Self::IntegrityMismatch => {
+                formatter.write_str("update package failed its SHA-256 integrity check")
+            }
+            Self::TooLarge { actual, limit } => {
+                write!(formatter, "update data is {actual} bytes; limit is {limit}")
+            }
             Self::Io(error) => write!(formatter, "update staging failed: {error}"),
             Self::UnsafeStagingPath => formatter.write_str("update staging directory is not safe"),
         }
@@ -195,7 +204,10 @@ impl UpdateChecker {
                     let Some(version) = parse_stable_version(&release.tag_name) else {
                         continue;
                     };
-                    if installed_semver.as_ref().is_some_and(|current| &version <= current) {
+                    if installed_semver
+                        .as_ref()
+                        .is_some_and(|current| &version <= current)
+                    {
                         continue;
                     }
                     (Some(version), None)
@@ -239,8 +251,8 @@ impl UpdateChecker {
             .ok_or(UpdateError::IntegrityRecordMissing)?
             .to_ascii_lowercase();
         validate_sha256(&sha256).map_err(|_| UpdateError::IntegrityRecordMissing)?;
-        let download_url = Url::parse(&asset.browser_download_url)
-            .map_err(|_| UpdateError::InvalidRelease)?;
+        let download_url =
+            Url::parse(&asset.browser_download_url).map_err(|_| UpdateError::InvalidRelease)?;
         if download_url.scheme() != "https"
             || download_url.host_str() != Some("github.com")
             || !download_url.username().is_empty()
@@ -295,11 +307,17 @@ impl UpdateChecker {
             return Err(UpdateError::UnsafeStagingPath);
         }
         let root = fs::canonicalize(staging_root)?;
-        let path = root.join(format!("waypoint-update-{platform_target}-{}.zip", update.tag));
+        let path = root.join(format!(
+            "waypoint-update-{platform_target}-{}.zip",
+            update.tag
+        ));
         if path.exists() || fs::symlink_metadata(&path).is_ok() {
             return Err(UpdateError::UnsafeStagingPath);
         }
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
         let downloaded = self.download_client.get_bounded_to(
             &update.asset.download_url,
             update.asset.size_bytes,
@@ -364,13 +382,19 @@ fn validate_release_tag(tag: &str, channel: UpdateChannel) -> Result<(), UpdateE
         UpdateChannel::Stable => parse_stable_version(tag).is_some(),
         UpdateChannel::Nightly => parse_nightly_run(tag).is_some(),
     };
-    if valid { Ok(()) } else { Err(UpdateError::InvalidRelease) }
+    if valid {
+        Ok(())
+    } else {
+        Err(UpdateError::InvalidRelease)
+    }
 }
 
 fn validate_target(target: &str) -> Result<(), UpdateError> {
     if target.is_empty()
         || target.len() > 64
-        || !target.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        || !target
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
     {
         return Err(UpdateError::InvalidTarget);
     }
@@ -387,12 +411,17 @@ fn digest_file(path: &Path, limit: u64) -> Result<String, UpdateError> {
         if read == 0 {
             break;
         }
-        total = total.checked_add(read as u64).ok_or(UpdateError::TooLarge {
-            actual: u64::MAX,
-            limit,
-        })?;
+        total = total
+            .checked_add(read as u64)
+            .ok_or(UpdateError::TooLarge {
+                actual: u64::MAX,
+                limit,
+            })?;
         if total > limit {
-            return Err(UpdateError::TooLarge { actual: total, limit });
+            return Err(UpdateError::TooLarge {
+                actual: total,
+                limit,
+            });
         }
         digest.update(&buffer[..read]);
     }
@@ -456,15 +485,17 @@ mod tests {
         .expect("select nightly")
         .expect("new nightly run");
         assert_eq!(update.tag, "nightly-301-abcdef1");
-        assert!(UpdateChecker::select_from_json(
-            body.as_bytes(),
-            UpdateChannel::Nightly,
-            "0.1.0",
-            Some(301),
-            "linux-x86_64"
-        )
-        .expect("no newer nightly")
-        .is_none());
+        assert!(
+            UpdateChecker::select_from_json(
+                body.as_bytes(),
+                UpdateChannel::Nightly,
+                "0.1.0",
+                Some(301),
+                "linux-x86_64"
+            )
+            .expect("no newer nightly")
+            .is_none()
+        );
     }
 
     #[test]
@@ -476,7 +507,13 @@ mod tests {
         );
         body = body.replace("https://github.com/", "https://evil.example/");
         assert!(matches!(
-            UpdateChecker::select_from_json(body.as_bytes(), UpdateChannel::Stable, "1.0.0", None, "linux-x86_64"),
+            UpdateChecker::select_from_json(
+                body.as_bytes(),
+                UpdateChannel::Stable,
+                "1.0.0",
+                None,
+                "linux-x86_64"
+            ),
             Err(UpdateError::InvalidRelease)
         ));
     }
