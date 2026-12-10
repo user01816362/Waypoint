@@ -1,5 +1,5 @@
 #pragma once
-#include "App.g.h"
+#include "App.xaml.g.h"
 
 namespace winrt::WaypointWindows::implementation
 {
@@ -11,9 +11,4 @@ namespace winrt::WaypointWindows::implementation
     private:
         Microsoft::UI::Xaml::Window m_window{ nullptr };
     };
-}
-
-namespace winrt::WaypointWindows::factory_implementation
-{
-    struct App : AppT<App, implementation::App> {};
 }
