@@ -1,10 +1,6 @@
 //! Exact, fail-closed compatibility checks for game/runtime support cells.
 
-use std::{
-    collections::HashSet,
-    fs,
-    path::Path,
-};
+use std::{collections::HashSet, fs, path::Path};
 
 use serde::{Deserialize, Serialize};
 
@@ -352,7 +348,10 @@ mod tests {
     #[test]
     fn supports_only_an_exact_runtime_verified_cell() {
         let manifest = CompatibilityManifest::from_json(MANIFEST.as_bytes()).unwrap();
-        assert!(matches!(manifest.check(&target()), SupportDecision::Supported(_)));
+        assert!(matches!(
+            manifest.check(&target()),
+            SupportDecision::Supported(_)
+        ));
     }
 
     #[test]
@@ -404,7 +403,10 @@ mod tests {
 
     #[test]
     fn rejects_unknown_fields_and_duplicate_cells() {
-        let unknown = MANIFEST.replace("\"schema_version\": 1,", "\"schema_version\": 1, \"guess\": true,");
+        let unknown = MANIFEST.replace(
+            "\"schema_version\": 1,",
+            "\"schema_version\": 1, \"guess\": true,",
+        );
         assert!(CompatibilityManifest::from_json(unknown.as_bytes()).is_err());
         let duplicate = MANIFEST.replace("]\n    }", ", {\"release_platform\":\"linux-x86_64\",\"game_id\":\"example-game\",\"game_build\":\"build-123\",\"os_version\":\"linux-test-image\",\"cpu\":\"x86_64\",\"runtime\":\"unity-mono\",\"loader\":\"native-adapter-1\",\"adapter_version\":\"1.0.0\",\"graphics_api\":\"vulkan\",\"launch_route\":\"steam-native\",\"menu_route\":\"vulkan-overlay-v1\",\"execution_environment\":\"native\",\"process_namespace\":\"host\",\"status\":\"runtime-verified\",\"verified_on\":\"2026-12-10\",\"evidence_ref\":\"evidence\"}]\n    }");
         assert!(CompatibilityManifest::from_json(duplicate.as_bytes()).is_err());

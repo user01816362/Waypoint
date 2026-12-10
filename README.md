@@ -1,6 +1,6 @@
 # Waypoint
 
-**Status:** documentation-first project scaffold. Source implementation has not started.
+**Status:** early implementation. The compatibility manifest checker is implemented; the desktop manager and game integration are not.
 
 Waypoint is planned as a cross-platform game mod manager with a shared Rust core, separate OS-native desktop shells, and a game-specific in-game menu. Windows uses WinUI 3/C++/WinRT, macOS uses SwiftUI/AppKit, and Linux uses GTK 4. The manager contains no HTML, WebView, Tauri, browser, or local UI server. The game menu is a distinct surface rendered through the supported game's graphics and input path.
 
@@ -32,4 +32,4 @@ GitHub repository: [user01816362/Waypoint](https://github.com/user01816362/Waypo
 
 ## Implementation state
 
-This repository currently contains planning documents and an empty `src/` scaffold. No game integration, UI, injector, or package manager has been implemented or tested. See [CHANGELOG.md](CHANGELOG.md) for project state.
+The only implemented product code is the Rust compatibility crate in `crates/compatibility`, which parses and validates the support manifest and makes fail-closed exact-match support decisions. The workspace does not yet contain the desktop shells, manager workflows, app updater, game adapters, payload, in-game menu, or installable package scripts. The support matrix currently has no runtime-verified game cells, so no game is supported and Modded launch is unavailable. GitHub Actions provides hosted Rust checks and release gates; those gates do not mean the product is complete. See [CHANGELOG.md](CHANGELOG.md) for project state.
