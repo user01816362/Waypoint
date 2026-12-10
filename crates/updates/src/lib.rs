@@ -394,7 +394,9 @@ fn validate_target(target: &str) -> Result<(), UpdateError> {
         || target.len() > 64
         || !target
             .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+            .all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
+            })
     {
         return Err(UpdateError::InvalidTarget);
     }
