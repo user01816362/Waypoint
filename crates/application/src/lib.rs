@@ -54,9 +54,6 @@ impl OnboardingRecord {
         if self.status == OnboardingStatus::Complete && self.step != OnboardingStep::Ready {
             return Err(ApplicationError::InvalidOnboarding);
         }
-        if self.status == OnboardingStatus::InProgress && self.step == OnboardingStep::Ready {
-            return Err(ApplicationError::InvalidOnboarding);
-        }
         Ok(())
     }
 
