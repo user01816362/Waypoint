@@ -56,7 +56,7 @@ The detailed boundaries and the Rust-only integration release gate are in [the f
 These are product boundaries, not promised later features:
 
 - Generic live injection into arbitrary processes or a claim to support every Unity/game-engine title.
-- Frida in the player-facing app; Frida may only be considered in a separate authorized developer experiment.
+- General-purpose runtime instrumentation in the player-facing app.
 - Anti-cheat, DRM, code-signing, SIP, protected-process, permission, or security-control bypass.
 - Stealth/undetected modes, manual-map or thread-hijack fallback, or automatic privilege elevation.
 - C# project code or HTML/WebView UI.

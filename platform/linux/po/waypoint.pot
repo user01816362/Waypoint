@@ -1,0 +1,562 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the Waypoint package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: Waypoint 0.1.0\n"
+"Report-Msgid-Bugs-To: https://github.com/user01816362/Waypoint/issues\n"
+"POT-Creation-Date: 2026-12-10 14:47+0300\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: src/main.rs:79
+msgid "Mods"
+msgstr ""
+
+#: src/main.rs:80
+msgid "Catalogs and installable packages"
+msgstr ""
+
+#: src/main.rs:81
+msgid ""
+"Catalog browsing and package installation are being connected. Modded "
+"install and launch remain disabled until a game adapter is verified."
+msgstr ""
+
+#: src/main.rs:86
+msgid "Configuration"
+msgstr ""
+
+#: src/main.rs:87
+msgid "Profile-scoped mod settings"
+msgstr ""
+
+#: src/main.rs:88
+msgid ""
+"Choose a supported game and profile to edit configuration. No game currently "
+"has runtime-verified support."
+msgstr ""
+
+#: src/main.rs:99
+msgid "Game library"
+msgstr ""
+
+#: src/main.rs:100
+msgid ""
+"Choose a game folder to inspect it. Waypoint only enables modded launch for "
+"an exact runtime-verified support entry."
+msgstr ""
+
+#: src/main.rs:103
+msgid "No game has runtime-verified support. Modded launch is unavailable."
+msgstr ""
+
+#: src/main.rs:110
+msgid "Choose game folder"
+msgstr ""
+
+#: src/main.rs:112
+msgid "Choose a game installation folder"
+msgstr ""
+
+#: src/main.rs:114
+msgid "No folder selected"
+msgstr ""
+
+#: src/main.rs:117
+msgid "Select game folder"
+msgstr ""
+
+#: src/main.rs:124
+msgid "Selected location is not a local filesystem path"
+msgstr ""
+
+#: src/main.rs:126
+#, rust-format
+msgid ""
+"Selected: {display}. Identity and mod support still require a verified game "
+"adapter."
+msgstr ""
+
+#: src/main.rs:137
+msgid ""
+"Setup can be skipped and resumed later. Resetting it does not remove "
+"profiles or game files."
+msgstr ""
+
+#: src/main.rs:142
+msgid "Start or resume setup"
+msgstr ""
+
+#: src/main.rs:143
+msgid "Skip for now"
+msgstr ""
+
+#: src/main.rs:144
+msgid "Start or resume onboarding setup"
+msgstr ""
+
+#: src/main.rs:145
+msgid "Skip onboarding for now"
+msgstr ""
+
+#: src/main.rs:165 src/main.rs:178
+msgid "Reset setup"
+msgstr ""
+
+#: src/main.rs:173
+msgid "Reset setup?"
+msgstr ""
+
+#: src/main.rs:177 src/main.rs:455 src/main.rs:490 src/main.rs:593
+msgid "Cancel"
+msgstr ""
+
+#: src/main.rs:180
+msgid "This resets onboarding only. Profiles and game files are not changed."
+msgstr ""
+
+#: src/main.rs:208
+msgid "Library"
+msgstr ""
+
+#: src/main.rs:217
+#, rust-format
+msgid ""
+"Setup: {state} · {step}. Game discovery is not connected yet; unknown game "
+"folders stay unsupported."
+msgstr ""
+
+#: src/main.rs:230 src/main.rs:278
+msgid "Profiles"
+msgstr ""
+
+#: src/main.rs:231
+msgid ""
+"Profiles keep enabled mods, versions, order, and configuration isolated from "
+"one another."
+msgstr ""
+
+#: src/main.rs:235 src/main.rs:252
+msgid "Create profile"
+msgstr ""
+
+#: src/main.rs:236
+msgid "Create a new profile"
+msgstr ""
+
+#: src/main.rs:237 src/main.rs:546
+msgid "Import profile"
+msgstr ""
+
+#: src/main.rs:252
+msgid "Create"
+msgstr ""
+
+#: src/main.rs:286
+msgid "No profiles yet. Create one to begin."
+msgstr ""
+
+#: src/main.rs:289
+msgid "Manager returned an invalid profile list."
+msgstr ""
+
+#: src/main.rs:293
+#, rust-format
+msgid "{count} profile"
+msgid_plural "{count} profiles"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/main.rs:298 src/main.rs:585
+msgid "Unnamed profile"
+msgstr ""
+
+#: src/main.rs:303
+msgid "active"
+msgstr ""
+
+#: src/main.rs:308
+#, rust-format
+msgid ""
+"{name} {active} · {enabled} enabled of {installed} mod · revision {revision}"
+msgid_plural ""
+"{name} {active} · {enabled} enabled of {installed} mods · revision {revision}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/main.rs:325
+msgid "Use profile"
+msgstr ""
+
+#: src/main.rs:327
+msgid "Use this profile for future launches"
+msgstr ""
+
+#: src/main.rs:341 src/main.rs:363
+msgid "Duplicate"
+msgstr ""
+
+#: src/main.rs:342
+msgid "Rename"
+msgstr ""
+
+#: src/main.rs:343
+msgid "Export"
+msgstr ""
+
+#: src/main.rs:344
+msgid "History"
+msgstr ""
+
+#: src/main.rs:345
+msgid "Delete"
+msgstr ""
+
+#: src/main.rs:346 src/main.rs:363
+msgid "Duplicate profile"
+msgstr ""
+
+#: src/main.rs:347 src/main.rs:383
+msgid "Rename profile"
+msgstr ""
+
+#: src/main.rs:348 src/main.rs:523
+msgid "Export profile"
+msgstr ""
+
+#: src/main.rs:349
+msgid "View profile history"
+msgstr ""
+
+#: src/main.rs:350 src/main.rs:422
+msgid "Delete profile"
+msgstr ""
+
+#: src/main.rs:363
+#, rust-format
+msgid "{name} Copy"
+msgstr ""
+
+#: src/main.rs:383
+msgid "Save"
+msgstr ""
+
+#: src/main.rs:421
+#, rust-format
+msgid "Delete {name}?"
+msgstr ""
+
+#: src/main.rs:422
+msgid ""
+"This removes the profile from Waypoint. Export it first if you may need it "
+"later."
+msgstr ""
+
+#: src/main.rs:459 src/main.rs:462 src/main.rs:463
+msgid "Profile name"
+msgstr ""
+
+#: src/main.rs:520
+msgid "Manager returned an invalid profile archive."
+msgstr ""
+
+#: src/main.rs:530
+msgid "Profile exported."
+msgstr ""
+
+#: src/main.rs:531
+#, rust-format
+msgid "Could not save profile: {detail}"
+msgstr ""
+
+#: src/main.rs:533
+msgid "The selected export location is not a local file."
+msgstr ""
+
+#: src/main.rs:535
+#, rust-format
+msgid "Profile export canceled or failed: {detail}"
+msgstr ""
+
+#: src/main.rs:556
+msgid "Could not read the selected profile file."
+msgstr ""
+
+#: src/main.rs:561
+#, rust-format
+msgid "Profile import canceled or failed: {detail}"
+msgstr ""
+
+#: src/main.rs:589
+msgid "Review profile import"
+msgstr ""
+
+#: src/main.rs:595
+msgid "Keep both"
+msgstr ""
+
+#: src/main.rs:596
+msgid "Replace existing"
+msgstr ""
+
+#: src/main.rs:598
+msgid "Import"
+msgstr ""
+
+#: src/main.rs:603
+#, rust-format
+msgid ""
+"{name} · {count} mod entry. Profile ID {id} already exists at revision "
+"{revision}. Choose whether to replace it or keep both."
+msgid_plural ""
+"{name} · {count} mod entries. Profile ID {id} already exists at revision "
+"{revision}. Choose whether to replace it or keep both."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/main.rs:617
+#, rust-format
+msgid ""
+"{name} · {count} mod entry. Review the archive contents before importing."
+msgid_plural ""
+"{name} · {count} mod entries. Review the archive contents before importing."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/main.rs:648
+msgid "Profile import completed."
+msgstr ""
+
+#: src/main.rs:675
+#, rust-format
+msgid "{name} history"
+msgstr ""
+
+#: src/main.rs:680
+msgid "Close"
+msgstr ""
+
+#: src/main.rs:688
+#, rust-format
+msgid "Revision {revision} · deleted"
+msgstr ""
+
+#: src/main.rs:690
+#, rust-format
+msgid "Revision {revision}"
+msgstr ""
+
+#: src/main.rs:697 src/main.rs:709
+msgid "Restore"
+msgstr ""
+
+#: src/main.rs:709
+msgid "Restore this revision?"
+msgstr ""
+
+#: src/main.rs:709
+msgid "Waypoint saves the restored state as a new revision."
+msgstr ""
+
+#: src/main.rs:718
+msgid "Profile restored."
+msgstr ""
+
+#: src/main.rs:750 src/main.rs:839
+msgid "Settings"
+msgstr ""
+
+#: src/main.rs:751
+msgid ""
+"Set appearance, accessibility, and update preferences for this manager "
+"installation."
+msgstr ""
+
+#: src/main.rs:755
+msgid "System"
+msgstr ""
+
+#: src/main.rs:756
+msgid "Light"
+msgstr ""
+
+#: src/main.rs:757
+msgid "Dark"
+msgstr ""
+
+#: src/main.rs:762
+msgid "High contrast"
+msgstr ""
+
+#: src/main.rs:763
+msgid "Reduce motion"
+msgstr ""
+
+#: src/main.rs:765
+msgid "Stable"
+msgstr ""
+
+#: src/main.rs:766
+msgid "Nightly"
+msgstr ""
+
+#: src/main.rs:767
+msgid "Check for updates at startup"
+msgstr ""
+
+#: src/main.rs:768
+msgid "Download updates automatically"
+msgstr ""
+
+#: src/main.rs:769
+msgid "Save settings"
+msgstr ""
+
+#: src/main.rs:770
+msgid "Save manager settings"
+msgstr ""
+
+#: src/main.rs:807
+msgid "Settings saved."
+msgstr ""
+
+#: src/main.rs:824
+msgid "Color scheme"
+msgstr ""
+
+#: src/main.rs:825
+msgid "UI scale (75–200%)"
+msgstr ""
+
+#: src/main.rs:826
+msgid "Accessibility"
+msgstr ""
+
+#: src/main.rs:828
+msgid "Update channel"
+msgstr ""
+
+#: src/main.rs:844
+msgid "Activity & diagnostics"
+msgstr ""
+
+#: src/main.rs:845
+msgid ""
+"Review recent manager activity and preview redacted support data before "
+"saving it."
+msgstr ""
+
+#: src/main.rs:847
+msgid "Preview support bundle"
+msgstr ""
+
+#: src/main.rs:848
+msgid "Save preview"
+msgstr ""
+
+#: src/main.rs:853
+msgid "Redacted support bundle preview"
+msgstr ""
+
+#: src/main.rs:872
+msgid "Preview is redacted. Review it before saving."
+msgstr ""
+
+#: src/main.rs:875
+#, rust-format
+msgid "Could not format the support preview: {detail}"
+msgstr ""
+
+#: src/main.rs:886
+msgid "Create a support preview before saving it."
+msgstr ""
+
+#: src/main.rs:889
+msgid "Save support bundle"
+msgstr ""
+
+#: src/main.rs:896
+msgid "Support bundle saved."
+msgstr ""
+
+#: src/main.rs:897
+#, rust-format
+msgid "Could not save support bundle: {detail}"
+msgstr ""
+
+#: src/main.rs:899
+msgid "The selected save location is not a local file."
+msgstr ""
+
+#: src/main.rs:901
+#, rust-format
+msgid "Saving support bundle was canceled or failed: {detail}"
+msgstr ""
+
+#: src/main.rs:919
+msgid ""
+"Launch tracking, package operation history, and recovery actions are not "
+"connected yet."
+msgstr ""
+
+#: src/main.rs:923
+msgid "Activity"
+msgstr ""
+
+#: src/main.rs:952
+msgid "Cannot locate the user data directory. Set HOME or XDG_DATA_HOME."
+msgstr ""
+
+#: src/main.rs:981
+msgid "Not started"
+msgstr ""
+
+#: src/main.rs:982
+msgid "In progress"
+msgstr ""
+
+#: src/main.rs:983
+msgid "Skipped"
+msgstr ""
+
+#: src/main.rs:984
+msgid "Complete"
+msgstr ""
+
+#: src/main.rs:985 src/main.rs:997
+msgid "Unknown"
+msgstr ""
+
+#: src/main.rs:991
+msgid "Welcome"
+msgstr ""
+
+#: src/main.rs:992
+msgid "Game selection"
+msgstr ""
+
+#: src/main.rs:993
+msgid "Compatibility"
+msgstr ""
+
+#: src/main.rs:994
+msgid "Profile selection"
+msgstr ""
+
+#: src/main.rs:995
+msgid "Review"
+msgstr ""
+
+#: src/main.rs:996
+msgid "Ready"
+msgstr ""

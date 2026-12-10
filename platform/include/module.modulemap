@@ -1,0 +1,5 @@
+module WaypointCore [system] {
+    header "waypoint_core.h"
+    link "waypoint_desktop_ffi"
+    export *
+}

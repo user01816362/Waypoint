@@ -1,5 +1,5 @@
 # Waypoint icon assets
 
-`waypoint.svg` is the temporary source icon. Keep its vector source as the single design master. Hosted packaging jobs should render the required Windows, macOS, and Linux sizes from this file; do not hand-maintain separate artwork variants.
+`waypoint-icon.jpg` is the temporary square master supplied for Waypoint. The artwork is kept unchanged, with its black background and white mark. Platform-ready assets are kept in this directory: Linux hicolor PNGs, `windows/Waypoint.ico`, and `macos/Waypoint.icns`.
 
-The mark uses a route and compass point to suggest finding and managing a destination. Replace the master asset if the product identity changes, then regenerate platform outputs from the same source.
+These files are application assets, not CI-only outputs. When the master changes, regenerate the platform files and review them into this directory. Installable packages must embed the matching platform icon. The supplied mark is temporary artwork and can be replaced without changing package configuration.

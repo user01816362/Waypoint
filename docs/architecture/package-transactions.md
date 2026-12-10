@@ -1,6 +1,6 @@
 # Package transactions and recovery
 
-**Status:** required behavior; implementation not started.
+**Status:** local ZIP review, bounded extraction, digest verification, immutable version staging, ownership validation, and store-only uninstall are implemented in `crates/packages`. The crash journal, backups, game-directory commit/rollback, dependency resolution, and adapter-specific loader transactions are not implemented. Current package storage never writes to a game directory.
 
 ## Install/update transaction
 

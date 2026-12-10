@@ -1,0 +1,23 @@
+[package]
+name = "waypoint-desktop-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Versioned C ABI for native Waypoint desktop shells"
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json.workspace = true
+waypoint-application = { path = "../application" }
+waypoint-compatibility = { path = "../compatibility" }
+waypoint-diagnostics = { path = "../diagnostics" }
+waypoint-domain = { path = "../domain" }
+waypoint-profiles = { path = "../profiles" }
+waypoint-settings = { path = "../settings" }
+
+[lints]
+workspace = true

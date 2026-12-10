@@ -1,18 +1,15 @@
 # Repository layout
 
-**Status:** active workspace structure. The virtual Cargo workspace and compatibility crate exist; remaining members are added as their contracts are implemented.
+**Status:** active virtual Cargo workspace. Rust source stays in its owning Cargo package. Initial GTK, SwiftUI, and WinUI shell source and per-platform package scripts exist; their full user workflows and the game integrations are still being implemented.
 
 ```text
 Waypoint/
-├── Cargo.toml                         # workspace and shared lints when implementation begins
+├── Cargo.toml                         # workspace and shared lint policy
 ├── Cargo.lock
 ├── README.md
 ├── AGENTS.md
 ├── AGENT.md
 ├── FEATURES.md
-├── apps/
-│   ├── desktop/                       # app entry and shared UI composition
-│   └── game-payload/                  # separate Rust payload artifact
 ├── crates/
 │   ├── domain/                        # game, profile, package, compatibility state
 │   ├── application/                   # user actions and orchestration
@@ -20,32 +17,27 @@ Waypoint/
 │   ├── catalogs/                      # catalog clients and metadata cache
 │   ├── packages/                      # dependencies, archive checks, transactions
 │   ├── profiles/                      # isolation, import/export, revision conflicts
-│   ├── manager-platform/              # discovery, paths, process launch, OS capabilities
-│   ├── runtime-contract/              # adapter/payload lifecycle contracts
 │   ├── diagnostics/                   # structured, redacted diagnostics
-│   ├── desktop-ui-contract/           # stable UI-facing commands and view state
-│   └── overlay-ui/                    # game-menu state/view only
-├── adapters/
-│   ├── games/<game-id>/               # game/build-specific adapter
-│   └── runtimes/{mono,il2cpp}/        # separate runtime integrations when verified
+│   ├── desktop-ffi/                   # versioned JSON C ABI for native shells
 ├── platform/
 │   ├── windows/                       # WinUI 3/C++/WinRT shell
 │   ├── macos/                         # SwiftUI/AppKit shell
 │   └── linux/                         # GTK 4 shell
-├── assets/{icons,locales/en}/
-├── packaging/{windows,macos,linux}/
+├── assets/icons/                      # source artwork and native platform formats
+├── packaging/{windows,macos,linux}/   # installable package scripts
 ├── .github/workflows/                 # hosted CI, builds, and release automation
 └── docs/{product,architecture,decisions,reference,user-guide,development}/
 ```
 
-Implemented workspace packages currently include `crates/compatibility`, `crates/domain`, and `crates/profiles`. Add packages under `crates/` as their contracts become concrete. Do not create empty workspace packages just to mirror this diagram. The root manifest is a virtual workspace and does not use a root `src/` directory.
+Implemented Rust packages currently include `crates/compatibility`, `crates/domain`, `crates/profiles`, `crates/catalogs`, `crates/network`, `crates/packages`, `crates/application`, `crates/settings`, `crates/diagnostics`, `crates/updates`, `crates/desktop-ffi`, and the GTK package under `platform/linux`. Each OS directory contains an initial native shell. The packaging scripts produce a release candidate only after hosted compilation, signing, and verification pass. No game has runtime-verified support, and the manager flows are not yet feature complete.
+
+The root `Cargo.toml` is a virtual workspace manifest, so it intentionally has no root `src/`. Each Rust crate owns its `src/lib.rs` or `src/main.rs`; the macOS Swift package uses `Sources/`, and the Windows C++/WinRT project owns its XAML and C++ source. Do not create an empty workspace-root `src/` or duplicate application trees. Add a game adapter or payload directory only when a concrete integration exists and has its own evidence-backed support boundary.
 
 ## Ownership rules
 
-- The desktop app and game payload are separate build artifacts and process boundaries.
-- OS APIs/UI live under `platform/<os>` and signing/package work under `packaging/<os>`; shared business rules remain in Rust crates.
-- Game/build/runtime assumptions live in `adapters`, not generic discovery or UI code.
-- Platform shells call Rust use cases through a small versioned C ABI. Never pass toolkit objects across it.
+- OS APIs/UI live under `platform/<os>` and package work under `packaging/<os>`; shared product rules remain in Rust crates.
+- Create game-specific adapter and payload packages only after an exact route has source and runtime evidence.
+- Swift and C++ shells call Rust use cases through a small versioned C ABI. The GTK shell uses the same shared Rust API directly, without duplicating storage or policy. Never pass toolkit objects across language boundaries.
 - Overlay code owns presentation/state only, not catalogs, installation, profile storage, or desktop navigation.
 - Create a crate only for a stable interface, dependency boundary, or separately built artifact. Keep research reports/downloads outside this repository.
-- Keep Rust source under its Cargo package (`crates/<name>/src` or `apps/<name>/src`); never maintain a duplicate root source tree.
+- Keep Rust source under its Cargo package (`crates/<name>/src` or `platform/linux/src`); never maintain a duplicate root source tree.

@@ -6,6 +6,11 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWED_STATUSES = {"source-reviewed", "build-verified", "runtime-verified", "unsupported"}
+REQUIRED_PACKAGE_FORMATS = {
+    "windows-x86_64": (".msix", ".zip"),
+    "macos-arm64": (".dmg", ".zip"),
+    "linux-x86_64": (".appimage", ".tar.zst"),
+}
 REQUIRED_CELL_FIELDS = (
     "release_platform", "game_id", "game_build", "os_version", "cpu", "runtime", "loader",
     "adapter_version", "graphics_api", "launch_route", "menu_route", "execution_environment",
@@ -18,7 +23,7 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def load_manifest() -> dict:
+def load_manifest(require_runtime_support: bool = True) -> dict:
     try:
         data = json.loads((ROOT / "support/compatibility.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -70,10 +75,11 @@ def load_manifest() -> dict:
         if reference.startswith("/") or ".." in Path(reference).parts:
             fail(f"cell {index} evidence_ref must be a URL or safe repository-relative path")
 
-    verified = {cell["release_platform"] for cell in cells if cell["status"] == "runtime-verified"}
-    missing = sorted(set(platforms) - verified)
-    if missing:
-        fail("runtime-verified cells are missing for: " + ", ".join(missing))
+    if require_runtime_support:
+        verified = {cell["release_platform"] for cell in cells if cell["status"] == "runtime-verified"}
+        missing = sorted(set(platforms) - verified)
+        if missing:
+            fail("runtime-verified cells are missing for: " + ", ".join(missing))
     return data
 
 
@@ -84,7 +90,11 @@ def verify_packages(manifest: dict, artifact_root: Path, expected_commit: str | 
         if len(candidates) != 1 or not candidates[0].is_dir():
             fail(f"expected exactly one package artifact directory for {platform}")
         package_dir = candidates[0]
+        if package_dir.is_symlink():
+            fail(f"{platform} package artifact directory must not be a symbolic link")
         metadata_path = package_dir / "PACKAGE-METADATA.json"
+        if metadata_path.is_symlink():
+            fail(f"{platform} package metadata must not be a symbolic link")
         try:
             package = json.loads(metadata_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
@@ -95,13 +105,12 @@ def verify_packages(manifest: dict, artifact_root: Path, expected_commit: str | 
             fail(f"package Rust target does not match the declared target for {platform}")
         if expected_commit and package.get("commit_sha") != expected_commit:
             fail(f"{platform} package was not built from this commit")
-        if package.get("signature_status") not in {"signed", "unsigned-with-reason"}:
-            fail(f"{platform} package does not declare its signature status")
-        if package.get("signature_status") == "unsigned-with-reason" and not package.get("signature_reason"):
-            fail(f"{platform} unsigned package must state why signing is unavailable")
+        if package.get("signature_status") != "signed":
+            fail(f"{platform} package is not signed; release publication is blocked")
         files = package.get("files")
         if not isinstance(files, list) or not files:
             fail(f"{platform} package metadata has no installable files")
+        file_paths = set()
         for record in files:
             if not isinstance(record, dict):
                 fail(f"{platform} package file record is not an object")
@@ -112,17 +121,73 @@ def verify_packages(manifest: dict, artifact_root: Path, expected_commit: str | 
             file_path = (package_dir / relative).resolve()
             if package_dir.resolve() not in file_path.parents or not file_path.is_file():
                 fail(f"{platform} package file is missing or escapes its artifact directory")
+            if file_path.stat().st_size == 0:
+                fail(f"{platform} package file is empty: {relative}")
             digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
             if digest.lower() != expected_digest.lower():
                 fail(f"{platform} package checksum does not match: {relative}")
+            normalized = relative.as_posix().lower()
+            if normalized in file_paths:
+                fail(f"{platform} package metadata lists a file more than once: {relative}")
+            file_paths.add(normalized)
+
+        actual_paths = set()
+        for path in package_dir.rglob("*"):
+            if path.is_symlink():
+                fail(f"{platform} package artifact contains a symbolic link: {path.relative_to(package_dir)}")
+            if path.is_file() and path != metadata_path:
+                actual_paths.add(path.relative_to(package_dir).as_posix().lower())
+        if actual_paths != file_paths:
+            untracked = sorted(actual_paths - file_paths)
+            missing = sorted(file_paths - actual_paths)
+            details = []
+            if untracked:
+                details.append("unverified files: " + ", ".join(untracked))
+            if missing:
+                details.append("missing metadata files: " + ", ".join(missing))
+            fail(f"{platform} package file set does not exactly match its metadata ({'; '.join(details)})")
+
+        missing_formats = [
+            extension for extension in REQUIRED_PACKAGE_FORMATS[platform]
+            if not any(path.endswith(extension) for path in file_paths)
+        ]
+        if missing_formats:
+            fail(f"{platform} package is missing required formats: {', '.join(missing_formats)}")
+
+        verification = package.get("signature_verification")
+        if not isinstance(verification, dict) or verification.get("result") != "verified":
+            fail(f"{platform} package metadata lacks successful platform signature verification")
+        verified_assets = verification.get("assets")
+        if not isinstance(verified_assets, list):
+            fail(f"{platform} package metadata lacks per-file signature verification results")
+        verified_paths = {}
+        for record in verified_assets:
+            if not isinstance(record, dict) or record.get("result") != "verified":
+                fail(f"{platform} package contains an unsigned or unverified output")
+            path = record.get("path")
+            method = record.get("method")
+            if not isinstance(path, str) or not isinstance(method, str) or not method.strip():
+                fail(f"{platform} package has an invalid signature verification record")
+            verified_paths[Path(path).as_posix().lower()] = record
+
+        for extension in REQUIRED_PACKAGE_FORMATS[platform]:
+            required_paths = [path for path in file_paths if path.endswith(extension)]
+            for path in required_paths:
+                if path not in verified_paths:
+                    fail(f"{platform} package format {path} has no verified-signature record")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--artifacts-dir", type=Path)
     parser.add_argument("--commit")
+    parser.add_argument(
+        "--allow-unsupported-games",
+        action="store_true",
+        help="Allow a signed preview build while keeping unverified game integrations disabled.",
+    )
     args = parser.parse_args()
-    manifest = load_manifest()
+    manifest = load_manifest(require_runtime_support=not args.allow_unsupported_games)
     if args.artifacts_dir:
         verify_packages(manifest, args.artifacts_dir, args.commit)
     print("Release support and integrity gates passed.")

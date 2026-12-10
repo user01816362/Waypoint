@@ -5,13 +5,13 @@
 
 ## Context
 
-Waypoint requires Rust game-side code and excludes C# and Frida from its player-facing product. Unity Mono and IL2CPP have different runtime paths. Reviewed managers such as Cogfly, Gale, r2modman, and Needlelight orchestrate profiles, packages, loader setup, and launch; they do not supply a universal Rust injector. BepInEx/Doorstop provide managed plugin/bootstrap paths. Frida Core and its Rust wrapper provide instrumentation primitives, but not Unity APIs or a finished mod loader. No reviewed source proves a Waypoint Rust payload path across the three desktop OSes.
+Waypoint requires Rust game-side code and does not include general-purpose instrumentation in its player-facing product. Unity Mono and IL2CPP have different runtime paths. Mod managers, managed plugin frameworks, bootstrap loaders, and process instrumentation solve distinct problems; none of their platform matrices alone establishes a universal Rust game payload route. No reviewed source proves a Waypoint Rust payload path across the three desktop OSes.
 
 ## Decision
 
-Do not select or ship a generic injector. Reimplement compatible public manager workflows and documented detection rules inside Waypoint adapters; do not depend on undocumented APIs or require another manager app. Build a game-specific loader adapter only after an exact game/build/OS/CPU/runtime/graphics path is source-reviewed and runtime-verified. Keep Frida out of the player release. A support entry requires payload readiness, menu render/input, clean shutdown, and rollback evidence. See [loading and injection boundary](../architecture/loading-and-injection.md).
+Do not select or ship a generic injector. Implement manager workflows and documented detection rules inside Waypoint adapters; do not depend on undocumented APIs or require another manager app. Build a game-specific loader adapter only after an exact game/build/OS/CPU/runtime/graphics path is source-reviewed and runtime-verified. A support entry requires payload readiness, menu render/input, clean shutdown, and rollback evidence. See [loading and injection boundary](../architecture/loading-and-injection.md).
 
-If a route requires C# code, Frida in the player app, security bypass, or unsupported process permissions, it does not meet the current product constraints. Mark the cell unsupported instead of silently changing the requirement.
+If a route requires managed project code, general-purpose process instrumentation, security bypass, or unsupported process permissions, it does not meet the current product constraints. Mark the cell unsupported instead of silently changing the requirement.
 
 ## Consequences
 

@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+
+  <data name="AppDisplayName" xml:space="preserve"><value>Waypoint</value></data>
+  <data name="AppDescription" xml:space="preserve"><value>Manage game profiles and supported mod setups.</value></data>
+  <data name="WindowRoot.Title" xml:space="preserve"><value>Waypoint</value></data>
+  <data name="LibraryHeading.Text" xml:space="preserve"><value>Library</value></data>
+  <data name="LibrarySummary.Text" xml:space="preserve"><value>Review detected games and support status.</value></data>
+  <data name="ReadyStatus.Text" xml:space="preserve"><value>Ready</value></data>
+  <data name="GameSupportHeading.Text" xml:space="preserve"><value>Game support</value></data>
+  <data name="NoVerifiedGameSupport.Text" xml:space="preserve"><value>No game integration is verified for this release. Waypoint will not enable a modded launch for an unsupported game.</value></data>
+  <data name="CompatibilityEvidencePending.Text" xml:space="preserve"><value>Compatibility evidence has not been verified for a game, build, operating system, architecture, runtime, and loader combination.</value></data>
+  <data name="OnboardingHeading.Text" xml:space="preserve"><value>Get started</value></data>
+  <data name="OnboardingWelcomeSummary.Text" xml:space="preserve"><value>Set up Waypoint and review what is available on this device.</value></data>
+  <data name="ProfilesDescription.Text" xml:space="preserve"><value>Profiles keep each mod setup separate. Changes are saved through Waypoint's shared manager core.</value></data>
+  <data name="ModsUnavailableHeading.Text" xml:space="preserve"><value>Mod catalog unavailable</value></data>
+  <data name="ModsUnavailableDescription.Text" xml:space="preserve"><value>Mod installation is disabled until a game and loader route are verified.</value></data>
+  <data name="ConfigurationUnavailableHeading.Text" xml:space="preserve"><value>Configuration unavailable</value></data>
+  <data name="ConfigurationUnavailableDescription.Text" xml:space="preserve"><value>Configuration editing is disabled until a supported game integration exists.</value></data>
+  <data name="DiagnosticsHeading.Text" xml:space="preserve"><value>Diagnostics</value></data>
+  <data name="DiagnosticsPrivacyDescription.Text" xml:space="preserve"><value>Preview contains redacted diagnostic data. Review it before saving or sharing.</value></data>
+  <data name="ActivityHistoryUnavailable.Text" xml:space="preserve"><value>Operation history is not yet available through the manager core.</value></data>
+  <data name="UpdatePreferencesNote.Text" xml:space="preserve"><value>Update preferences are stored. Update installation is not available in this shell yet.</value></data>
+  <data name="ShortcutSettingsPending.Text" xml:space="preserve"><value>Shortcut configuration is not available in this shell yet.</value></data>
+  <data name="AccessibilityPreferenceNote.Text" xml:space="preserve"><value>Waypoint follows Windows accessibility settings. Per-app accessibility overrides and interface scaling are not available in this shell yet.</value></data>
+  <data name="LibraryNavigationItem.Content" xml:space="preserve"><value>Library</value></data>
+  <data name="ProfilesNavigationItem.Content" xml:space="preserve"><value>Profiles</value></data>
+  <data name="ModsNavigationItem.Content" xml:space="preserve"><value>Mods</value></data>
+  <data name="ConfigurationNavigationItem.Content" xml:space="preserve"><value>Configuration</value></data>
+  <data name="ActivityNavigationItem.Content" xml:space="preserve"><value>Activity</value></data>
+  <data name="SettingsNavigationItem.Content" xml:space="preserve"><value>Settings</value></data>
+
+  <data name="LibraryHeading" xml:space="preserve"><value>Library</value></data>
+  <data name="LibrarySummary" xml:space="preserve"><value>Review detected games and support status.</value></data>
+  <data name="ReadyStatus" xml:space="preserve"><value>Ready</value></data>
+  <data name="GameSupportHeading" xml:space="preserve"><value>Game support</value></data>
+  <data name="NoVerifiedGameSupport" xml:space="preserve"><value>No game integration is verified for this release. Waypoint will not enable a modded launch for an unsupported game.</value></data>
+  <data name="CompatibilityEvidencePending" xml:space="preserve"><value>Compatibility evidence has not been verified for a game, build, operating system, architecture, runtime, and loader combination.</value></data>
+  <data name="VerifiedCompatibilityCellsPrefix" xml:space="preserve"><value>Runtime-verified compatibility combinations:</value></data>
+  <data name="ModdedLaunchUnavailable" xml:space="preserve"><value>Modded launch is unavailable</value></data>
+  <data name="ModdedLaunchAvailable" xml:space="preserve"><value>Modded launch is available for a verified integration</value></data>
+  <data name="AppVersionPrefix" xml:space="preserve"><value>Waypoint version</value></data>
+  <data name="OnboardingHeading" xml:space="preserve"><value>Get started</value></data>
+  <data name="OnboardingWelcomeSummary" xml:space="preserve"><value>Set up Waypoint and review what is available on this device.</value></data>
+  <data name="OnboardingGameSelectionSummary" xml:space="preserve"><value>Game selection is recorded. Game discovery and supported game integrations are not available in this release.</value></data>
+  <data name="OnboardingCompatibilitySummary" xml:space="preserve"><value>Compatibility review requires verified game evidence. Modded launch remains disabled until an integration passes that review.</value></data>
+  <data name="OnboardingProfileSelectionSummary" xml:space="preserve"><value>Select a profile in Profiles. No supported game integration is available yet.</value></data>
+  <data name="OnboardingReviewSummary" xml:space="preserve"><value>Review cannot continue until a supported game integration is available.</value></data>
+  <data name="OnboardingReadySummary" xml:space="preserve"><value>Setup is complete. Game launch remains unavailable until a game integration is verified.</value></data>
+  <data name="BeginOnboardingButton.Content" xml:space="preserve"><value>Start or resume setup</value></data>
+  <data name="SkipOnboardingButton.Content" xml:space="preserve"><value>Skip for now</value></data>
+  <data name="ResetOnboardingButton.Content" xml:space="preserve"><value>Reset setup</value></data>
+
+  <data name="ProfilesHeading" xml:space="preserve"><value>Profiles</value></data>
+  <data name="ProfilesSummary" xml:space="preserve"><value>Create and manage isolated mod profiles.</value></data>
+  <data name="ProfilesDescription" xml:space="preserve"><value>Profiles keep each mod setup separate. Changes are saved through Waypoint's shared manager core.</value></data>
+  <data name="ProfilesList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mod profiles</value></data>
+  <data name="CreateProfileButton.Content" xml:space="preserve"><value>Create profile</value></data>
+  <data name="CreateProfileButton" xml:space="preserve"><value>Create profile</value></data>
+  <data name="CloneProfileButton.Content" xml:space="preserve"><value>Clone</value></data>
+  <data name="CloneProfileButton" xml:space="preserve"><value>Clone</value></data>
+  <data name="RenameProfileButton.Content" xml:space="preserve"><value>Rename</value></data>
+  <data name="RenameProfileButton" xml:space="preserve"><value>Rename</value></data>
+  <data name="DeleteProfileButton.Content" xml:space="preserve"><value>Delete</value></data>
+  <data name="ExportProfileButton.Content" xml:space="preserve"><value>Export</value></data>
+  <data name="RestoreProfileButton.Content" xml:space="preserve"><value>Restore</value></data>
+  <data name="ImportProfileButton.Content" xml:space="preserve"><value>Import</value></data>
+  <data name="ActiveProfileLabel" xml:space="preserve"><value>Active</value></data>
+  <data name="InactiveProfileLabel" xml:space="preserve"><value>Inactive</value></data>
+  <data name="EnabledModsSuffix" xml:space="preserve"><value>enabled mods</value></data>
+  <data name="NoProfilesStatus" xml:space="preserve"><value>No profiles yet. Create a profile to get started.</value></data>
+  <data name="ProfileCountPrefix" xml:space="preserve"><value>Profiles available:</value></data>
+  <data name="ProfileSelectedStatus" xml:space="preserve"><value>Selected profile:</value></data>
+  <data name="ProfileSavedStatus" xml:space="preserve"><value>Profile saved.</value></data>
+  <data name="ProfileNamePlaceholder" xml:space="preserve"><value>Profile name</value></data>
+  <data name="ProfileNameRequiredStatus" xml:space="preserve"><value>Enter a profile name.</value></data>
+  <data name="CreateProfileTitle" xml:space="preserve"><value>Create profile</value></data>
+  <data name="CloneProfileTitle" xml:space="preserve"><value>Clone profile</value></data>
+  <data name="RenameProfileTitle" xml:space="preserve"><value>Rename profile</value></data>
+  <data name="DeleteProfileTitle" xml:space="preserve"><value>Delete profile?</value></data>
+  <data name="DeleteProfileConfirmation" xml:space="preserve"><value>This deletes the selected profile and its saved profile revisions. Continue?</value></data>
+  <data name="CancelButton" xml:space="preserve"><value>Cancel</value></data>
+  <data name="ContinueButton" xml:space="preserve"><value>Continue</value></data>
+  <data name="SelectProfileFirstStatus" xml:space="preserve"><value>Select a profile first.</value></data>
+  <data name="ProfileDeletedStatus" xml:space="preserve"><value>Profile deleted.</value></data>
+  <data name="ProfileRestoredStatus" xml:space="preserve"><value>Profile restored from its selected revision.</value></data>
+  <data name="NoProfileHistoryStatus" xml:space="preserve"><value>No earlier profile revision is available to restore.</value></data>
+  <data name="RevisionLabel" xml:space="preserve"><value>Revision</value></data>
+  <data name="RestoreProfileTitle" xml:space="preserve"><value>Choose a profile revision</value></data>
+  <data name="RestoreProfileConfirmTitle" xml:space="preserve"><value>Restore this revision?</value></data>
+  <data name="RestoreProfileConfirmDescription" xml:space="preserve"><value>The current profile state will be replaced by the selected saved revision.</value></data>
+  <data name="DeleteProfileButton" xml:space="preserve"><value>Delete</value></data>
+  <data name="RestoreProfileButton" xml:space="preserve"><value>Restore</value></data>
+  <data name="ImportProfileDialogTitle" xml:space="preserve"><value>Choose a profile archive</value></data>
+  <data name="ImportProfileTitle" xml:space="preserve"><value>Review profile import</value></data>
+  <data name="ProfileImportConflictTitle" xml:space="preserve"><value>A profile with this ID already exists</value></data>
+  <data name="ImportProfilePreviewPrefix" xml:space="preserve"><value>Import profile</value></data>
+  <data name="ImportProfilePreviewSuffix" xml:space="preserve"><value>mods after reviewing this archive</value></data>
+  <data name="ImportProfileButton" xml:space="preserve"><value>Import profile</value></data>
+  <data name="KeepBothButton" xml:space="preserve"><value>Keep both</value></data>
+  <data name="ReplaceProfileButton" xml:space="preserve"><value>Replace existing</value></data>
+  <data name="ReplaceProfileConfirmTitle" xml:space="preserve"><value>Replace the existing profile?</value></data>
+  <data name="ReplaceProfileConfirmDescription" xml:space="preserve"><value>This replaces the existing profile after its current revision has been checked. Continue with profile</value></data>
+  <data name="ProfileImportedStatus" xml:space="preserve"><value>Profile imported.</value></data>
+  <data name="ProfileExportedStatus" xml:space="preserve"><value>Profile exported.</value></data>
+  <data name="ExportProfileDialogTitle" xml:space="preserve"><value>Save profile archive</value></data>
+  <data name="DefaultProfileFileName" xml:space="preserve"><value>waypoint-profile.json</value></data>
+  <data name="JsonFileTypeLabel" xml:space="preserve"><value>JSON file</value></data>
+
+  <data name="ModsHeading" xml:space="preserve"><value>Mods</value></data>
+  <data name="ModsSummary" xml:space="preserve"><value>Mod catalog and package actions depend on a verified game integration.</value></data>
+  <data name="ModsUnavailableHeading" xml:space="preserve"><value>Mod catalog unavailable</value></data>
+  <data name="ModsUnavailableDescription" xml:space="preserve"><value>Mod installation is disabled until a game and loader route are verified.</value></data>
+  <data name="ConfigurationHeading" xml:space="preserve"><value>Configuration</value></data>
+  <data name="ConfigurationSummary" xml:space="preserve"><value>Configuration editing depends on a supported game integration.</value></data>
+  <data name="ConfigurationUnavailableHeading" xml:space="preserve"><value>Configuration unavailable</value></data>
+  <data name="ConfigurationUnavailableDescription" xml:space="preserve"><value>Configuration editing is disabled until a supported game integration exists.</value></data>
+
+  <data name="ActivityHeading" xml:space="preserve"><value>Activity and diagnostics</value></data>
+  <data name="ActivitySummary" xml:space="preserve"><value>Preview Waypoint's redacted diagnostic data.</value></data>
+  <data name="DiagnosticsHeading" xml:space="preserve"><value>Diagnostics</value></data>
+  <data name="DiagnosticsPrivacyDescription" xml:space="preserve"><value>Preview contains redacted diagnostic data. Review it before saving or sharing.</value></data>
+  <data name="RefreshDiagnosticsButton.Content" xml:space="preserve"><value>Preview diagnostics</value></data>
+  <data name="SaveDiagnosticsButton.Content" xml:space="preserve"><value>Save support bundle</value></data>
+  <data name="ActivityHistoryUnavailable" xml:space="preserve"><value>Operation history is not yet available through the manager core.</value></data>
+  <data name="DiagnosticsPreview.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Redacted diagnostic preview</value></data>
+  <data name="DiagnosticsPreviewReadyStatus" xml:space="preserve"><value>Redacted diagnostic preview is ready.</value></data>
+  <data name="SaveDiagnosticsDialogTitle" xml:space="preserve"><value>Save redacted support bundle</value></data>
+  <data name="DefaultDiagnosticsFileName" xml:space="preserve"><value>waypoint-support.json</value></data>
+  <data name="DiagnosticsSavedStatus" xml:space="preserve"><value>Redacted support bundle saved.</value></data>
+
+  <data name="SettingsHeading" xml:space="preserve"><value>Settings</value></data>
+  <data name="SettingsSummary" xml:space="preserve"><value>Choose appearance and manager preferences.</value></data>
+  <data name="AppearanceLabel.Text" xml:space="preserve"><value>Appearance</value></data>
+  <data name="AppearanceCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Appearance</value></data>
+  <data name="SystemAppearance.Content" xml:space="preserve"><value>System</value></data>
+  <data name="LightAppearance.Content" xml:space="preserve"><value>Light</value></data>
+  <data name="DarkAppearance.Content" xml:space="preserve"><value>Dark</value></data>
+  <data name="UpdateChannelLabel.Text" xml:space="preserve"><value>Update channel</value></data>
+  <data name="UpdateChannelCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Update channel</value></data>
+  <data name="StableUpdateChannel.Content" xml:space="preserve"><value>Stable</value></data>
+  <data name="NightlyUpdateChannel.Content" xml:space="preserve"><value>Nightly preview</value></data>
+  <data name="CheckUpdatesOnStart.Content" xml:space="preserve"><value>Check for updates on startup</value></data>
+  <data name="DownloadUpdatesAutomatically.Content" xml:space="preserve"><value>Download updates automatically</value></data>
+  <data name="HighContrastEnabled.Content" xml:space="preserve"><value>Prefer high contrast</value></data>
+  <data name="ReducedMotionEnabled.Content" xml:space="preserve"><value>Reduce motion</value></data>
+  <data name="UpdatePreferencesNote" xml:space="preserve"><value>Update preferences are stored. Update installation is not available in this shell yet.</value></data>
+  <data name="UiScaleLabel.Text" xml:space="preserve"><value>Interface scale</value></data>
+  <data name="UiScaleSlider.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Interface scale</value></data>
+  <data name="SaveSettingsButton.Content" xml:space="preserve"><value>Save settings</value></data>
+  <data name="ShortcutSettingsPending" xml:space="preserve"><value>Shortcut configuration is not available in this shell yet.</value></data>
+  <data name="AccessibilityPreferenceNote" xml:space="preserve"><value>Waypoint follows Windows accessibility settings. Per-app accessibility overrides and interface scaling are not available in this shell yet.</value></data>
+  <data name="SettingsSavedStatus" xml:space="preserve"><value>Settings saved.</value></data>
+
+  <data name="OperationFailedPrefix" xml:space="preserve"><value>Waypoint could not complete that action.</value></data>
+  <data name="CoreUnavailableStatus" xml:space="preserve"><value>The Waypoint Rust manager core is unavailable. Check that its ABI library is beside the app.</value></data>
+  <data name="OnboardingStartedStatus" xml:space="preserve"><value>Setup started. The current release has no verified game integration.</value></data>
+  <data name="OnboardingSkippedStatus" xml:space="preserve"><value>Setup skipped. You can return to it from Library.</value></data>
+  <data name="OnboardingResetStatus" xml:space="preserve"><value>Setup reset. Profiles and game files were not changed.</value></data>
+</root>

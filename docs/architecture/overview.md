@@ -23,13 +23,13 @@ The three UI shells call shared Rust application use cases through a versioned C
 
 ## Native desktop UI
 
-Use platform-native controls in each shell: WinUI 3 with C++/WinRT on Windows, SwiftUI with AppKit integration on macOS, and GTK 4 on Linux. Windows/macOS shells may contain C++/Swift UI glue; Waypoint-owned manager logic, game integration, and payload remain Rust. Build against current stable APIs and explicit minimum OS/distribution baselines. `native-gui` is not the selected production architecture; it remains a possible later prototype only if the single-codebase native-widget requirement changes.
+Use platform-native controls in each shell: WinUI 3 with C++/WinRT on Windows, SwiftUI with AppKit integration on macOS, and GTK 4 on Linux. Windows/macOS shells may contain C++/Swift UI glue; Waypoint-owned manager logic, game integration, and payload remain Rust. Build against current stable APIs and explicit minimum OS/distribution baselines.
 
-The launcher does not use HTML, WebView, Tauri, a browser, or a local UI server. Per-OS shells offer equivalent tasks and states while preserving platform navigation, dialogs, menus, keyboard conventions, accessibility, text input, signing, and packaging.
+Per-OS shells offer equivalent tasks and states while preserving platform navigation, dialogs, menus, keyboard conventions, accessibility, text input, signing, and packaging.
 
 ## In-game menu
 
-The menu is not an OS-native desktop window. It is drawn through the game's graphics path and routed through its input/lifecycle integration. egui may be evaluated as a Rust view layer, but it supplies neither injection nor Unity APIs, graphics hooks, input capture, thread safety, or shutdown. Keep overlay state/rendering separate from launcher UI. See [UI and UX](ui-ux.md) and [loading and injection](loading-and-injection.md).
+The menu is not an OS-native desktop window. It is drawn through the game's graphics path and routed through its input/lifecycle integration. Keep overlay state and rendering separate from launcher UI. See [UI and UX](ui-ux.md) and [loading and injection](loading-and-injection.md).
 
 ## Core responsibilities
 

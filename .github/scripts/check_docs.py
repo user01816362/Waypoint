@@ -1,6 +1,7 @@
 from pathlib import Path
 import json
 import re
+import struct
 import sys
 
 root = Path(__file__).resolve().parents[2]
@@ -43,6 +44,23 @@ try:
         identities.add(identity)
 except (OSError, json.JSONDecodeError, AssertionError) as error:
     print(f"Invalid compatibility manifest: {error}", file=sys.stderr)
+    sys.exit(1)
+
+icon_root = root / "assets/icons"
+try:
+    assert (icon_root / "waypoint-icon.jpg").read_bytes().startswith(b"\xff\xd8")
+    icns = (icon_root / "macos/Waypoint.icns").read_bytes()
+    assert icns[:4] == b"icns" and len(icns) > 8
+    ico = (icon_root / "windows/Waypoint.ico").read_bytes()
+    reserved, icon_type, count = struct.unpack_from("<HHH", ico)
+    assert reserved == 0 and icon_type == 1 and count >= 1
+    assert len(ico) >= 6 + count * 16
+    for size in (16, 24, 32, 48, 64, 128, 256, 512):
+        image = (icon_root / f"linux/hicolor/{size}x{size}/apps/waypoint.png").read_bytes()
+        assert image[:8] == b"\x89PNG\r\n\x1a\n"
+        assert struct.unpack_from(">II", image, 16) == (size, size)
+except (OSError, AssertionError, struct.error) as error:
+    print(f"Invalid or missing platform icon assets: {error}", file=sys.stderr)
     sys.exit(1)
 
 if missing:

@@ -1,4 +1,6 @@
 name: Hosted build and release
+run-name: >-
+  Waypoint ${{ github.event_name == 'schedule' && 'nightly' || startsWith(github.ref, 'refs/tags/v') && 'stable' || github.event_name == 'push' && github.ref == 'refs/heads/main' && 'nightly' || inputs.release_mode || 'build' }}${{ inputs.release_version && format(' v{0}', inputs.release_version) || '' }}
 
 on:
   push:
@@ -9,6 +11,17 @@ on:
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
+    inputs:
+      release_mode:
+        description: Build hosted artifacts or publish a signed release
+        type: choice
+        options: [build, nightly, stable]
+        default: build
+        required: true
+      release_version:
+        description: Stable semantic version without the v prefix; must match the workspace version
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -41,6 +54,144 @@ jobs:
       - name: Validate Markdown links and compatibility data
         run: python3 .github/scripts/check_docs.py
 
+  release-preflight:
+    needs: [validate]
+    runs-on: ubuntu-latest
+    outputs:
+      publish_packages: ${{ steps.preflight.outputs.publish_packages }}
+      release_tag: ${{ steps.preflight.outputs.release_tag }}
+      release_version: ${{ steps.preflight.outputs.release_version }}
+      release_mode: ${{ steps.preflight.outputs.release_mode }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: preflight
+        name: Validate release request and compatibility evidence
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          RELEASE_VERSION_INPUT: ${{ inputs.release_version }}
+          WINDOWS_SIGNING_READY: ${{ secrets.WAYPOINT_WINDOWS_SIGNING_PFX_BASE64 != '' && secrets.WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD != '' && vars.WAYPOINT_WINDOWS_PUBLISHER != '' && vars.WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT != '' }}
+          MACOS_SIGNING_READY: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 != '' && secrets.APPLE_DEVELOPER_ID_P12_PASSWORD != '' && vars.APPLE_DEVELOPER_IDENTITY != '' && vars.APPLE_TEAM_ID != '' && secrets.APPLE_NOTARY_API_KEY_P8_BASE64 != '' && vars.APPLE_NOTARY_API_KEY_ID != '' && vars.APPLE_NOTARY_API_ISSUER != '' }}
+          LINUX_SIGNING_READY: ${{ secrets.WAYPOINT_GPG_PRIVATE_KEY_BASE64 != '' && secrets.WAYPOINT_GPG_PASSPHRASE != '' && vars.WAYPOINT_GPG_FINGERPRINT != '' }}
+        shell: bash
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          event = os.environ["EVENT_NAME"]
+          ref_type = os.environ.get("REF_TYPE", "")
+          ref_name = os.environ.get("REF_NAME", "")
+          mode = os.environ.get("RELEASE_MODE") or "build"
+          if event == "schedule":
+              mode = "nightly"
+          elif event == "push" and ref_type == "tag" and ref_name.startswith("v"):
+              mode = "stable"
+          elif event == "push" and ref_type == "branch" and ref_name == "main":
+              mode = "nightly"
+          print(f"release_mode={mode}")
+          if mode not in {"build", "nightly", "stable"}:
+              raise SystemExit(f"Unknown release mode: {mode!r}")
+          if event == "workflow_dispatch" and mode != "stable" and os.environ.get("RELEASE_VERSION_INPUT", "").strip():
+              raise SystemExit("release_version is only valid when release_mode is stable.")
+          if event == "workflow_dispatch" and mode == "stable" and ref_name != "main":
+              raise SystemExit("Manual stable releases must be dispatched from the main branch.")
+          requested = event == "schedule" or (event == "push" and ref_type == "tag" and ref_name.startswith("v")) or (event == "push" and ref_type == "branch" and ref_name == "main") or (event == "workflow_dispatch" and mode in {"nightly", "stable"})
+          if not requested:
+              print("publish_packages=false")
+              print("release_tag=")
+              print("release_version=")
+              print("Routine CI build: package publication is not requested.")
+              raise SystemExit(0)
+
+          manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
+          package_version = manifest["workspace"]["package"]["version"]
+          tag = ""
+          version = ""
+          explicit = event in {"push", "schedule"} or (event == "workflow_dispatch" and mode in {"nightly", "stable"})
+          if event == "push" and ref_type == "tag":
+              tag = ref_name
+              if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+                  raise SystemExit(f"Stable tag {tag!r} is not a semantic version tag.")
+              version = tag[1:]
+          elif mode == "stable":
+              version = os.environ.get("RELEASE_VERSION_INPUT", "")
+              if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+                  raise SystemExit("Stable release requires a valid release_version such as 1.2.3.")
+              tag = f"v{version}"
+          if version and version != package_version:
+              raise SystemExit(f"Release version {version} does not match Cargo workspace version {package_version}; update Cargo.toml first.")
+
+          if mode in {"nightly", "stable"}:
+              missing_signing = [
+                  name for name, ready in (
+                      ("Windows signing secrets WAYPOINT_WINDOWS_SIGNING_PFX_BASE64 and WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD plus repository variables WAYPOINT_WINDOWS_PUBLISHER and WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT", os.environ.get("WINDOWS_SIGNING_READY")),
+                      ("Apple signing secrets APPLE_DEVELOPER_ID_P12_BASE64, APPLE_DEVELOPER_ID_P12_PASSWORD, APPLE_NOTARY_API_KEY_P8_BASE64 plus repository variables APPLE_DEVELOPER_IDENTITY, APPLE_TEAM_ID, APPLE_NOTARY_API_KEY_ID, APPLE_NOTARY_API_ISSUER", os.environ.get("MACOS_SIGNING_READY")),
+                      ("Linux signing secrets WAYPOINT_GPG_PRIVATE_KEY_BASE64 and WAYPOINT_GPG_PASSPHRASE plus repository variable WAYPOINT_GPG_FINGERPRINT", os.environ.get("LINUX_SIGNING_READY")),
+                  )
+                  if ready != "true"
+              ]
+              if missing_signing:
+                  raise SystemExit("Signed nightly/stable publication requires these repository secret groups: " + "; ".join(missing_signing))
+
+          if tag:
+              tag_ref = f"refs/tags/{tag}"
+              remote = subprocess.run(
+                  ["git", "ls-remote", "origin", tag_ref, f"{tag_ref}^{{}}"],
+                  check=False,
+                  capture_output=True,
+                  text=True,
+              )
+              if remote.returncode:
+                  raise SystemExit(f"Could not verify remote tag {tag}: {remote.stderr.strip()}")
+              direct = peeled = ""
+              for line in remote.stdout.splitlines():
+                  object_id, reference = line.split("\t", 1)
+                  if reference == tag_ref:
+                      direct = object_id
+                  elif reference == f"{tag_ref}^{{}}":
+                      peeled = object_id
+              existing_commit = peeled or direct
+              if existing_commit and existing_commit != os.environ["GITHUB_SHA"]:
+                  raise SystemExit(f"Tag {tag} already points to {existing_commit}, not this build commit.")
+
+          readiness_args = [sys.executable, ".github/scripts/check_release_ready.py"]
+          if mode == "nightly":
+              readiness_args.append("--allow-unsupported-games")
+          check = subprocess.run(readiness_args, check=False)
+          if check.returncode:
+              if explicit:
+                  raise SystemExit("Explicit release request blocked by its compatibility evidence gate. No tag or release was created.")
+              print("publish_packages=false")
+              print("release_tag=")
+              print("release_version=")
+              print("Scheduled nightly skipped: the compatibility manifest is invalid.")
+              raise SystemExit(0)
+
+          for script in ("packaging/linux/package.sh", "packaging/macos/package.sh", "packaging/windows/package.ps1"):
+              if not Path(script).is_file():
+                  message = f"Release packaging is incomplete: required platform script is missing: {script}"
+                  if explicit:
+                      raise SystemExit(message)
+                  print("publish_packages=false")
+                  print("release_tag=")
+                  print("release_version=")
+                  print(f"Scheduled nightly skipped: {message}")
+                  raise SystemExit(0)
+
+          print("publish_packages=true")
+          print(f"release_tag={tag}")
+          print(f"release_version={version}")
+          PY
+
   resolve-dependencies:
     needs: [probe, validate]
     if: needs.probe.outputs.has_workspace == 'true'
@@ -68,8 +219,8 @@ jobs:
           retention-days: 1
 
   build:
-    needs: [probe, validate, resolve-dependencies]
-    if: needs.probe.outputs.has_workspace == 'true'
+    needs: [probe, validate, resolve-dependencies, release-preflight]
+    if: ${{ always() && needs.probe.outputs.has_workspace == 'true' && needs.validate.result == 'success' && needs.resolve-dependencies.result == 'success' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.probe.outputs.build_matrix) }}
@@ -89,6 +240,42 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes pkg-config libgtk-4-dev libadwaita-1-dev
+      - name: Install Linux package and localization tools
+        if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            binutils coreutils desktop-file-utils fakeroot gettext \
+            libgdk-pixbuf-2.0-dev patchelf squashfs-tools strace util-linux zsync \
+            gnupg zstd file tar
+      - name: Install checksum-pinned AppImage tools
+        if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -d "$RUNNER_TEMP/waypoint-appimage-tools"
+          curl --fail --location --retry 3 \
+            'https://github.com/AppImageCrafters/appimage-builder/releases/download/v1.1.0/appimage-builder-1.1.0-x86_64.AppImage' \
+            -o "$RUNNER_TEMP/waypoint-appimage-tools/appimage-builder"
+          printf '%s  %s\n' \
+            '4b4f99cae9291d78ba12dbdabca7c0a67c72aa61eb2e5d424089171a9485e96f' \
+            "$RUNNER_TEMP/waypoint-appimage-tools/appimage-builder" | sha256sum --check
+          curl --fail --location --retry 3 \
+            'https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage' \
+            -o "$RUNNER_TEMP/waypoint-appimage-tools/appimagetool"
+          printf '%s  %s\n' \
+            'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0' \
+            "$RUNNER_TEMP/waypoint-appimage-tools/appimagetool" | sha256sum --check
+          curl --fail --location --retry 3 \
+            'https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64' \
+            -o "$RUNNER_TEMP/waypoint-appimage-tools/runtime-x86_64"
+          printf '%s  %s\n' \
+            '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d' \
+            "$RUNNER_TEMP/waypoint-appimage-tools/runtime-x86_64" | sha256sum --check
+          chmod 755 "$RUNNER_TEMP/waypoint-appimage-tools/appimage-builder" "$RUNNER_TEMP/waypoint-appimage-tools/appimagetool"
+          echo "$RUNNER_TEMP/waypoint-appimage-tools" >> "$GITHUB_PATH"
+          echo 'APPIMAGE_EXTRACT_AND_RUN=1' >> "$GITHUB_ENV"
+          echo "APPIMAGETOOL_RUNTIME_FILE=$RUNNER_TEMP/waypoint-appimage-tools/runtime-x86_64" >> "$GITHUB_ENV"
       - name: Install current stable Rust toolchain
         shell: bash
         run: |
@@ -111,30 +298,109 @@ jobs:
         run: cargo test --locked --workspace --all-targets --target "${{ matrix.target }}"
       - name: Build release artifacts
         run: cargo build --locked --workspace --all-targets --release --target "${{ matrix.target }}"
+      - name: Add MSBuild to PATH
+        if: runner.os == 'Windows'
+        uses: microsoft/setup-msbuild@v3
+      - name: Build WinUI 3 desktop shell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $rustLibrary = Join-Path $env:GITHUB_WORKSPACE "target/${{ matrix.target }}/release/waypoint_desktop_ffi.dll"
+          if (-not (Test-Path -LiteralPath $rustLibrary -PathType Leaf)) {
+            throw "Target-matched Rust core library is missing: $rustLibrary"
+          }
+          msbuild platform/windows/WaypointWindows.vcxproj /m /restore `
+            /p:Configuration=Release /p:Platform=x64 `
+            /p:AppxPackage=false /p:WindowsPackageType=None `
+            "/p:WaypointRustLibrary=$rustLibrary"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check GTK 4 desktop shell
+        if: runner.os == 'Linux'
+        run: cargo clippy --locked -p waypoint-linux-shell --features native-ui --all-targets --target "${{ matrix.target }}" -- -D warnings
+      - name: Build GTK 4 desktop shell
+        if: runner.os == 'Linux'
+        run: cargo build --locked -p waypoint-linux-shell --features native-ui --release --target "${{ matrix.target }}"
+      - name: Build SwiftUI desktop shell
+        if: runner.os == 'macOS'
+        env:
+          WAYPOINT_RUST_LIB_DIR: ${{ github.workspace }}/target/${{ matrix.target }}/release
+        run: swift build --package-path platform/macos --configuration release
+      - name: Build unsigned MSIX for release signing
+        if: runner.os == 'Windows' && needs.release-preflight.outputs.publish_packages == 'true'
+        shell: pwsh
+        env:
+          WAYPOINT_WINDOWS_PUBLISHER: ${{ vars.WAYPOINT_WINDOWS_PUBLISHER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'platform/windows/Package.appxmanifest'
+          [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
+          $identity = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Identity']")
+          if ($null -eq $identity) { throw 'Package.appxmanifest has no Identity element.' }
+          if ([string]::IsNullOrWhiteSpace($env:WAYPOINT_WINDOWS_PUBLISHER)) { throw 'WAYPOINT_WINDOWS_PUBLISHER repository variable is required.' }
+          $version = [regex]::Match((Get-Content -LiteralPath 'Cargo.toml' -Raw), '(?ms)^\[workspace\.package\]\s*$(.*?)(?=^\[|\z)')
+          if (-not $version.Success) { throw 'Cargo.toml has no workspace package version.' }
+          $versionMatch = [regex]::Match($version.Groups[1].Value, '(?m)^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"\s*$')
+          if (-not $versionMatch.Success) { throw 'Windows package requires a numeric semantic workspace version.' }
+          $identity.SetAttribute('Publisher', $env:WAYPOINT_WINDOWS_PUBLISHER)
+          $identity.SetAttribute('Version', "$($versionMatch.Groups[1].Value).$($versionMatch.Groups[2].Value).$($versionMatch.Groups[3].Value).0")
+          $manifest.Save($manifestPath)
+          $rustLibrary = Join-Path $env:GITHUB_WORKSPACE "target/${{ matrix.target }}/release/waypoint_desktop_ffi.dll"
+          if (-not (Test-Path -LiteralPath $rustLibrary -PathType Leaf)) { throw "Target-matched Rust core library is missing: $rustLibrary" }
+          $packageDirectory = Join-Path $env:GITHUB_WORKSPACE 'dist/windows-msix'
+          if (Test-Path -LiteralPath $packageDirectory) { Remove-Item -LiteralPath $packageDirectory -Recurse -Force }
+          New-Item -ItemType Directory -Path $packageDirectory | Out-Null
+          msbuild platform/windows/WaypointWindows.vcxproj /m /restore `
+            /p:Configuration=Release /p:Platform=x64 `
+            /p:WindowsPackageType=MSIX /p:AppxPackage=true `
+            /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true `
+            /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxBundle=Never `
+            "/p:AppxPackageDir=$packageDirectory\" `
+            /p:WindowsAppSDKSelfContained=true `
+            "/p:WaypointRustLibrary=$rustLibrary"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $msixFiles = @(Get-ChildItem -LiteralPath $packageDirectory -Filter '*.msix' -File -Recurse)
+          if ($msixFiles.Count -ne 1) { throw "Expected one unsigned MSIX under $packageDirectory; found $($msixFiles.Count)." }
+          "WAYPOINT_WINDOWS_MSIX=$($msixFiles[0].FullName)" >> $env:GITHUB_ENV
+          "WAYPOINT_WINDOWS_BUILD_DIR=$(Join-Path $env:GITHUB_WORKSPACE 'platform/windows/x64/Release')" >> $env:GITHUB_ENV
       - name: Package Linux installable build
-        if: runner.os == 'Linux' && hashFiles('packaging/linux/package.sh') != ''
+        if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         env:
           WAYPOINT_BUILD_TARGET: ${{ matrix.target }}
           WAYPOINT_OUTPUT_DIR: dist/${{ matrix.release_platform }}
           WAYPOINT_COMMIT_SHA: ${{ github.sha }}
           WAYPOINT_RELEASE_PLATFORM: ${{ matrix.release_platform }}
+          WAYPOINT_GPG_PRIVATE_KEY_BASE64: ${{ secrets.WAYPOINT_GPG_PRIVATE_KEY_BASE64 }}
+          WAYPOINT_GPG_PASSPHRASE: ${{ secrets.WAYPOINT_GPG_PASSPHRASE }}
+          WAYPOINT_GPG_FINGERPRINT: ${{ vars.WAYPOINT_GPG_FINGERPRINT }}
         run: bash packaging/linux/package.sh
       - name: Package Windows installable build
-        if: runner.os == 'Windows' && hashFiles('packaging/windows/package.ps1') != ''
+        if: runner.os == 'Windows' && needs.release-preflight.outputs.publish_packages == 'true'
         env:
           WAYPOINT_BUILD_TARGET: ${{ matrix.target }}
           WAYPOINT_OUTPUT_DIR: dist/${{ matrix.release_platform }}
           WAYPOINT_COMMIT_SHA: ${{ github.sha }}
           WAYPOINT_RELEASE_PLATFORM: ${{ matrix.release_platform }}
+          WAYPOINT_WINDOWS_BUILD_DIR: platform/windows/x64/Release
+          WAYPOINT_WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WAYPOINT_WINDOWS_SIGNING_PFX_BASE64 }}
+          WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD }}
+          WAYPOINT_WINDOWS_PUBLISHER: ${{ vars.WAYPOINT_WINDOWS_PUBLISHER }}
+          WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT: ${{ vars.WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT }}
         shell: pwsh
         run: ./packaging/windows/package.ps1
       - name: Package macOS installable build
-        if: runner.os == 'macOS' && hashFiles('packaging/macos/package.sh') != ''
+        if: runner.os == 'macOS' && needs.release-preflight.outputs.publish_packages == 'true'
         env:
           WAYPOINT_BUILD_TARGET: ${{ matrix.target }}
           WAYPOINT_OUTPUT_DIR: dist/${{ matrix.release_platform }}
           WAYPOINT_COMMIT_SHA: ${{ github.sha }}
           WAYPOINT_RELEASE_PLATFORM: ${{ matrix.release_platform }}
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_DEVELOPER_IDENTITY: ${{ vars.APPLE_DEVELOPER_IDENTITY }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_NOTARY_API_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+          APPLE_NOTARY_API_KEY_ID: ${{ vars.APPLE_NOTARY_API_KEY_ID }}
+          APPLE_NOTARY_API_ISSUER: ${{ vars.APPLE_NOTARY_API_ISSUER }}
         run: bash packaging/macos/package.sh
       - name: Upload hosted build output
         uses: actions/upload-artifact@v7
@@ -143,8 +409,16 @@ jobs:
           path: target/${{ matrix.target }}/release/
           if-no-files-found: error
           retention-days: 14
+      - name: Upload Windows native shell build
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: waypoint-native-shell-windows-${{ github.sha }}
+          path: platform/windows/x64/Release/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload installable package
-        if: (runner.os == 'Linux' && hashFiles('packaging/linux/package.sh') != '') || (runner.os == 'Windows' && hashFiles('packaging/windows/package.ps1') != '') || (runner.os == 'macOS' && hashFiles('packaging/macos/package.sh') != '')
+        if: needs.release-preflight.outputs.publish_packages == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: waypoint-package-${{ matrix.release_platform }}-${{ github.sha }}
@@ -153,74 +427,87 @@ jobs:
           retention-days: 14
 
   release-gate:
-    needs: [build]
-    if: needs.build.result == 'success'
+    needs: [build, release-preflight]
+    if: needs.build.result == 'success' && needs.release-preflight.outputs.publish_packages == 'true'
     runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.packages.outputs.ready }}
     steps:
       - uses: actions/checkout@v7
-      - id: gate
-        name: Check runtime support matrix
-        shell: bash
-        run: |
-          if python3 .github/scripts/check_release_ready.py; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-            echo 'Release skipped until every declared release platform has runtime-verified support.'
-          fi
       - name: Download installable packages for the release gate
-        if: steps.gate.outputs.ready == 'true'
         uses: actions/download-artifact@v8
         with:
           pattern: waypoint-package-*-*
           path: artifacts
       - name: Check installable package artifacts
-        if: steps.gate.outputs.ready == 'true'
         id: packages
+        env:
+          RELEASE_MODE: ${{ needs.release-preflight.outputs.release_mode }}
         shell: bash
         run: |
-          if python3 .github/scripts/check_release_ready.py --artifacts-dir artifacts --commit "$GITHUB_SHA"; then
+          readiness_args=(.github/scripts/check_release_ready.py --artifacts-dir artifacts --commit "$GITHUB_SHA")
+          if [[ "$RELEASE_MODE" == "nightly" ]]; then
+            readiness_args+=(--allow-unsupported-games)
+          fi
+          if python3 "${readiness_args[@]}"; then
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           else
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-            echo 'Release skipped because installable packages or provenance are missing.'
+            if [[ "$RELEASE_MODE" == "nightly" && "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+              echo 'ready=false' >> "$GITHUB_OUTPUT"
+              echo 'Scheduled nightly skipped because package verification did not pass.'
+            else
+              echo 'Explicit release blocked because package verification did not pass.' >&2
+              exit 1
+            fi
           fi
-    outputs:
-      ready: ${{ steps.packages.outputs.ready || steps.gate.outputs.ready }}
 
-  nightly-release:
-    needs: [build, release-gate]
-    if: needs.release-gate.outputs.ready == 'true' && github.event_name == 'schedule'
+  publish-nightly:
+    needs: [build, release-preflight, release-gate]
+    if: needs.release-gate.outputs.ready == 'true' && needs.release-preflight.outputs.release_mode == 'nightly'
     runs-on: ubuntu-latest
     concurrency:
       group: waypoint-nightly-release
-      cancel-in-progress: true
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: waypoint-package-*-*
-          path: artifacts
-      - name: Check runtime support gate
-        run: python3 .github/scripts/check_release_ready.py --artifacts-dir artifacts --commit "$GITHUB_SHA"
-      - name: Assemble release archive
-        run: tar -czf Waypoint-nightly-${GITHUB_SHA::7}.tar.gz -C artifacts .
-      - name: Publish nightly prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "nightly-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" "Waypoint-nightly-${GITHUB_SHA::7}.tar.gz" --prerelease --title "Waypoint nightly ${GITHUB_RUN_NUMBER}" --notes "Hosted build for commit ${GITHUB_SHA}. Compatibility is limited to runtime-verified cells listed in support/compatibility.json."
-
-  stable-release:
-    needs: [build, release-gate]
-    if: needs.release-gate.outputs.ready == 'true' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    concurrency:
-      group: waypoint-stable-${{ github.ref_name }}
       cancel-in-progress: false
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: waypoint-package-*-*
+          path: artifacts
+      - name: Check preview package gate
+        run: python3 .github/scripts/check_release_ready.py --artifacts-dir artifacts --commit "$GITHUB_SHA" --allow-unsupported-games
+      - name: Assemble separate signed platform assets
+        run: bash .github/scripts/assemble_release_assets.sh artifacts dist/release
+      - name: Attest release assets
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/release/*
+      - name: Publish nightly prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: nightly-${{ github.run_number }}-${{ github.sha }}
+          RELEASE_TITLE: Waypoint nightly ${{ github.run_number }}
+          RELEASE_NOTES: >-
+            Early manager preview for commit ${{ github.sha }}; manager workflows remain in development. Modded launch is available only for exact runtime-verified cells in support/compatibility.json; other game integrations remain disabled.
+        run: bash .github/scripts/publish_release.sh "$RELEASE_TAG" "$GITHUB_SHA" true "$RELEASE_TITLE" "$RELEASE_NOTES"
+
+  publish-stable:
+    needs: [build, release-preflight, release-gate]
+    if: needs.release-gate.outputs.ready == 'true' && needs.release-preflight.outputs.release_mode == 'stable'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: waypoint-stable-${{ needs.release-preflight.outputs.release_tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -229,9 +516,16 @@ jobs:
           path: artifacts
       - name: Check runtime support gate
         run: python3 .github/scripts/check_release_ready.py --artifacts-dir artifacts --commit "$GITHUB_SHA"
-      - name: Assemble release archive
-        run: tar -czf Waypoint-${GITHUB_REF_NAME}.tar.gz -C artifacts .
+      - name: Assemble separate signed platform assets
+        run: bash .github/scripts/assemble_release_assets.sh artifacts dist/release
+      - name: Attest release assets
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/release/*
       - name: Publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "Waypoint-${GITHUB_REF_NAME}.tar.gz" --title "Waypoint ${GITHUB_REF_NAME}" --generate-notes
+          RELEASE_TAG: ${{ needs.release-preflight.outputs.release_tag }}
+          RELEASE_TITLE: Waypoint ${{ needs.release-preflight.outputs.release_tag }}
+          RELEASE_NOTES: ${{ needs.release-preflight.outputs.release_version }}
+        run: bash .github/scripts/publish_release.sh "$RELEASE_TAG" "$GITHUB_SHA" false "$RELEASE_TITLE" "$RELEASE_NOTES"

@@ -15,14 +15,14 @@ Waypoint is an early implementation. Read the product scope and relevant archite
 
 ## Working rules
 
-- Keep the product implementation Rust-based. Do not add C# or an HTML/WebView/Tauri manager UI.
+- Keep product behavior and game integration in Rust. Use the selected operating system's native controls for the manager UI.
 - Keep the launcher outside the game process. Treat the in-game payload as a separate game-specific artifact.
 - Put OS-specific UI/OS API code under `platform/<os>` and packaging/signing code under `packaging/<os>`; keep shared product behavior in Rust crates.
 - Treat Windows C++/WinRT and macOS Swift as UI/integration glue only. Do not place product logic or payload behavior in those shells.
 - Build and package on GitHub-hosted runners. Do not run app builds on the developer Mac; use local inspection/editing only unless the project owner explicitly changes this constraint.
-- Do not add Frida to the player-facing release. Do not add universal injection, stealth, anti-cheat/DRM bypass, or OS-protection bypass.
+- Do not add general-purpose process instrumentation, universal injection, stealth, anti-cheat/DRM bypass, or OS-protection bypass to the player-facing release.
 - Support only exact game/build/OS/CPU/runtime/loader combinations with recorded runtime evidence. Unknown or conflicting evidence fails closed.
-- The Rust-only game-load path is a release blocker until verified. Do not hide that gap with a different managed or instrumentation stack.
+- The Rust-only game-load path is a release blocker until verified. Do not claim support without a verified adapter.
 - Read current source and authoritative docs before asserting implementation, compatibility, API support, or performance.
 - Before using or changing a library/platform API, consult current official documentation through Context7 where available; record the source and version/date for platform decisions. Use stable APIs only and treat deprecation warnings in Waypoint-owned code as errors. Do not call an API current merely because an older report uses it.
 - Make one source of truth per product decision. Update the canonical spec and link to it; do not duplicate requirements across docs.

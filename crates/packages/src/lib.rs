@@ -1,0 +1,1322 @@
+//! Safe package review and storage in Waypoint-owned application data.
+//!
+//! This crate never writes to a game directory. A future, verified game adapter
+//! must consume the staged package through its own explicit install contract.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Seek, SeekFrom, Write},
+    path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use waypoint_domain::{DomainError, PackageId, Version, validate_relative_path};
+use zip::{ZipArchive, result::ZipError};
+
+pub const OWNERSHIP_FILE: &str = ".waypoint-package.json";
+pub const OWNERSHIP_SCHEMA_VERSION: u32 = 1;
+pub const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
+pub const MAX_ARCHIVE_ENTRIES: usize = 10_000;
+pub const MAX_CENTRAL_DIRECTORY_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_OWNERSHIP_BYTES: usize = 16 * 1024 * 1024;
+const IO_BUFFER_BYTES: usize = 64 * 1024;
+
+static NEXT_OPERATION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchiveEntryPreview {
+    pub relative_path: String,
+    pub uncompressed_bytes: u64,
+    pub is_directory: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchivePreview {
+    pub archive_sha256: String,
+    pub archive_bytes: u64,
+    pub uncompressed_bytes: u64,
+    pub entries: Vec<ArchiveEntryPreview>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnedFile {
+    pub relative_path: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnershipManifest {
+    pub schema_version: u32,
+    pub package_id: PackageId,
+    pub version: Version,
+    pub files: Vec<OwnedFile>,
+    pub directories: Vec<String>,
+}
+
+#[derive(Debug)]
+pub enum PackageError {
+    Io(io::Error),
+    Zip(ZipError),
+    Json(serde_json::Error),
+    Domain(DomainError),
+    InvalidArchive(&'static str),
+    ArchiveTooLarge { actual: u64, limit: u64 },
+    TooManyEntries,
+    UncompressedLimitExceeded,
+    IntegrityMismatch,
+    UnsupportedEntry,
+    InvalidStorePath,
+    InvalidOperationId,
+    AlreadyInstalled,
+    StagedPackageMismatch,
+    OwnershipManifestInvalid,
+    ModifiedOwnedFiles(Vec<String>),
+    PendingOperationNotFound(String),
+}
+
+impl fmt::Display for PackageError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "package file operation failed: {error}"),
+            Self::Zip(error) => write!(formatter, "package archive is invalid: {error}"),
+            Self::Json(error) => write!(formatter, "package ownership data is invalid: {error}"),
+            Self::Domain(error) => write!(formatter, "package identity is invalid: {error}"),
+            Self::InvalidArchive(reason) => write!(formatter, "package archive is invalid: {reason}"),
+            Self::ArchiveTooLarge { actual, limit } => {
+                write!(formatter, "archive is {actual} bytes; the limit is {limit}")
+            }
+            Self::TooManyEntries => formatter.write_str("archive contains too many entries"),
+            Self::UncompressedLimitExceeded => {
+                formatter.write_str("archive exceeds the uncompressed size limit")
+            }
+            Self::IntegrityMismatch => {
+                formatter.write_str("archive changed after review or failed its content check")
+            }
+            Self::UnsupportedEntry => formatter.write_str(
+                "archive contains an encrypted, symbolic-link, or special-file entry",
+            ),
+            Self::InvalidStorePath => formatter.write_str("package store path is not safe"),
+            Self::InvalidOperationId => formatter.write_str("staging operation ID is invalid"),
+            Self::AlreadyInstalled => formatter.write_str("this package version is already installed"),
+            Self::StagedPackageMismatch => {
+                formatter.write_str("staged package identity or contents do not match")
+            }
+            Self::OwnershipManifestInvalid => {
+                formatter.write_str("package ownership record is invalid")
+            }
+            Self::ModifiedOwnedFiles(files) => write!(
+                formatter,
+                "package contains modified files and was preserved: {}",
+                files.join(", ")
+            ),
+            Self::PendingOperationNotFound(id) => {
+                write!(formatter, "staging operation {id} was not found")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PackageError {}
+
+impl From<io::Error> for PackageError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<ZipError> for PackageError {
+    fn from(error: ZipError) -> Self {
+        Self::Zip(error)
+    }
+}
+
+impl From<serde_json::Error> for PackageError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
+impl From<DomainError> for PackageError {
+    fn from(error: DomainError) -> Self {
+        Self::Domain(error)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StagedPackage {
+    operation_id: String,
+    pub package_id: PackageId,
+    pub version: Version,
+    pub manifest: OwnershipManifest,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommitResult {
+    pub installed_directory: PathBuf,
+    /// Cleanup can be retried from Recovery if the process exits before it runs.
+    pub cleanup_pending: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UninstallResult {
+    pub removed_files: usize,
+    pub removed_directories: usize,
+}
+
+/// A filesystem-backed store rooted in the manager's private application data.
+/// Callers must provide the OS-specific Waypoint data directory, never a game path.
+pub struct PackageStore {
+    root: PathBuf,
+}
+
+impl PackageStore {
+    pub fn open(root: impl AsRef<Path>) -> Result<Self, PackageError> {
+        let root = root.as_ref();
+        create_owned_directory(root)?;
+        let root = fs::canonicalize(root)?;
+        create_owned_directory(&root.join(".staging"))?;
+        Ok(Self { root })
+    }
+
+    pub fn review_archive(path: impl AsRef<Path>) -> Result<ArchivePreview, PackageError> {
+        let path = path.as_ref();
+        let metadata = fs::symlink_metadata(path)?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(PackageError::InvalidArchive("input is not a regular file"));
+        }
+        let file_size = metadata.len();
+        if file_size == 0 {
+            return Err(PackageError::InvalidArchive("archive is empty"));
+        }
+        if file_size > MAX_ARCHIVE_BYTES {
+            return Err(PackageError::ArchiveTooLarge {
+                actual: file_size,
+                limit: MAX_ARCHIVE_BYTES,
+            });
+        }
+        let (hashed_bytes, archive_sha256) = hash_path(path, MAX_ARCHIVE_BYTES)?;
+        if hashed_bytes != file_size {
+            return Err(PackageError::IntegrityMismatch);
+        }
+        let entries = inspect_archive(path)?;
+        let uncompressed_bytes = entries
+            .iter()
+            .filter(|entry| !entry.is_directory)
+            .try_fold(0_u64, |total, entry| total.checked_add(entry.uncompressed_bytes))
+            .ok_or(PackageError::UncompressedLimitExceeded)?;
+        if uncompressed_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
+            return Err(PackageError::UncompressedLimitExceeded);
+        }
+        Ok(ArchivePreview {
+            archive_sha256,
+            archive_bytes: file_size,
+            uncompressed_bytes,
+            entries,
+        })
+    }
+
+    /// Copy the reviewed archive into private staging, verify the reviewed digest,
+    /// extract with per-file and total bounds, and create an ownership record.
+    pub fn stage_archive(
+        &self,
+        archive_path: impl AsRef<Path>,
+        review: &ArchivePreview,
+        package_id: PackageId,
+        version: Version,
+    ) -> Result<StagedPackage, PackageError> {
+        self.stage_archive_with_digest(archive_path.as_ref(), review, package_id, version)
+    }
+
+    /// Stage a downloaded catalog artifact only when its reviewed digest matches
+    /// the digest supplied by validated catalog metadata.
+    pub fn stage_verified_archive(
+        &self,
+        archive_path: impl AsRef<Path>,
+        review: &ArchivePreview,
+        package_id: PackageId,
+        version: Version,
+        expected_sha256: &str,
+    ) -> Result<StagedPackage, PackageError> {
+        waypoint_domain::validate_sha256(expected_sha256)?;
+        if !review.archive_sha256.eq_ignore_ascii_case(expected_sha256) {
+            return Err(PackageError::IntegrityMismatch);
+        }
+        self.stage_archive_with_digest(archive_path.as_ref(), review, package_id, version)
+    }
+
+    fn stage_archive_with_digest(
+        &self,
+        archive_path: &Path,
+        review: &ArchivePreview,
+        package_id: PackageId,
+        version: Version,
+    ) -> Result<StagedPackage, PackageError> {
+        let operation_id = new_operation_id();
+        let operation_directory = self.root.join(".staging").join(&operation_id);
+        fs::create_dir(&operation_directory)?;
+        let result = self.stage_archive_inner(
+            archive_path,
+            review,
+            package_id,
+            version,
+            &operation_id,
+            &operation_directory,
+        );
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&operation_directory);
+        }
+        result
+    }
+
+    fn stage_archive_inner(
+        &self,
+        archive_path: &Path,
+        review: &ArchivePreview,
+        package_id: PackageId,
+        version: Version,
+        operation_id: &str,
+        operation_directory: &Path,
+    ) -> Result<StagedPackage, PackageError> {
+        let archive_copy = operation_directory.join("source.zip");
+        let (archive_bytes, archive_sha256) = copy_and_hash(
+            File::open(archive_path)?,
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&archive_copy)?,
+            MAX_ARCHIVE_BYTES,
+        )?;
+        if archive_bytes != review.archive_bytes || archive_sha256 != review.archive_sha256 {
+            return Err(PackageError::IntegrityMismatch);
+        }
+
+        let payload_directory = operation_directory.join("payload");
+        fs::create_dir(&payload_directory)?;
+        let entries = inspect_archive(&archive_copy)?;
+        if entries != review.entries {
+            return Err(PackageError::IntegrityMismatch);
+        }
+        let (files, directories) = extract_archive(&archive_copy, &payload_directory, &entries)?;
+        if directories.len() > MAX_ARCHIVE_ENTRIES * 32 {
+            return Err(PackageError::TooManyEntries);
+        }
+        fs::remove_file(&archive_copy)?;
+        let manifest = OwnershipManifest {
+            schema_version: OWNERSHIP_SCHEMA_VERSION,
+            package_id: package_id.clone(),
+            version: version.clone(),
+            files,
+            directories,
+        };
+        validate_manifest(&manifest)?;
+        let manifest_path = payload_directory.join(OWNERSHIP_FILE);
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
+        if manifest_bytes.len() > MAX_OWNERSHIP_BYTES {
+            return Err(PackageError::OwnershipManifestInvalid);
+        }
+        let mut manifest_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&manifest_path)?;
+        manifest_file.write_all(&manifest_bytes)?;
+        manifest_file.sync_all()?;
+        verify_package_tree(&payload_directory, &manifest)?;
+        Ok(StagedPackage {
+            operation_id: operation_id.to_owned(),
+            package_id,
+            version,
+            manifest,
+        })
+    }
+
+    /// Atomically move a validated staged version into the manager-owned store.
+    /// Versions are immutable and installed side by side, so rollback does not
+    /// require overwriting or deleting another version.
+    pub fn commit(&self, staged: StagedPackage) -> Result<CommitResult, PackageError> {
+        validate_operation_id(&staged.operation_id)?;
+        if staged.manifest.package_id != staged.package_id
+            || staged.manifest.version != staged.version
+        {
+            return Err(PackageError::StagedPackageMismatch);
+        }
+        let operation_directory = self.root.join(".staging").join(&staged.operation_id);
+        ensure_real_directory(&operation_directory)?;
+        let payload_directory = operation_directory.join("payload");
+        ensure_real_directory(&payload_directory)?;
+        verify_package_tree(&payload_directory, &staged.manifest)?;
+
+        let package_directory = self.root.join(staged.package_id.as_str());
+        create_owned_directory(&package_directory)?;
+        let destination = package_directory.join(version_key(staged.version.as_str()));
+        if destination.exists() || fs::symlink_metadata(&destination).is_ok() {
+            return Err(PackageError::AlreadyInstalled);
+        }
+        fs::rename(&payload_directory, &destination)?;
+        sync_directory(&package_directory);
+        let cleanup_pending = fs::remove_dir_all(&operation_directory).is_err();
+        Ok(CommitResult {
+            installed_directory: destination,
+            cleanup_pending,
+        })
+    }
+
+    /// Remove only unchanged files recorded by this store's validated manifest.
+    /// If any owned file has changed, the entire package is preserved for review.
+    pub fn uninstall(
+        &self,
+        package_id: &PackageId,
+        version: &Version,
+    ) -> Result<UninstallResult, PackageError> {
+        let directory = self.package_directory(package_id, version);
+        ensure_real_directory(&directory)?;
+        let manifest = read_manifest(&directory)?;
+        if manifest.package_id != *package_id || manifest.version != *version {
+            return Err(PackageError::OwnershipManifestInvalid);
+        }
+        validate_manifest(&manifest)?;
+        let modified = modified_owned_files(&directory, &manifest)?;
+        if !modified.is_empty() {
+            return Err(PackageError::ModifiedOwnedFiles(modified));
+        }
+        verify_package_tree(&directory, &manifest)?;
+        let owned_directories = existing_owned_directories(&directory, &manifest.directories)?;
+
+        for file in &manifest.files {
+            fs::remove_file(safe_child(&directory, &file.relative_path)?)?;
+        }
+        fs::remove_file(directory.join(OWNERSHIP_FILE))?;
+        let mut removed_directories = remove_owned_directories(owned_directories)?;
+        if fs::remove_dir(&directory).is_ok() {
+            removed_directories += 1;
+        }
+        let package_parent = directory.parent().ok_or(PackageError::InvalidStorePath)?;
+        let _ = fs::remove_dir(package_parent);
+        Ok(UninstallResult {
+            removed_files: manifest.files.len(),
+            removed_directories,
+        })
+    }
+
+    /// List abandoned staging operations for the Recovery screen. This does not
+    /// remove any files or mutate an active profile.
+    pub fn pending_operations(&self) -> Result<Vec<String>, PackageError> {
+        let staging = self.root.join(".staging");
+        ensure_real_directory(&staging)?;
+        let mut operations = Vec::new();
+        for entry in fs::read_dir(staging)? {
+            let entry = entry?;
+            let metadata = fs::symlink_metadata(entry.path())?;
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(PackageError::InvalidStorePath);
+            }
+            let operation_id = entry.file_name().to_string_lossy().into_owned();
+            validate_operation_id(&operation_id)?;
+            operations.push(operation_id);
+        }
+        operations.sort();
+        Ok(operations)
+    }
+
+    /// Discard a selected abandoned staging directory after explicit recovery
+    /// confirmation. The path is confined to the store's private staging root.
+    pub fn discard_pending_operation(&self, operation_id: &str) -> Result<(), PackageError> {
+        validate_operation_id(operation_id)?;
+        let staging = self.root.join(".staging");
+        ensure_real_directory(&staging)?;
+        let operation = staging.join(operation_id);
+        match fs::symlink_metadata(&operation) {
+            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+                fs::remove_dir_all(operation)?;
+                Ok(())
+            }
+            Ok(_) => Err(PackageError::InvalidStorePath),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(PackageError::PendingOperationNotFound(operation_id.to_owned()))
+            }
+            Err(error) => Err(PackageError::Io(error)),
+        }
+    }
+
+    fn package_directory(&self, package_id: &PackageId, version: &Version) -> PathBuf {
+        self.root
+            .join(package_id.as_str())
+            .join(version_key(version.as_str()))
+    }
+}
+
+fn inspect_archive(path: &Path) -> Result<Vec<ArchiveEntryPreview>, PackageError> {
+    preflight_archive(path)?;
+    inspect_open_archive(ZipArchive::new(File::open(path)?)?)
+}
+
+/// Bound central-directory metadata before constructing ZipArchive, which keeps
+/// the library's in-memory entry index bounded for hostile local archives.
+fn preflight_archive(path: &Path) -> Result<(), PackageError> {
+    const EOCD_SIGNATURE: u32 = 0x0605_4b50;
+    const ZIP64_LOCATOR_SIGNATURE: u32 = 0x0706_4b50;
+    const ZIP64_EOCD_SIGNATURE: u32 = 0x0606_4b50;
+    const CENTRAL_FILE_SIGNATURE: u32 = 0x0201_4b50;
+    const CENTRAL_DIRECTORY_SIGNATURE: u32 = 0x0505_4b50;
+    const EOCD_FIXED_BYTES: usize = 22;
+    const ZIP64_LOCATOR_BYTES: u64 = 20;
+    const ZIP64_EOCD_FIXED_BYTES: u64 = 56;
+    const MAX_COMMENT_BYTES: u64 = u16::MAX as u64;
+
+    let mut file = File::open(path)?;
+    let file_len = file.metadata()?.len();
+    if file_len < EOCD_FIXED_BYTES as u64 {
+        return Err(PackageError::InvalidArchive("end record is missing"));
+    }
+    let tail_len = file_len.min(EOCD_FIXED_BYTES as u64 + MAX_COMMENT_BYTES) as usize;
+    let tail_start = file_len - tail_len as u64;
+    file.seek(SeekFrom::Start(tail_start))?;
+    let mut tail = vec![0; tail_len];
+    file.read_exact(&mut tail)?;
+
+    let candidates: Vec<usize> = (0..=tail.len() - EOCD_FIXED_BYTES)
+        .rev()
+        .filter(|offset| {
+            read_u32(&tail[*offset..*offset + 4]) == Some(EOCD_SIGNATURE)
+                && read_u16(&tail[*offset + 20..*offset + 22]).is_some_and(|comment| {
+                    *offset + EOCD_FIXED_BYTES + usize::from(comment) == tail.len()
+                })
+        })
+        .collect();
+    if candidates.len() != 1 {
+        return Err(PackageError::InvalidArchive(
+            "end record is missing or ambiguous",
+        ));
+    }
+    let eocd_offset = candidates[0];
+    let eocd_absolute = tail_start + eocd_offset as u64;
+    let eocd = &tail[eocd_offset..eocd_offset + EOCD_FIXED_BYTES];
+    let disk_number = read_u16(&eocd[4..6]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let directory_disk = read_u16(&eocd[6..8]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let entries_on_disk = read_u16(&eocd[8..10]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let legacy_entry_count = read_u16(&eocd[10..12]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let legacy_directory_size = read_u32(&eocd[12..16]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    let legacy_directory_offset = read_u32(&eocd[16..20]).ok_or(PackageError::InvalidArchive("bad end record"))?;
+    if disk_number != 0 || directory_disk != 0 || entries_on_disk != legacy_entry_count {
+        return Err(PackageError::InvalidArchive("multi-volume archives are unsupported"));
+    }
+
+    let locator_offset = eocd_absolute.checked_sub(ZIP64_LOCATOR_BYTES);
+    let mut locator = [0_u8; ZIP64_LOCATOR_BYTES as usize];
+    let has_zip64_locator = if let Some(offset) = locator_offset {
+        file.seek(SeekFrom::Start(offset))?;
+        file.read_exact(&mut locator)?;
+        read_u32(&locator[..4]) == Some(ZIP64_LOCATOR_SIGNATURE)
+    } else {
+        false
+    };
+
+    let (entry_count, directory_size, directory_end) = if has_zip64_locator {
+        let locator_absolute = locator_offset
+            .ok_or(PackageError::InvalidArchive("ZIP64 locator position is invalid"))?;
+        if read_u32(&locator[4..8]) != Some(0) || read_u32(&locator[16..20]) != Some(1) {
+            return Err(PackageError::InvalidArchive("multi-volume ZIP64 is unsupported"));
+        }
+        let zip64_offset = read_u64(&locator[8..16])
+            .ok_or(PackageError::InvalidArchive("bad ZIP64 locator"))?;
+        let mut zip64_end = [0_u8; ZIP64_EOCD_FIXED_BYTES as usize];
+        file.seek(SeekFrom::Start(zip64_offset))?;
+        file.read_exact(&mut zip64_end)?;
+        if read_u32(&zip64_end[..4]) != Some(ZIP64_EOCD_SIGNATURE) {
+            return Err(PackageError::InvalidArchive("ZIP64 end record is invalid"));
+        }
+        let record_size = read_u64(&zip64_end[4..12])
+            .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
+        let record_end = zip64_offset
+            .checked_add(12)
+            .and_then(|start| start.checked_add(record_size))
+            .ok_or(PackageError::InvalidArchive("ZIP64 record size overflows"))?;
+        if record_size < 44 || record_end != locator_absolute {
+            return Err(PackageError::InvalidArchive("ZIP64 end record size is invalid"));
+        }
+        let disk_number = read_u32(&zip64_end[16..20])
+            .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
+        let directory_disk = read_u32(&zip64_end[20..24])
+            .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
+        let entries_on_disk = read_u64(&zip64_end[24..32])
+            .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
+        let entry_count = read_u64(&zip64_end[32..40])
+            .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
+        let directory_size = read_u64(&zip64_end[40..48])
+            .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
+        if disk_number != 0 || directory_disk != 0 || entries_on_disk != entry_count {
+            return Err(PackageError::InvalidArchive("multi-volume ZIP64 is unsupported"));
+        }
+        if (legacy_entry_count != u16::MAX && u64::from(legacy_entry_count) != entry_count)
+            || (legacy_directory_size != u32::MAX
+                && u64::from(legacy_directory_size) != directory_size)
+        {
+            return Err(PackageError::InvalidArchive("ZIP64 and legacy end records disagree"));
+        }
+        (entry_count, directory_size, zip64_offset)
+    } else {
+        if legacy_entry_count == u16::MAX
+            || legacy_directory_size == u32::MAX
+            || legacy_directory_offset == u32::MAX
+        {
+            return Err(PackageError::InvalidArchive("ZIP64 locator is missing"));
+        }
+        (
+            u64::from(legacy_entry_count),
+            u64::from(legacy_directory_size),
+            eocd_absolute,
+        )
+    };
+
+    if entry_count == 0 {
+        return Err(PackageError::InvalidArchive("archive has no entries"));
+    }
+    if entry_count > MAX_ARCHIVE_ENTRIES as u64 {
+        return Err(PackageError::TooManyEntries);
+    }
+    if directory_size > MAX_CENTRAL_DIRECTORY_BYTES {
+        return Err(PackageError::InvalidArchive(
+            "central directory exceeds the metadata limit",
+        ));
+    }
+    let directory_start = directory_end
+        .checked_sub(directory_size)
+        .ok_or(PackageError::InvalidArchive("central directory bounds are invalid"))?;
+    let directory_limit = directory_start
+        .checked_add(directory_size)
+        .ok_or(PackageError::InvalidArchive("central directory bounds overflow"))?;
+    if directory_limit != directory_end || directory_limit > file_len {
+        return Err(PackageError::InvalidArchive("central directory bounds are invalid"));
+    }
+
+    file.seek(SeekFrom::Start(directory_start))?;
+    let mut offset = directory_start;
+    for _ in 0..entry_count {
+        if offset.checked_add(46).is_none_or(|end| end > directory_limit) {
+            return Err(PackageError::InvalidArchive("central directory entry is truncated"));
+        }
+        let mut header = [0_u8; 46];
+        file.read_exact(&mut header)?;
+        if read_u32(&header[..4]) != Some(CENTRAL_FILE_SIGNATURE)
+            || read_u16(&header[34..36]).is_none_or(|disk| disk != 0)
+        {
+            return Err(PackageError::InvalidArchive("central directory entry is invalid"));
+        }
+        let name_bytes = u64::from(read_u16(&header[28..30]).unwrap_or_default());
+        let extra_bytes = u64::from(read_u16(&header[30..32]).unwrap_or_default());
+        let comment_bytes = u64::from(read_u16(&header[32..34]).unwrap_or_default());
+        let record_bytes = 46_u64 + name_bytes + extra_bytes + comment_bytes;
+        offset = offset
+            .checked_add(record_bytes)
+            .ok_or(PackageError::InvalidArchive("central directory entry size overflows"))?;
+        if offset > directory_limit {
+            return Err(PackageError::InvalidArchive("central directory entry is truncated"));
+        }
+        file.seek(SeekFrom::Start(offset))?;
+    }
+    if offset < directory_limit {
+        let mut signature = [0_u8; 6];
+        file.read_exact(&mut signature)?;
+        let signed_data_bytes = read_u16(&signature[4..6])
+            .ok_or(PackageError::InvalidArchive("bad central directory signature"))?;
+        let signature_end = offset
+            .checked_add(6 + u64::from(signed_data_bytes))
+            .ok_or(PackageError::InvalidArchive("central directory signature overflows"))?;
+        if read_u32(&signature[..4]) != Some(CENTRAL_DIRECTORY_SIGNATURE)
+            || signature_end != directory_limit
+        {
+            return Err(PackageError::InvalidArchive(
+                "central directory contains unsupported trailing data",
+            ));
+        }
+        offset = signature_end;
+    }
+    if offset != directory_limit {
+        return Err(PackageError::InvalidArchive("central directory length is inconsistent"));
+    }
+    Ok(())
+}
+
+fn read_u16(bytes: &[u8]) -> Option<u16> {
+    Some(u16::from_le_bytes(bytes.try_into().ok()?))
+}
+
+fn read_u32(bytes: &[u8]) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.try_into().ok()?))
+}
+
+fn read_u64(bytes: &[u8]) -> Option<u64> {
+    Some(u64::from_le_bytes(bytes.try_into().ok()?))
+}
+
+fn inspect_open_archive<R: Read + Seek>(
+    mut archive: ZipArchive<R>,
+) -> Result<Vec<ArchiveEntryPreview>, PackageError> {
+    if archive.is_empty() {
+        return Err(PackageError::InvalidArchive("archive has no entries"));
+    }
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(PackageError::TooManyEntries);
+    }
+    if archive.has_duplicate_names() {
+        return Err(PackageError::InvalidArchive("archive has duplicate entry names"));
+    }
+    if archive.has_overlapping_entries()? {
+        return Err(PackageError::InvalidArchive("archive has overlapping entries"));
+    }
+
+    let mut entries = Vec::with_capacity(archive.len());
+    let mut paths = BTreeMap::<String, bool>::new();
+    let mut total_bytes = 0_u64;
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index)?;
+        if entry.encrypted() || entry.is_symlink() || (!entry.is_dir() && !entry.is_file()) {
+            return Err(PackageError::UnsupportedEntry);
+        }
+        if let Some(mode) = entry.unix_mode() {
+            let file_type = mode & 0o170000;
+            if !matches!(file_type, 0 | 0o100000 | 0o040000)
+                || (file_type == 0o040000 && !entry.is_dir())
+                || (file_type == 0o100000 && !entry.is_file())
+            {
+                return Err(PackageError::UnsupportedEntry);
+            }
+        }
+        let name = entry.name()?.to_owned();
+        let path = validate_archive_path(&name, entry.is_dir())?;
+        let folded_path = path.to_lowercase();
+        if folded_path == OWNERSHIP_FILE.to_lowercase() {
+            return Err(PackageError::InvalidArchive(
+                "archive uses a reserved Waypoint ownership filename",
+            ));
+        }
+        if paths.insert(folded_path.clone(), entry.is_dir()).is_some() {
+            return Err(PackageError::InvalidArchive(
+                "archive contains paths that collide on supported platforms",
+            ));
+        }
+        if !entry.is_dir() {
+            let size = entry.size();
+            if size > MAX_FILE_BYTES {
+                return Err(PackageError::UncompressedLimitExceeded);
+            }
+            total_bytes = total_bytes
+                .checked_add(size)
+                .ok_or(PackageError::UncompressedLimitExceeded)?;
+            if total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
+                return Err(PackageError::UncompressedLimitExceeded);
+            }
+        } else if entry.size() != 0 {
+            return Err(PackageError::InvalidArchive(
+                "directory entries must not contain file data",
+            ));
+        }
+        entries.push(ArchiveEntryPreview {
+            relative_path: path,
+            uncompressed_bytes: entry.size(),
+            is_directory: entry.is_dir(),
+        });
+    }
+
+    for (path, is_directory) in &paths {
+        let mut parent = Path::new(path.as_str()).parent();
+        while let Some(parent_path) = parent {
+            let parent = parent_path.to_string_lossy().to_lowercase();
+            if paths.get(&parent).is_some_and(|parent_is_directory| !parent_is_directory) {
+                return Err(PackageError::InvalidArchive(
+                    "a file path is also used as a directory",
+                ));
+            }
+            parent = parent_path.parent();
+        }
+        if !is_directory
+            && paths
+                .keys()
+                .any(|candidate| candidate.starts_with(&format!("{path}/")))
+        {
+            return Err(PackageError::InvalidArchive(
+                "a file path is also used as a directory",
+            ));
+        }
+    }
+    Ok(entries)
+}
+
+fn validate_archive_path(name: &str, is_directory: bool) -> Result<String, PackageError> {
+    if name.is_empty()
+        || name.len() > 1024
+        || name.starts_with('/')
+        || name.starts_with("\\\\")
+        || name.contains('\\')
+        || name.contains(':')
+        || name.chars().any(char::is_control)
+    {
+        return Err(PackageError::InvalidArchive("entry path is not portable"));
+    }
+    let trimmed = if is_directory {
+        name.strip_suffix('/').unwrap_or(name)
+    } else {
+        name
+    };
+    let components: Vec<_> = trimmed.split('/').collect();
+    if components.is_empty()
+        || components.len() > 32
+        || components.iter().any(|component| {
+            component.is_empty()
+                || *component == "."
+                || *component == ".."
+                || component.len() > 255
+                || component.ends_with('.')
+                || component.ends_with(' ')
+                || component
+                    .chars()
+                    .any(|character| matches!(character, '<' | '>' | '"' | '|' | '?' | '*'))
+                || is_windows_reserved_name(component)
+        })
+    {
+        return Err(PackageError::InvalidArchive("entry path contains an unsafe component"));
+    }
+    let path = components.join("/");
+    validate_relative_path(&path)?;
+    let enclosed = Path::new(&path);
+    if enclosed.is_absolute()
+        || !enclosed
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return Err(PackageError::InvalidArchive("entry path escapes its package"));
+    }
+    Ok(path)
+}
+
+fn is_windows_reserved_name(component: &str) -> bool {
+    let base = component.split('.').next().unwrap_or(component).to_ascii_uppercase();
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (base.len() == 4
+            && (base.starts_with("COM") || base.starts_with("LPT"))
+            && matches!(base.as_bytes()[3], b'1'..=b'9'))
+}
+
+fn extract_archive(
+    archive_path: &Path,
+    payload_directory: &Path,
+    entries: &[ArchiveEntryPreview],
+) -> Result<(Vec<OwnedFile>, Vec<String>), PackageError> {
+    let mut archive = ZipArchive::new(File::open(archive_path)?)?;
+    let mut owned_files = Vec::with_capacity(entries.len());
+    let mut owned_directories = BTreeSet::new();
+    for (index, expected) in entries.iter().enumerate() {
+        let mut entry = archive.by_index(index)?;
+        let relative_path = entry
+            .enclosed_name()
+            .ok_or(PackageError::InvalidArchive("entry path is not enclosed"))?;
+        let normalized = validate_archive_path(entry.name()?.as_ref(), entry.is_dir())?;
+        if normalized != expected.relative_path
+            || entry.size() != expected.uncompressed_bytes
+            || entry.is_dir() != expected.is_directory
+        {
+            return Err(PackageError::IntegrityMismatch);
+        }
+        let output_path = payload_directory.join(relative_path);
+        if expected.is_directory {
+            create_directory_tree(payload_directory, &output_path)?;
+            add_owned_directories(&expected.relative_path, true, &mut owned_directories);
+            continue;
+        }
+        if let Some(parent) = output_path.parent() {
+            create_directory_tree(payload_directory, parent)?;
+        }
+        add_owned_directories(&expected.relative_path, false, &mut owned_directories);
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&output_path)?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0_u8; IO_BUFFER_BYTES];
+        let mut written = 0_u64;
+        loop {
+            let read = entry.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            written = written
+                .checked_add(read as u64)
+                .ok_or(PackageError::UncompressedLimitExceeded)?;
+            if written > expected.uncompressed_bytes || written > MAX_FILE_BYTES {
+                return Err(PackageError::UncompressedLimitExceeded);
+            }
+            hasher.update(&buffer[..read]);
+            output.write_all(&buffer[..read])?;
+        }
+        if written != expected.uncompressed_bytes {
+            return Err(PackageError::IntegrityMismatch);
+        }
+        output.sync_all()?;
+        owned_files.push(OwnedFile {
+            relative_path: expected.relative_path.clone(),
+            size_bytes: written,
+            sha256: to_hex(&hasher.finalize()),
+        });
+    }
+    Ok((owned_files, owned_directories.into_iter().collect()))
+}
+
+fn add_owned_directories(path: &str, include_leaf: bool, directories: &mut BTreeSet<String>) {
+    let components: Vec<_> = path.split('/').collect();
+    let directory_count = if include_leaf {
+        components.len()
+    } else {
+        components.len().saturating_sub(1)
+    };
+    for count in 1..=directory_count {
+        directories.insert(components[..count].join("/"));
+    }
+}
+
+fn create_directory_tree(root: &Path, destination: &Path) -> Result<(), PackageError> {
+    let relative = destination
+        .strip_prefix(root)
+        .map_err(|_| PackageError::InvalidStorePath)?;
+    let mut current = root.to_path_buf();
+    ensure_real_directory(&current)?;
+    for component in relative.components() {
+        let Component::Normal(name) = component else {
+            return Err(PackageError::InvalidStorePath);
+        };
+        current.push(name);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+            Ok(_) => return Err(PackageError::InvalidStorePath),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(&current)?,
+            Err(error) => return Err(PackageError::Io(error)),
+        }
+    }
+    Ok(())
+}
+
+fn safe_child(root: &Path, relative_path: &str) -> Result<PathBuf, PackageError> {
+    validate_relative_path(relative_path)?;
+    let path = root.join(relative_path);
+    if !path.starts_with(root) {
+        return Err(PackageError::InvalidStorePath);
+    }
+    let mut current = root.to_path_buf();
+    let components: Vec<_> = Path::new(relative_path).components().collect();
+    for (index, component) in components.iter().enumerate() {
+        let Component::Normal(name) = component else {
+            return Err(PackageError::InvalidStorePath);
+        };
+        current.push(name);
+        let metadata = fs::symlink_metadata(&current)?;
+        if metadata.file_type().is_symlink()
+            || (index + 1 < components.len() && !metadata.is_dir())
+        {
+            return Err(PackageError::InvalidStorePath);
+        }
+    }
+    Ok(path)
+}
+
+fn validate_manifest(manifest: &OwnershipManifest) -> Result<(), PackageError> {
+    if manifest.schema_version != OWNERSHIP_SCHEMA_VERSION
+        || manifest.files.len() > MAX_ARCHIVE_ENTRIES
+        || manifest.directories.len() > MAX_ARCHIVE_ENTRIES * 32
+    {
+        return Err(PackageError::OwnershipManifestInvalid);
+    }
+    let mut seen = BTreeSet::new();
+    let mut total_bytes = 0_u64;
+    for file in &manifest.files {
+        let normalized = validate_archive_path(&file.relative_path, false)?;
+        total_bytes = total_bytes
+            .checked_add(file.size_bytes)
+            .ok_or(PackageError::OwnershipManifestInvalid)?;
+        if normalized != file.relative_path
+            || total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES
+            || file.relative_path.eq_ignore_ascii_case(OWNERSHIP_FILE)
+            || file.size_bytes > MAX_FILE_BYTES
+            || waypoint_domain::validate_sha256(&file.sha256).is_err()
+            || !seen.insert(file.relative_path.to_lowercase())
+        {
+            return Err(PackageError::OwnershipManifestInvalid);
+        }
+    }
+    for directory in &manifest.directories {
+        let normalized = validate_archive_path(directory, true)?;
+        if normalized != *directory
+            || directory.eq_ignore_ascii_case(OWNERSHIP_FILE)
+            || !seen.insert(directory.to_lowercase())
+        {
+            return Err(PackageError::OwnershipManifestInvalid);
+        }
+    }
+    Ok(())
+}
+
+fn verify_package_tree(root: &Path, manifest: &OwnershipManifest) -> Result<(), PackageError> {
+    ensure_real_directory(root)?;
+    let expected: BTreeSet<_> = manifest
+        .files
+        .iter()
+        .map(|file| file.relative_path.to_lowercase())
+        .chain(std::iter::once(OWNERSHIP_FILE.to_lowercase()))
+        .collect();
+    let mut actual = BTreeSet::new();
+    collect_tree_files(root, root, &mut actual)?;
+    if actual != expected {
+        return Err(PackageError::StagedPackageMismatch);
+    }
+    for file in &manifest.files {
+        let path = safe_child(root, &file.relative_path)?;
+        let (size, digest) = hash_path(&path, MAX_FILE_BYTES)?;
+        if size != file.size_bytes || digest != file.sha256 {
+            return Err(PackageError::StagedPackageMismatch);
+        }
+    }
+    let manifest_path = root.join(OWNERSHIP_FILE);
+    let bytes = read_limited(&manifest_path, MAX_OWNERSHIP_BYTES as u64)?;
+    let stored: OwnershipManifest = serde_json::from_slice(&bytes)?;
+    if &stored != manifest {
+        return Err(PackageError::StagedPackageMismatch);
+    }
+    Ok(())
+}
+
+fn collect_tree_files(root: &Path, directory: &Path, output: &mut BTreeSet<String>) -> Result<(), PackageError> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(PackageError::InvalidStorePath);
+        }
+        if metadata.is_dir() {
+            collect_tree_files(root, &path, output)?;
+        } else if metadata.is_file() {
+            let relative = path
+                .strip_prefix(root)
+                .map_err(|_| PackageError::InvalidStorePath)?
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/")
+                .to_lowercase();
+            if !output.insert(relative) {
+                return Err(PackageError::StagedPackageMismatch);
+            }
+        } else {
+            return Err(PackageError::InvalidStorePath);
+        }
+    }
+    Ok(())
+}
+
+fn read_manifest(directory: &Path) -> Result<OwnershipManifest, PackageError> {
+    let path = directory.join(OWNERSHIP_FILE);
+    let metadata = fs::symlink_metadata(&path)?;
+    if metadata.file_type().is_symlink()
+        || !metadata.is_file()
+        || metadata.len() > MAX_OWNERSHIP_BYTES as u64
+    {
+        return Err(PackageError::OwnershipManifestInvalid);
+    }
+    let manifest: OwnershipManifest =
+        serde_json::from_slice(&read_limited(&path, MAX_OWNERSHIP_BYTES as u64)?)?;
+    validate_manifest(&manifest)?;
+    Ok(manifest)
+}
+
+fn modified_owned_files(
+    directory: &Path,
+    manifest: &OwnershipManifest,
+) -> Result<Vec<String>, PackageError> {
+    let mut modified = Vec::new();
+    for file in &manifest.files {
+        let path = safe_child(directory, &file.relative_path)?;
+        let (size, digest) = hash_path(&path, MAX_FILE_BYTES)?;
+        if size != file.size_bytes || digest != file.sha256 {
+            modified.push(file.relative_path.clone());
+        }
+    }
+    Ok(modified)
+}
+
+fn existing_owned_directories(
+    root: &Path,
+    directories: &[String],
+) -> Result<Vec<PathBuf>, PackageError> {
+    let mut paths = Vec::with_capacity(directories.len());
+    for relative in directories {
+        validate_relative_path(relative)?;
+        let mut current = root.to_path_buf();
+        let components: Vec<_> = Path::new(relative).components().collect();
+        let mut missing = false;
+        for (index, component) in components.iter().enumerate() {
+            let Component::Normal(name) = component else {
+                return Err(PackageError::InvalidStorePath);
+            };
+            current.push(name);
+            match fs::symlink_metadata(&current) {
+                Ok(metadata)
+                    if !metadata.file_type().is_symlink()
+                        && metadata.is_dir() => {}
+                Ok(_) => return Err(PackageError::InvalidStorePath),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    missing = true;
+                    break;
+                }
+                Err(error) => return Err(PackageError::Io(error)),
+            }
+            if index + 1 == components.len() {
+                paths.push((relative.matches('/').count(), current.clone()));
+            }
+        }
+        if missing {
+            continue;
+        }
+    }
+    paths.sort_by_key(|(depth, _)| std::cmp::Reverse(*depth));
+    Ok(paths.into_iter().map(|(_, path)| path).collect())
+}
+
+fn remove_owned_directories(directories: Vec<PathBuf>) -> Result<usize, PackageError> {
+    let mut removed = 0;
+    for directory in directories {
+        match fs::remove_dir(directory) {
+            Ok(()) => removed += 1,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {}
+            Err(error) => return Err(PackageError::Io(error)),
+        }
+    }
+    Ok(removed)
+}
+
+fn create_owned_directory(path: &Path) -> Result<(), PackageError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => Ok(()),
+        Ok(_) => Err(PackageError::InvalidStorePath),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs::create_dir_all(path)?;
+            ensure_real_directory(path)
+        }
+        Err(error) => Err(PackageError::Io(error)),
+    }
+}
+
+fn ensure_real_directory(path: &Path) -> Result<(), PackageError> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.is_dir() && !metadata.file_type().is_symlink() {
+        Ok(())
+    } else {
+        Err(PackageError::InvalidStorePath)
+    }
+}
+
+fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, PackageError> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    if size > limit {
+        return Err(PackageError::OwnershipManifestInvalid);
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn hash_path(path: &Path, limit: u64) -> Result<(u64, String), PackageError> {
+    let file = File::open(path)?;
+    copy_and_hash(file, io::sink(), limit)
+}
+
+fn copy_and_hash<R: Read, W: Write>(
+    mut reader: R,
+    mut writer: W,
+    limit: u64,
+) -> Result<(u64, String), PackageError> {
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; IO_BUFFER_BYTES];
+    let mut total = 0_u64;
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        total = total.checked_add(read as u64).ok_or(PackageError::ArchiveTooLarge {
+            actual: u64::MAX,
+            limit,
+        })?;
+        if total > limit {
+            return Err(PackageError::ArchiveTooLarge { actual: total, limit });
+        }
+        hasher.update(&buffer[..read]);
+        writer.write_all(&buffer[..read])?;
+    }
+    Ok((total, to_hex(&hasher.finalize())))
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use fmt::Write as _;
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
+fn version_key(version: &str) -> String {
+    to_hex(&Sha256::digest(version.as_bytes()))
+}
+
+fn new_operation_id() -> String {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let counter = NEXT_OPERATION.fetch_add(1, Ordering::Relaxed);
+    format!("{:x}-{:x}-{:x}", std::process::id(), timestamp, counter)
+}
+
+fn validate_operation_id(operation_id: &str) -> Result<(), PackageError> {
+    if operation_id.is_empty()
+        || operation_id.len() > 80
+        || !operation_id.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+    {
+        return Err(PackageError::InvalidOperationId);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn sync_directory(directory: &Path) {
+    if let Ok(file) = File::open(directory) {
+        let _ = file.sync_all();
+    }
+}
+
+#[cfg(not(unix))]
+fn sync_directory(_directory: &Path) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Cursor, Write};
+    use zip::write::SimpleFileOptions;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let unique = new_operation_id();
+        let path = std::env::temp_dir().join(format!("waypoint-{name}-{unique}"));
+        fs::create_dir(&path).expect("create temporary test directory");
+        path
+    }
+
+    fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let cursor = Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(cursor);
+        for (name, contents) in entries {
+            let options = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+        writer
+            .start_file(*name, options)
+            .expect("start zip entry");
+            writer.write_all(contents).expect("write zip entry");
+        }
+        writer.finish().expect("finish zip archive").into_inner()
+    }
+
+    fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+        fs::write(path, make_zip(entries)).expect("write archive");
+    }
+
+    fn identity() -> (PackageId, Version) {
+        (
+            PackageId::new("sample-mod").expect("valid package ID"),
+            Version::new("1.2.0+build.3").expect("valid version"),
+        )
+    }
+
+    #[test]
+    fn review_stage_commit_and_uninstall_are_ownership_limited() {
+        let root = temp_dir("package-store");
+        let archive_path = root.join("mod.zip");
+        write_zip(&archive_path, &[("Assets/mod.json", b"{\"enabled\":true}")]);
+        let preview = PackageStore::review_archive(&archive_path).expect("review safe archive");
+        assert_eq!(preview.entries.len(), 1);
+        let store = PackageStore::open(root.join("managed")).expect("open store");
+        let (package_id, version) = identity();
+        let staged = store
+            .stage_archive(&archive_path, &preview, package_id.clone(), version.clone())
+            .expect("stage reviewed archive");
+        let committed = store.commit(staged).expect("commit immutable version");
+        assert!(committed.installed_directory.join("Assets/mod.json").is_file());
+        let result = store.uninstall(&package_id, &version).expect("uninstall owned files");
+        assert_eq!(result.removed_files, 1);
+        assert!(!committed.installed_directory.exists());
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn archive_change_after_review_is_rejected_and_staging_is_cleaned() {
+        let root = temp_dir("review-change");
+        let archive_path = root.join("mod.zip");
+        write_zip(&archive_path, &[("mod.json", b"first")]);
+        let preview = PackageStore::review_archive(&archive_path).expect("review archive");
+        write_zip(&archive_path, &[("mod.json", b"changed")]);
+        let store = PackageStore::open(root.join("managed")).expect("open store");
+        let (package_id, version) = identity();
+        assert!(matches!(
+            store.stage_archive(&archive_path, &preview, package_id, version),
+            Err(PackageError::IntegrityMismatch)
+        ));
+        assert!(store.pending_operations().expect("read pending state").is_empty());
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn traversal_and_windows_path_entries_are_rejected_before_extraction() {
+        let root = temp_dir("unsafe-path");
+        let archive_path = root.join("bad.zip");
+        write_zip(&archive_path, &[("../escape.txt", b"unsafe")]);
+        assert!(matches!(
+            PackageStore::review_archive(&archive_path),
+            Err(PackageError::InvalidArchive(_))
+        ));
+        write_zip(&archive_path, &[("C:/outside.txt", b"unsafe")]);
+        assert!(matches!(
+            PackageStore::review_archive(&archive_path),
+            Err(PackageError::InvalidArchive(_))
+        ));
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn modified_owned_file_is_preserved_on_uninstall() {
+        let root = temp_dir("modified-file");
+        let archive_path = root.join("mod.zip");
+        write_zip(&archive_path, &[("mod.json", b"original")]);
+        let preview = PackageStore::review_archive(&archive_path).expect("review archive");
+        let store = PackageStore::open(root.join("managed")).expect("open store");
+        let (package_id, version) = identity();
+        let staged = store
+            .stage_archive(&archive_path, &preview, package_id.clone(), version.clone())
+            .expect("stage archive");
+        let committed = store.commit(staged).expect("commit package");
+        fs::write(committed.installed_directory.join("mod.json"), b"user edit")
+            .expect("change owned file");
+        assert!(matches!(
+            store.uninstall(&package_id, &version),
+            Err(PackageError::ModifiedOwnedFiles(_))
+        ));
+        assert!(committed.installed_directory.join("mod.json").exists());
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+}

@@ -9,17 +9,17 @@ Waypoint is a cross-platform Rust desktop mod manager and a separate game-specif
 ## User constraints
 
 - No C# authored or bundled as Waypoint code.
-- No HTML, WebView, Tauri, or local web UI server in the manager.
+- Use operating-system-native desktop controls.
 - Use actual OS controls in the desktop manager.
 - Keep the game-side menu separate from the desktop window and render it through the selected game's graphics/input integration.
-- Keep Frida out of the player-facing release.
+- Keep general-purpose runtime instrumentation out of the player-facing release.
 - Do not promise universal Unity, cross-engine, or arbitrary-process support.
 
 ## Initial game assumption
 
 Hollow Knight: Silksong is the initial candidate from the prior research. Before this becomes an accepted product requirement, record the exact game version, runtime backend, OS/CPU targets, graphics API, and permitted load route. If those facts cannot be verified, the game remains unsupported.
 
-The reviewed Silksong manager examples rely on managed loader paths. They do not prove a Rust-only in-game payload path. The no-C# requirement therefore creates a release blocker, not an assumed implementation detail.
+Prior research did not prove a Rust-only in-game payload path for the selected game. The Rust-only requirement therefore creates a release blocker, not an assumed implementation detail.
 
 ## First-release promise
 
@@ -33,11 +33,11 @@ No reviewed source establishes a tested native Rust payload route for the initia
 
 ## Explicit exclusions
 
-- Frida or generic live process injection as a shipped backend.
+- General-purpose process instrumentation as a shipped backend.
 - Anti-cheat/DRM/signing/SIP/permission bypass; stealth or undetected modes.
 - Arbitrary scanning or injection of running processes.
 - A claim to support every Unity game, every engine, or every platform build.
 - Hosted accounts/cloud service, social features, marketplace upload hosting, arbitrary scripts run by the manager, telemetry by default, or game-save editing.
-- C# application or payload code and browser-based desktop UI.
+- Managed application or payload code and browser-based desktop UI.
 
 These exclusions define Waypoint's first release. They are not a promise to add the excluded features later.

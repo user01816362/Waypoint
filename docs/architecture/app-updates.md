@@ -1,6 +1,6 @@
 # Waypoint app updates
 
-**Status:** required first-release behavior. Update transport and OS package formats need implementation-time validation.
+**Status:** stable/nightly release selection and size/digest-verified download staging are implemented in `crates/updates`. UI integration, platform signature verification, installer handoff, rollback, and automatic application are not implemented. No update is installed by the shared core.
 
 ## Separate update and support checks
 
@@ -23,7 +23,9 @@ An app update never changes a game compatibility result. A game-support update c
 
 ## Trust and release source
 
-The first release uses Waypoint's GitHub Releases as the distribution source; no third-party update server is required. Each release must have platform-built installable packages and a `PACKAGE-METADATA.json` artifact record containing release platform, Rust target, source commit, signature status, package paths, and SHA-256 for each file. Verify release metadata and checksums before apply, then verify OS signing/notarization where available. A missing or invalid integrity record blocks installation and offers diagnostics.
+The release checker uses the official GitHub Releases API and requires a platform-specific asset with a published SHA-256 digest. It streams downloads to a private staging directory and rechecks the digest before returning a staged package. This verifies byte integrity against API metadata; the OS shell must still verify the package signature before any installation. A missing signature, asset, or integrity record blocks installation.
+
+Each published release must have platform-built installable packages and a `PACKAGE-METADATA.json` artifact record containing release platform, Rust target, source commit, signed status, package paths, and SHA-256 for each file. The hosted release gate rejects unsigned packages. Signing credentials are required in GitHub Actions; no ad-hoc or unsigned fallback is allowed for release publication.
 
 Keep signing credentials in GitHub Actions secrets with least privilege. Build packages on the matching GitHub-hosted OS runner. Do not publish raw `target/release` directories as user-installable releases. The exact signature format, key rotation, and platform installer format must be set in the corresponding platform packaging decision before shipping automatic updates.
 

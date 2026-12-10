@@ -14,22 +14,16 @@
 
 “Unity” alone is insufficient to choose a loader. Mono and IL2CPP are separate runtime paths; OS, CPU architecture, game build, graphics API, launch method, security policy, and loader version are also compatibility inputs.
 
-## Evidence from reviewed projects
+## Evidence limits
 
-- Cogfly, Gale, r2modman, and Needlelight are manager/workflow references. They manage profiles, packages, loaders, or launch parameters; they do not establish a universal Rust injector.
-- BepInEx provides a Unity plugin ecosystem and lifecycle, but its Unity plugin path is managed. Doorstop bootstraps managed assemblies. These are useful references when managed plugins are acceptable, but do not satisfy Waypoint's Rust-only payload requirement.
-- ZyMono and Zyringe demonstrate platform/runtime probing and route selection, but their inspected stacks include Tauri/WebView and C#/C/native components, and their support is platform-limited.
-- Frida Core and `hook-inject` provide instrumentation primitives, not Unity object access, game APIs, package management, or a finished player mod loader. Frida is excluded from Waypoint's player release.
-- `mono-rt` and `doctor-ferris` do not establish a complete, verified three-OS player loader for Waypoint.
-
-These findings reflect the research snapshot dated 2026-12-10. Recheck current upstream releases and implementation before a runtime decision; source reviews are not Waypoint compatibility tests.
+The research snapshot dated 2026-12-10 compared manager applications, managed plugin frameworks, runtime bootstraps, process instrumentation libraries, and Rust runtime bindings. These categories have different purposes; a build matrix or claimed operating-system list does not establish a complete Waypoint integration. Recheck current sources before a runtime decision. Source reviews are not Waypoint compatibility tests.
 
 ## Adapter selection policy
 
-1. Prefer a documented game extension route or existing loader only if it loads Waypoint's Rust payload without C# project code and passes the exact support-cell gate.
+1. Prefer a documented game extension route or existing loader only if it loads Waypoint's Rust payload and passes the exact support-cell gate.
 2. Otherwise evaluate a game-specific native route as a separate engineering prototype. Establish target runtime, supported load point, required permissions, thread/runtime rules, graphics/input path, and shutdown behavior before writing a production adapter.
 3. Keep Mono and IL2CPP implementations separate. Do not use a loader's platform matrix as proof for Waypoint.
-4. Do not provide raw attach/manual-map/thread-hijack fallback for unknown or incompatible targets. Do not bypass anti-cheat, DRM, code signing, SIP, protected processes, or OS permissions.
+4. Do not provide raw attach/manual-map/thread-hijack fallback for unknown or incompatible targets. Do not bypass anti-cheat, DRM, code signing, system integrity controls, protected processes, or OS permissions.
 5. If no route works under normal user-authorized settings, mark that exact cell unsupported. Reduce advertised support or block the modded release; do not silently change the no-C# requirement.
 
 ## Lifecycle contract
@@ -44,7 +38,7 @@ Errors transition to `unsupported`, `failed`, or `recovery-required` with a stab
 
 For each game/build × OS × CPU × runtime × loader cell, demonstrate under normal permissions:
 
-- Rust payload loading through the declared route with no C# or Frida in the player artifact.
+- Rust payload loading through the declared route without a managed project payload or general-purpose instrumentation in the player artifact.
 - Correct game/runtime identity and readiness before game API access.
 - Stable menu rendering/input through the selected graphics and input path.
 - Clean game exit and explicit failure reporting.

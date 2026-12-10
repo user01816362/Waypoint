@@ -2,7 +2,7 @@
 
 Waypoint is a cross-platform game mod manager in development. It is being built to help players find supported game installations, organize mod profiles, manage packages, and launch games with a clear view of compatibility and recovery status.
 
-## Planned features
+## Product
 
 - **Game library:** detect supported installations, show compatibility details, and keep multiple installations organized.
 - **Profiles:** create, copy, switch, import, and export isolated mod setups with their own settings.
@@ -15,7 +15,9 @@ Waypoint is a cross-platform game mod manager in development. It is being built 
 
 ## Development status
 
-Waypoint is at an early implementation stage. The Rust compatibility checker is implemented, and GitHub Actions checks it on Windows, macOS, and Linux. The desktop application, manager features, game integrations, and in-game menu are still being developed. No game currently has runtime-verified support, and there is no installer or playable release to download yet.
+Waypoint is in active development. The Rust workspace contains compatibility checks, domain types, isolated profile storage, catalog metadata handling, package staging, onboarding and launch state rules, settings, redacted diagnostics, update checking, digest-verified download staging, and the versioned native-shell C ABI. The native shells use English source resources: Swift package strings on macOS, gettext catalogs on Linux, and WinUI resource files on Windows. These are localization foundations, not translated releases; shared-core error messages still need structured codes and localized presentation. Linux packages compile the currently listed gettext catalogs. Canonical artwork and platform icon files are stored in `assets/icons/`.
+
+The native shell screens and workflows remain incomplete, as do catalog and package operations, game discovery/launch, platform installer/update handoff, and verified game adapters. No game has runtime-verified support, so modded launch remains disabled. GitHub Actions is configured to request a signed nightly release on every push to `main` and on its daily schedule; publication is blocked until all platform packages are built, signed, and verified. A nightly with no verified game cells is a manager preview and must say modded launch is unavailable. Stable publication additionally requires runtime-verified support for every declared platform. A manually selected stable version creates its missing tag only after those gates pass.
 
 ## Project information
 
@@ -23,6 +25,8 @@ Waypoint is at an early implementation stage. The Rust compatibility checker is 
 - [Product scope](docs/product/first-release-scope.md)
 - [Architecture](docs/architecture/overview.md)
 - [Supported platform status](docs/reference/supported-platforms.md)
+- [Release package formats and signing](docs/release-packages.md)
+- [Localization guide](docs/development/localization.md)
 - [Documentation index](docs/README.md)
 - [Development and contribution guide](CONTRIBUTING.md)
 - [GitHub repository](https://github.com/user01816362/Waypoint)

@@ -1,0 +1,20 @@
+[package]
+name = "waypoint-updates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Bounded GitHub release checks and digest-verified update staging"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+semver.workspace = true
+sha2.workspace = true
+url.workspace = true
+waypoint-network = { path = "../network" }
+waypoint-settings = { path = "../settings" }
+waypoint-domain = { path = "../domain" }
+
+[lints]
+workspace = true

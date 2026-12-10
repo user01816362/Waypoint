@@ -13,8 +13,8 @@
 - [ ] Native Rust payload path passes the integration gate in [ADR-0002](decisions/ADR-0002-runtime-loading.md).
 - [ ] Each support-matrix row has runtime evidence, not only source/CI/build evidence.
 - [ ] Vanilla, Modded, Offline, and Recovery flows pass on every claimed cell.
-- [ ] No C# or browser UI is included in Waypoint code/artifacts.
-- [ ] Frida, anti-cheat/DRM bypass, stealth, and security-policy bypass are absent from the player release.
+- [ ] No managed project payload or browser-based desktop UI is included in Waypoint artifacts.
+- [ ] General-purpose process instrumentation, anti-cheat/DRM bypass, stealth, and security-policy bypass are absent from the player release.
 
 ## Files and recovery
 
@@ -35,6 +35,8 @@
 
 - [ ] Required Rust and native-shell build jobs pass on GitHub-hosted runners for each advertised OS/architecture.
 - [ ] No release workflow invokes an application build on a developer machine.
-- [ ] Nightly prerelease assets include commit/target/build provenance and are created only after the verified-support gate passes.
-- [ ] Stable first release is tag-triggered and blocked until every required support cell and feature acceptance check passes.
+- [ ] [First-release package formats](release-packages.md) are built per OS, cryptographically verified, signed, checksummed, and attested.
+- [ ] Nightly previews are requested on every push to `main`, on the daily schedule, and manually; each gets a unique tag and is published only after all build, package, signature, digest, and attestation gates pass. Unsupported game integrations remain disabled.
+- [ ] Stable release can be manually requested with a version matching the workspace; after all gates pass, a missing tag is created at the exact built commit.
+- [ ] Existing release tags, assets, prerelease state, and checksum manifests are checked before a rerun can complete as an idempotent no-op.
 - [ ] Dependency/toolchain/API updates use stable releases and reviewed update automation; preview SDKs are not release baselines.

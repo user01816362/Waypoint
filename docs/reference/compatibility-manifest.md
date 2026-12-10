@@ -36,4 +36,4 @@ The root object contains `schema_version`, `release_platforms`, `build_targets`,
 4. Permit Modded launch only for a matching `runtime-verified` entry.
 5. If evidence is missing or contradictory, report `unsupported` and leave game files unchanged.
 
-The release workflow checks that each declared `release_platform` has a `runtime-verified` cell with required evidence before publishing. The manifest is not a means to bypass a failed check. Updating support requires new evidence and a reviewed manifest change.
+Stable release publication checks that each declared `release_platform` has a `runtime-verified` cell with required evidence. A signed nightly may be published without game support only as a manager preview that keeps modded launch disabled. The manifest is not a means to bypass a failed check. Updating support requires new evidence and a reviewed manifest change.

@@ -1,0 +1,177 @@
+/* Application navigation and identity. */
+"navigation.app_name" = "Waypoint";
+"navigation.library" = "Library";
+"navigation.profiles" = "Profiles";
+"navigation.mods" = "Mods";
+"navigation.configuration" = "Configuration";
+"navigation.activity" = "Activity";
+"navigation.settings" = "Settings";
+
+/* Common controls and state labels. */
+"common.status" = "Status";
+"common.actions" = "Actions";
+"common.name" = "Name";
+"common.available" = "available";
+"common.unavailable" = "unavailable";
+"common.unknown" = "Unknown";
+
+/* General actions. */
+"action.cancel" = "Cancel";
+"action.import" = "Import";
+"action.refresh" = "Refresh";
+"action.duplicate" = "Duplicate";
+"action.rename" = "Rename";
+"action.history" = "History";
+"action.export" = "Export";
+"action.delete" = "Delete";
+"action.restore" = "Restore";
+"action.done" = "Done";
+"action.create" = "Create";
+"action.save" = "Save";
+
+/* Game library and compatibility. */
+"library.subtitle" = "Choose and verify the game installations Waypoint can manage.";
+"library.no_verified_games" = "No verified game installations";
+"library.compatibility_requirement" = "Waypoint enables modded launch only for an exact game build, operating system, runtime, loader, and payload combination that has passed runtime verification.";
+"library.choose_game_folder" = "Choose Game Folder";
+"library.selected_folder" = "Selected folder";
+"library.folder_unverified" = "Identity and compatibility are not verified for this folder.";
+"library.support_status" = "Support status";
+"library.verified_support_count" = "Runtime-verified support combinations: %1$@";
+"library.modded_launch_unavailable" = "Modded launch is unavailable until a game adapter passes the full runtime checks.";
+
+/* Launch modes. */
+"mode.vanilla" = "Vanilla";
+"mode.modded" = "Modded";
+"mode.offline" = "Offline";
+"mode.recovery" = "Recovery";
+"mode.accessibility" = "%1$@: %2$@";
+
+/* Setup and onboarding. */
+"onboarding.title" = "Setup";
+"onboarding.status_and_step" = "%1$@ · %2$@";
+"onboarding.description" = "Setup can be skipped and resumed later. Resetting setup leaves profiles and game files untouched.";
+"onboarding.start" = "Start Setup";
+"onboarding.resume" = "Resume Setup";
+"onboarding.skip_for_now" = "Skip for Now";
+"onboarding.reset" = "Reset Setup";
+"onboarding.reset_confirmation_title" = "Reset setup?";
+"onboarding.reset_confirmation_message" = "Resetting setup does not delete profiles or game files.";
+"onboarding.status_not_started" = "Not started";
+"onboarding.status_in_progress" = "In progress";
+"onboarding.status_skipped" = "Skipped";
+"onboarding.status_complete" = "Complete";
+"onboarding.step_welcome" = "Welcome";
+"onboarding.step_game_selection" = "Choose a game";
+"onboarding.step_compatibility" = "Check compatibility";
+"onboarding.step_profile_selection" = "Choose a profile";
+"onboarding.step_review" = "Review changes";
+"onboarding.step_ready" = "Ready";
+
+/* Profiles and profile history. */
+"profile.generic_name" = "profile";
+"profile.name_placeholder" = "Profile name";
+"profile.delete_confirmation_title" = "Delete %1$@?";
+"profile.delete" = "Delete Profile";
+"profile.delete_confirmation_message" = "This removes the profile from Waypoint. Export it first if you may need it later.";
+"profile.subtitle" = "Keep each mod set, version choice, load order, and configuration isolated.";
+"profile.create" = "Create Profile";
+"profile.none" = "No profiles";
+"profile.empty_description" = "Create a profile to start organizing a mod setup.";
+"profile.table.profile" = "Profile";
+"profile.row_summary" = "Revision %1$@ · %2$@ enabled of %3$@ installed";
+"profile.active" = "Active";
+"profile.use" = "Use";
+"profile.use_named" = "Use %1$@ profile";
+"profile.copy_name" = "%1$@ Copy";
+"profile.import_review_title" = "Review Profile Import";
+"profile.id" = "Profile ID";
+"profile.import_existing_revision" = "A profile with this ID already exists at revision %1$@.";
+"profile.replace_existing" = "Replace Existing Profile";
+"profile.keep_both" = "Keep Both";
+"profile.import" = "Import Profile";
+"profile.history_title" = "Profile History";
+"profile.restore_revision_description" = "Restore a saved revision of %1$@.";
+"profile.revision" = "Revision %1$@";
+"profile.deleted" = "Deleted";
+"profile.restore_confirmation_title" = "Restore revision %1$@?";
+"profile.restore_revision" = "Restore Revision";
+"profile.restore_confirmation_message" = "This creates a new revision from the selected saved state.";
+"profile.create_title" = "Create Profile";
+"profile.rename_title" = "Rename Profile";
+"profile.duplicate_title" = "Duplicate Profile";
+"profile.create_description" = "Create a separate profile for this mod setup.";
+"profile.rename_description" = "Changing the name creates a new profile revision.";
+"profile.duplicate_description" = "The new profile starts with the current profile’s package and configuration state.";
+
+/* Catalogs, mods, and configuration. */
+"mods.subtitle" = "Browse approved sources and review package details before installing.";
+"mods.search_placeholder" = "Search catalogs and installed mods";
+"mods.search_unavailable_hint" = "Catalog search becomes available when a source and supported game integration are configured.";
+"mods.no_sources" = "No catalog sources";
+"mods.not_connected_description" = "Catalog browsing and package installation are not connected yet. Add no files until a source and compatible game adapter are available.";
+"mods.runtime_unverified" = "Mod installation and modded launch are disabled because no runtime support cell is verified.";
+"configuration.subtitle" = "Review profile-scoped settings without losing unknown fields.";
+"configuration.none_supported" = "No supported configuration";
+"configuration.none_supported_description" = "Configuration editors appear when a supported profile contains a mod with a known schema or editable configuration file.";
+"configuration.no_files_loaded" = "No configuration files have been loaded or changed.";
+
+/* Activity and diagnostics. */
+"activity.subtitle" = "Review operations and preview a redacted support bundle before saving.";
+"activity.recent_status" = "Recent status";
+"activity.no_recent_operations" = "No recent manager operations.";
+"activity.timelines_not_connected" = "Launch, package, and recovery operation timelines are not connected yet.";
+"activity.preview_support_bundle" = "Preview Support Bundle";
+"activity.save_preview" = "Save Preview";
+"activity.redacted_preview_accessibility" = "Redacted support bundle preview";
+
+/* Settings. */
+"settings.subtitle" = "Set Waypoint’s appearance, accessibility, and update preferences.";
+"settings.appearance" = "Appearance";
+"settings.color_scheme" = "Color scheme";
+"settings.appearance_system" = "System";
+"settings.appearance_light" = "Light";
+"settings.appearance_dark" = "Dark";
+"settings.ui_scale" = "UI scale";
+"settings.ui_scale_minimum" = "75%";
+"settings.ui_scale_maximum" = "200%";
+"settings.ui_scale_value" = "UI scale: %1$@%";
+"settings.accessibility" = "Accessibility";
+"settings.high_contrast" = "High contrast";
+"settings.reduce_motion" = "Reduce motion";
+"settings.updates" = "Updates";
+"settings.update_channel" = "Update channel";
+"settings.channel_stable" = "Stable";
+"settings.channel_nightly" = "Nightly";
+"settings.check_updates_at_startup" = "Check for updates at startup";
+"settings.download_updates_automatically" = "Download updates automatically";
+"settings.update_confirmation_note" = "Waypoint will ask before installing an update and preserve rollback data.";
+"settings.keyboard" = "Keyboard";
+"settings.shortcuts_unavailable" = "Shortcut editing and conflict checks are not connected yet.";
+"settings.save" = "Save Settings";
+
+/* Success and feedback messages. */
+"status.folder_selected_unverified" = "Folder selected. Game identity and compatibility still need verification.";
+"status.profile_exported" = "Profile exported to %1$@.";
+"status.support_bundle_saved" = "Support bundle saved to %1$@.";
+"status.profile_created" = "Profile created.";
+"status.active_profile_changed" = "Active profile changed.";
+"status.profile_duplicated" = "Profile duplicated.";
+"status.profile_renamed" = "Profile renamed.";
+"status.profile_deleted" = "Profile deleted.";
+"status.profile_export_ready" = "Profile export is ready.";
+"status.profile_import_completed" = "Profile import completed.";
+"status.profile_restored" = "Profile restored from revision %1$@.";
+"status.settings_saved" = "Settings saved.";
+"status.setup_resumed" = "Setup resumed.";
+"status.setup_paused" = "Setup paused. You can resume it later.";
+"status.setup_reset" = "Setup was reset. Profiles and game files were not changed.";
+"status.setup_step_saved" = "Setup step saved.";
+"status.setup_review_recorded" = "Review recorded.";
+"status.diagnostics_preview_ready" = "Review this redacted support preview before saving it.";
+
+/* Errors generated by the macOS shell. Core-provided operation details remain intact. */
+"error.request_failed" = "The request failed.";
+"error.manager_unavailable" = "Waypoint manager data could not be opened.";
+"error.version_mismatch" = "The Waypoint shell and shared core versions do not match.";
+"error.invalid_response" = "The Waypoint core returned an invalid response.";

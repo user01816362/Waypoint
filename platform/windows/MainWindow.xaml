@@ -1,0 +1,134 @@
+<Window
+    x:Class="WaypointWindows.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:WaypointWindows"
+    x:Uid="WindowRoot">
+    <NavigationView x:Name="RootNavigation"
+                    IsBackButtonVisible="Collapsed"
+                    IsSettingsVisible="False"
+                    SelectionChanged="NavigationView_SelectionChanged">
+        <NavigationView.MenuItems>
+            <NavigationViewItem x:Uid="LibraryNavigationItem" Content="Library" Tag="library">
+                <NavigationViewItem.Icon><SymbolIcon Symbol="Home" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="ProfilesNavigationItem" Content="Profiles" Tag="profiles">
+                <NavigationViewItem.Icon><SymbolIcon Symbol="People" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="ModsNavigationItem" Content="Mods" Tag="mods">
+                <NavigationViewItem.Icon><SymbolIcon Symbol="Library" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="ConfigurationNavigationItem" Content="Configuration" Tag="configuration">
+                <NavigationViewItem.Icon><SymbolIcon Symbol="Setting" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem x:Uid="ActivityNavigationItem" Content="Activity" Tag="activity">
+                <NavigationViewItem.Icon><SymbolIcon Symbol="Clock" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+        </NavigationView.MenuItems>
+        <NavigationView.FooterMenuItems>
+            <NavigationViewItem x:Uid="SettingsNavigationItem" Content="Settings" Tag="settings">
+                <NavigationViewItem.Icon><SymbolIcon Symbol="Setting" /></NavigationViewItem.Icon>
+            </NavigationViewItem>
+        </NavigationView.FooterMenuItems>
+        <Grid x:Name="MainRoot" Padding="28" RowSpacing="20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel Grid.Row="0" Spacing="6">
+                <TextBlock x:Name="PageTitle" x:Uid="LibraryHeading" Text="Library" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock x:Name="PageSummary" x:Uid="LibrarySummary" Text="Review detected games and support status." TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBlock x:Name="StatusText" Grid.Row="1" x:Uid="ReadyStatus" Text="Ready" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <Grid Grid.Row="2">
+                <ScrollViewer x:Name="LibraryPanel" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="20" MaxWidth="960" HorizontalAlignment="Left">
+                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="8">
+                                <TextBlock x:Uid="GameSupportHeading" Text="Game support" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="SupportSummary" x:Uid="NoVerifiedGameSupport" Text="No game integration is verified for this release." TextWrapping="Wrap" />
+                                <TextBlock x:Name="CompatibilitySummary" x:Uid="CompatibilityEvidencePending" Text="Compatibility evidence has not been verified." TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="12">
+                                <TextBlock x:Uid="OnboardingHeading" Text="Get started" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="OnboardingSummary" x:Uid="OnboardingWelcomeSummary" Text="Set up Waypoint and review what is available on this device." TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="BeginOnboardingButton" x:Uid="BeginOnboardingButton" Content="Start setup" Click="Onboarding_Click" Tag="begin" />
+                                    <Button x:Name="SkipOnboardingButton" x:Uid="SkipOnboardingButton" Content="Skip for now" Click="Onboarding_Click" Tag="skip" />
+                                    <Button x:Name="ResetOnboardingButton" x:Uid="ResetOnboardingButton" Content="Reset setup" Click="Onboarding_Click" Tag="reset" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer x:Name="ProfilesPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="14" MaxWidth="960" HorizontalAlignment="Left">
+                        <TextBlock x:Uid="ProfilesDescription" Text="Profiles keep each mod setup separate." TextWrapping="Wrap" />
+                        <ListView x:Name="ProfilesList" x:Uid="ProfilesList" SelectionMode="Single" SelectionChanged="ProfilesList_SelectionChanged" MinHeight="180" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Uid="CreateProfileButton" Content="Create profile" Click="ProfileAction_Click" Tag="create" />
+                            <Button x:Name="CloneProfileButton" x:Uid="CloneProfileButton" Content="Clone" Click="ProfileAction_Click" Tag="clone" />
+                            <Button x:Name="RenameProfileButton" x:Uid="RenameProfileButton" Content="Rename" Click="ProfileAction_Click" Tag="rename" />
+                            <Button x:Name="DeleteProfileButton" x:Uid="DeleteProfileButton" Content="Delete" Click="ProfileAction_Click" Tag="delete" />
+                            <Button x:Name="ExportProfileButton" x:Uid="ExportProfileButton" Content="Export" Click="ProfileAction_Click" Tag="export" />
+                            <Button x:Name="RestoreProfileButton" x:Uid="RestoreProfileButton" Content="Restore" Click="ProfileAction_Click" Tag="restore" />
+                            <Button x:Name="ImportProfileButton" x:Uid="ImportProfileButton" Content="Import" Click="ProfileAction_Click" Tag="import" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+                <StackPanel x:Name="ModsPanel" Visibility="Collapsed" Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
+                    <TextBlock x:Uid="ModsUnavailableHeading" Text="Mod catalog unavailable" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="ModsUnavailableDescription" Text="Mod installation is disabled until a game and loader route are verified." TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel x:Name="ConfigurationPanel" Visibility="Collapsed" Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
+                    <TextBlock x:Uid="ConfigurationUnavailableHeading" Text="Configuration unavailable" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="ConfigurationUnavailableDescription" Text="Configuration editing is disabled until a supported game integration exists." TextWrapping="Wrap" />
+                </StackPanel>
+                <ScrollViewer x:Name="ActivityPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
+                        <TextBlock x:Uid="DiagnosticsHeading" Text="Diagnostics" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock x:Uid="DiagnosticsPrivacyDescription" Text="Preview contains redacted diagnostic data. Review it before saving or sharing." TextWrapping="Wrap" />
+                        <Button x:Uid="RefreshDiagnosticsButton" Content="Preview diagnostics" Click="RefreshDiagnostics_Click" HorizontalAlignment="Left" />
+                        <Button x:Uid="SaveDiagnosticsButton" Content="Save support bundle" Click="SaveDiagnostics_Click" HorizontalAlignment="Left" />
+                        <TextBlock x:Uid="ActivityHistoryUnavailable" Text="Operation history is not yet available through the manager core." TextWrapping="Wrap" />
+                        <TextBox x:Name="DiagnosticsPreview" x:Uid="DiagnosticsPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="220" />
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer x:Name="SettingsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="18" MaxWidth="960" HorizontalAlignment="Left">
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Uid="AppearanceLabel" Text="Appearance" />
+                            <ComboBox x:Name="AppearanceCombo" x:Uid="AppearanceCombo" SelectedIndex="0" MinWidth="220">
+                                <ComboBoxItem x:Uid="SystemAppearance" Content="System" Tag="system" />
+                                <ComboBoxItem x:Uid="LightAppearance" Content="Light" Tag="light" />
+                                <ComboBoxItem x:Uid="DarkAppearance" Content="Dark" Tag="dark" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Uid="UpdateChannelLabel" Text="Update channel" />
+                            <ComboBox x:Name="UpdateChannelCombo" x:Uid="UpdateChannelCombo" SelectedIndex="0" MinWidth="220" IsEnabled="False">
+                                <ComboBoxItem x:Uid="StableUpdateChannel" Content="Stable" Tag="stable" />
+                                <ComboBoxItem x:Uid="NightlyUpdateChannel" Content="Nightly" Tag="nightly" />
+                            </ComboBox>
+                        </StackPanel>
+                        <CheckBox x:Name="CheckUpdatesOnStart" x:Uid="CheckUpdatesOnStart" Content="Check for updates on startup" IsEnabled="False" />
+                        <CheckBox x:Name="DownloadUpdatesAutomatically" x:Uid="DownloadUpdatesAutomatically" Content="Download updates automatically" IsEnabled="False" />
+                        <CheckBox x:Name="HighContrastEnabled" x:Uid="HighContrastEnabled" Content="Prefer high contrast" IsEnabled="False" />
+                        <CheckBox x:Name="ReducedMotionEnabled" x:Uid="ReducedMotionEnabled" Content="Reduce motion" IsEnabled="False" />
+                        <TextBlock x:Uid="UpdatePreferencesNote" Text="Update preferences are stored. Update installation is not available in this shell yet." TextWrapping="Wrap" />
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Uid="UiScaleLabel" Text="Interface scale" />
+                            <Slider x:Name="UiScaleSlider" x:Uid="UiScaleSlider" Minimum="75" Maximum="200" StepFrequency="5" TickFrequency="25" TickPlacement="Outside" IsThumbToolTipEnabled="True" IsEnabled="False" />
+                        </StackPanel>
+                        <TextBlock x:Uid="AccessibilityPreferenceNote" Text="Waypoint follows Windows accessibility settings. Per-app accessibility overrides and interface scaling are not available in this shell yet." TextWrapping="Wrap" />
+                        <Button x:Uid="SaveSettingsButton" Content="Save settings" Click="SaveSettings_Click" HorizontalAlignment="Left" />
+                        <TextBlock x:Uid="ShortcutSettingsPending" Text="Shortcut configuration is not available in this release." TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+    </NavigationView>
+</Window>

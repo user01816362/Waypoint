@@ -2,7 +2,7 @@
 
 **Status:** planned. No checks in this file have been run.
 
-All app builds and release artifacts run on GitHub-hosted Actions runners. The developer Mac is not a build runner. Until the Cargo workspace and native shell projects exist, Actions can validate documentation/workflows but cannot produce a Waypoint application artifact.
+All app builds and release artifacts run on GitHub-hosted Actions runners. The developer Mac is not a build runner. A successful hosted build proves compilation and packaging only; it does not establish game-runtime support.
 
 ## Release flow per support cell
 
@@ -25,7 +25,7 @@ Verify native controls, keyboard navigation, native dialogs, accessibility label
 
 ## Performance evidence
 
-Measure manager cold/warm startup, idle CPU/memory, search/list response, install/update time, and overlay frame-time/allocation overhead on the same game build and hardware. Record baseline, method, sample count, and p50/p95. Do not quote native-gui or other upstream benchmarks as Waypoint measurements.
+Measure manager cold/warm startup, idle CPU/memory, search/list response, install/update time, and overlay frame-time/allocation overhead on the same game build and hardware. Record baseline, method, sample count, and p50/p95. Do not present third-party benchmarks as Waypoint measurements.
 
 ## Evidence record
 
@@ -36,6 +36,6 @@ Each result records date, app commit, game build, OS version, CPU, runtime, load
 - Run pull-request checks before merge and hosted OS build jobs after merge to the default branch.
 - Build Rust crates on hosted Linux, Windows, and macOS runners. Build each native shell and package on its corresponding OS runner once that shell has a buildable project.
 - Upload per-OS artifacts with commit, target triple, toolchain/SDK baseline, and compatibility-manifest digest.
-- Create an automatic nightly prerelease only after all required build jobs succeed and at least one release-supported compatibility cell is runtime-verified. Never publish a release from a docs-only run or a failed/partial required matrix.
-- Create a stable first release only from a version tag after the full release checklist passes. Keep nightly artifacts distinct from stable releases.
+- Create an automatic nightly prerelease only after every required platform build, package, signature, and integrity gate succeeds. A manager-preview nightly may have no runtime-verified game cells only when its release notes state that modded launch is unavailable; it must not imply game support.
+- Create a stable release only after every declared platform has a runtime-verified compatibility cell and the full release checklist passes. Keep nightly artifacts distinct from stable releases.
 - Update GitHub Actions through reviewed automated update PRs. Enable Cargo dependency updates after the workspace manifest exists. Use stable toolchains/SDKs, keep lockfiles, and refresh platform baselines on a scheduled maintenance review; “latest” means latest stable and supported, never preview.

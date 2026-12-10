@@ -1,0 +1,17 @@
+[package]
+name = "waypoint-packages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Bounded package review, staged installation, and ownership-limited removal"
+
+[dependencies]
+waypoint-domain = { path = "../domain" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

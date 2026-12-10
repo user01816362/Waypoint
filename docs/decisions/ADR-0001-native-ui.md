@@ -5,7 +5,7 @@
 
 ## Context
 
-Waypoint requires actual OS controls, no HTML/WebView, and no C# project code. Research reviewed native-gui, GPUI, egui, Iced, Slint, GTK/libadwaita, and libui. Toolkit-rendered Rust UI libraries can be native desktop applications without using OS widgets; these are not equivalent to the requested platform controls. `native-gui` offers Win32/GTK 4/AppKit backends, but its reviewed release history was too short to select it as the production dependency. The architecture recommendation favors per-OS shells over a shared Rust core when OS controls and current platform APIs are requirements.
+Waypoint requires operating-system controls and a Rust-centered implementation. A single custom-rendered widget toolkit could share more presentation code, but it would not provide the platform controls selected for this product. The research archive did not establish a mature one-codebase option that meets the required control, accessibility, packaging, and current API needs on all three operating systems.
 
 ## Decision
 
@@ -15,15 +15,14 @@ Use separate native shells over one Rust core:
 - macOS: SwiftUI, with AppKit integration where desktop behavior requires it.
 - Linux: GTK 4, with optional libadwaita for GNOME.
 
-Each shell calls shared Rust use cases through a narrow, versioned C ABI. C++/Swift are limited to OS UI/integration glue. Product logic, adapters, and game payload remain Rust. Use stable APIs and explicit minimum OS/distribution baselines; no HTML, WebView, Tauri, browser, or local UI server.
+Each shell calls shared Rust use cases through a narrow, versioned C ABI. C++/Swift are limited to OS UI/integration glue. Product logic, adapters, and game payload remain Rust. Use stable APIs and explicit minimum OS/distribution baselines. The desktop shell uses operating-system controls directly.
 
 ## Alternatives considered
 
 | Option | Reason not selected |
 |---|---|
-| `native-gui` | Candidate for actual widgets through one Rust API, but runtime, accessibility, packaging, and maturity require a dedicated all-OS evaluation before production use. |
-| GPUI, egui, Iced, default Slint | Render toolkit controls rather than actual OS widgets; egui remains a possible in-game view layer, not launcher UI or injection. |
-| libui-rs | Wraps libui-ng with GTK 3 and maturity limitations; it does not meet the selected current platform stack. |
+| Shared custom-rendered toolkit | Could reduce duplicated presentation code, but does not satisfy the requirement for actual operating-system controls. |
+| Cross-platform native-widget wrapper | Remains an alternative only if one implementation demonstrates stable APIs, accessibility, packaging, and equivalent behavior on every target OS. |
 
 ## Consequences
 
@@ -34,4 +33,4 @@ Each shell calls shared Rust use cases through a narrow, versioned C ABI. C++/Sw
 
 ## Evidence
 
-This decision uses the architecture, native-OS UI, framework-index, and community-review reports supplied in the separate research archive. The reports are evidence inputs, not Waypoint runtime tests; they are intentionally not copied into the product repository.
+This decision uses the architecture and platform UI research supplied in the separate research archive. The reports are evidence inputs, not Waypoint runtime tests; they are intentionally not copied into the product repository.

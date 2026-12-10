@@ -7,7 +7,7 @@
 | Surface | Implementation | Responsibility |
 |---|---|---|
 | Desktop manager | WinUI 3/C++/WinRT, SwiftUI/AppKit, GTK 4; native OS controls | Library, profiles, catalogs, packages, configuration, launch, updates, recovery, diagnostics |
-| In-game menu | Rust state/view layer rendered through a verified game integration; egui is only a candidate | Game-specific settings and controls while the game is running |
+| In-game menu | Rust state and view rendered through a verified game integration | Game-specific settings and controls while the game is running |
 
 The desktop UI calls Rust use cases through the shared C ABI. Platform shells own native navigation, window lifecycle, dialogs, menu bars, shortcuts, accessibility integration, and platform appearance. They do not duplicate package or compatibility rules. The in-game surface does not use desktop OS controls and must not own downloads, profile files, or manager operations.
 
