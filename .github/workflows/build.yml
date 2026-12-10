@@ -150,8 +150,6 @@ jobs:
     needs: [build]
     if: needs.build.result == 'success'
     runs-on: ubuntu-latest
-    outputs:
-      ready: ${{ steps.gate.outputs.ready }}
     steps:
       - uses: actions/checkout@v7
       - id: gate
