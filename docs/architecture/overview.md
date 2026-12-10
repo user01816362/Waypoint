@@ -25,7 +25,7 @@ The three UI shells call shared Rust application use cases through a versioned C
 
 Use platform-native controls in each shell: WinUI 3 with C++/WinRT on Windows, SwiftUI with AppKit integration on macOS, and GTK 4 on Linux. Windows/macOS shells may contain C++/Swift UI glue; Waypoint-owned manager logic, game integration, and payload remain Rust. Build against current stable APIs and explicit minimum OS/distribution baselines.
 
-Per-OS shells offer equivalent tasks and states while preserving platform navigation, dialogs, menus, keyboard conventions, accessibility, text input, signing, and packaging.
+Per-OS shells offer equivalent tasks and states while preserving platform navigation, dialogs, menus, keyboard conventions, accessibility, text input, packaging, and clear unsigned-package trust warnings.
 
 ## In-game menu
 

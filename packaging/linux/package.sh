@@ -23,15 +23,7 @@ commit_sha="${WAYPOINT_COMMIT_SHA:-}"
 [[ -n "$output_dir" ]] || fail "WAYPOINT_OUTPUT_DIR is required"
 [[ "$commit_sha" =~ ^[0-9a-fA-F]{40}$ ]] || fail "WAYPOINT_COMMIT_SHA must be a full 40-character commit SHA"
 
-required_secrets=(WAYPOINT_GPG_PRIVATE_KEY_BASE64 WAYPOINT_GPG_PASSPHRASE WAYPOINT_GPG_FINGERPRINT)
-for name in "${required_secrets[@]}"; do
-  [[ -n "${!name:-}" ]] || fail "required signing secret is missing: $name"
-done
-[[ "$WAYPOINT_GPG_FINGERPRINT" =~ ^([A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})$ ]] \
-  || fail "WAYPOINT_GPG_FINGERPRINT must be a full OpenPGP fingerprint"
-expected_fingerprint="${WAYPOINT_GPG_FINGERPRINT^^}"
-
-for tool in appimage-builder appimagetool gpg ldd dpkg-query tar zstd sha256sum python3 awk sed sort find file readlink msgfmt; do
+for tool in appimage-builder appimagetool ldd dpkg-query tar zstd sha256sum python3 awk sed sort find file readlink msgfmt; do
   require_command "$tool"
 done
 [[ "$(uname -s)" == "Linux" ]] || fail "Linux packaging must run on a Linux GitHub-hosted runner"
@@ -42,8 +34,6 @@ grep -Eq '(^|[^0-9])1\.1\.0([^0-9]|$)' <<< "$builder_version" \
   || fail "appimage-builder 1.1.0 stable is required; found: ${builder_version:-no version output}"
 appimagetool --version >/dev/null 2>&1 \
   || fail "appimagetool must be installed and callable; appimage-builder may not download an unpinned tool during release packaging"
-gpg --version >/dev/null 2>&1
-
 version="$(awk '
   /^\[workspace\.package\]$/ { in_section = 1; next }
   in_section && /^\[/ { exit }
@@ -75,10 +65,8 @@ mkdir -p -- "$output_dir"
   || fail "package output directory must be empty to prevent stale artifacts: $output_dir"
 
 temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/waypoint-linux-package.XXXXXXXX")"
-gpg_home="$temp_dir/gnupg"
 appdir="$temp_dir/AppDir"
 workdir="$temp_dir/work"
-mkdir -m 700 "$gpg_home"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps" "$workdir"
 
 cleanup() {
@@ -89,19 +77,6 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-
-export GNUPGHOME="$gpg_home"
-export APPIMAGETOOL_SIGN_PASSPHRASE="$WAYPOINT_GPG_PASSPHRASE"
-private_key_path="$temp_dir/waypoint-gpg-private-key.asc"
-printf '%s' "$WAYPOINT_GPG_PRIVATE_KEY_BASE64" | base64 --decode > "$private_key_path" \
-  || fail "WAYPOINT_GPG_PRIVATE_KEY_BASE64 is not valid base64"
-chmod 600 "$private_key_path"
-[[ -s "$private_key_path" ]] || fail "decoded GPG private key is empty"
-gpg --batch --import "$private_key_path" >/dev/null 2>&1 \
-  || fail "could not import the release GPG private key"
-actual_fingerprint="$(gpg --batch --with-colons --list-secret-keys "$expected_fingerprint" | awk -F: '$1 == "fpr" { print toupper($10); exit }')"
-[[ "$actual_fingerprint" == "$expected_fingerprint" ]] \
-  || fail "the imported secret key does not match WAYPOINT_GPG_FINGERPRINT"
 
 icon="$repo_root/assets/icons/linux/hicolor/256x256/apps/waypoint.png"
 [[ -s "$icon" ]] || fail "Linux application icon is missing: $icon"
@@ -225,43 +200,7 @@ appimage="$workdir/Waypoint-linux-x86_64.AppImage"
 
 appimage_output="$output_dir/Waypoint-linux-x86_64.AppImage"
 install -m 755 "$appimage" "$appimage_output"
-appimage_signature="$appimage_output.asc"
 archive="$output_dir/Waypoint-linux-x86_64.tar.zst"
-archive_signature="$archive.asc"
-
-sign_and_verify() {
-  local artifact="$1"
-  local signature="$2"
-  local status_file="$3"
-  local description="$4"
-
-  printf '%s\n' "$WAYPOINT_GPG_PASSPHRASE" | gpg \
-    --homedir "$gpg_home" \
-    --batch \
-    --yes \
-    --pinentry-mode loopback \
-    --passphrase-fd 0 \
-    --local-user "$expected_fingerprint" \
-    --armor \
-    --detach-sign \
-    --output "$signature" \
-    "$artifact" \
-    >/dev/null 2>&1 \
-    || fail "could not create the detached GPG signature for $description"
-
-  gpg --homedir "$gpg_home" --batch --status-fd 1 --verify "$signature" "$artifact" > "$status_file" 2>&1 \
-    || { cat "$status_file" >&2; fail "detached GPG signature verification failed for $description"; }
-  awk -v expected="$expected_fingerprint" '
-    $1 == "[GNUPG:]" && $2 == "VALIDSIG" {
-      for (index = 3; index <= NF; index++) {
-        if (toupper($index) == expected) valid = 1
-      }
-    }
-    END { exit !valid }
-  ' "$status_file" || fail "detached signature for $description does not match WAYPOINT_GPG_FINGERPRINT"
-}
-
-sign_and_verify "$appimage_output" "$appimage_signature" "$temp_dir/appimage-gpg-status.txt" "AppImage"
 
 source_epoch="$(git -C "$repo_root" show -s --format=%ct "$commit_sha")" \
   || fail "could not read the source commit timestamp for reproducible archive metadata"
@@ -278,27 +217,23 @@ tar \
   --directory "$(dirname -- "$appdir")" \
   "$(basename -- "$appdir")"
 
-sign_and_verify "$archive" "$archive_signature" "$temp_dir/archive-gpg-status.txt" "tar.zst archive"
-
-python3 - "$output_dir" "$commit_sha" "$build_target" "$version" "$expected_fingerprint" <<'PY'
+python3 - "$output_dir" "$commit_sha" "$build_target" "$version" <<'PY'
 import hashlib
 import json
 import pathlib
 import sys
 
 output_dir = pathlib.Path(sys.argv[1])
-commit_sha, rust_target, version, fingerprint = sys.argv[2:]
+commit_sha, rust_target, version = sys.argv[2:]
 package_files = [
     "Waypoint-linux-x86_64.AppImage",
-    "Waypoint-linux-x86_64.AppImage.asc",
     "Waypoint-linux-x86_64.tar.zst",
-    "Waypoint-linux-x86_64.tar.zst.asc",
 ]
 files = []
 for name in package_files:
     path = output_dir / name
     if not path.is_file() or path.stat().st_size == 0:
-        raise SystemExit(f"verified package output is missing or empty: {path}")
+        raise SystemExit(f"package output is missing or empty: {path}")
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -311,25 +246,11 @@ metadata = {
     "rust_target": rust_target,
     "commit_sha": commit_sha,
     "package_version": version,
-    "signature_status": "signed",
-    "signature_key_fingerprint": fingerprint,
+    "signature_status": "unsigned",
     "files": files,
     "signature_verification": {
-        "result": "verified",
-        "assets": [
-            {
-                "path": "Waypoint-linux-x86_64.AppImage",
-                "signature_file": "Waypoint-linux-x86_64.AppImage.asc",
-                "method": "GnuPG verified detached OpenPGP signature over AppImage bytes and VALIDSIG matched the configured release key fingerprint",
-                "result": "verified",
-            },
-            {
-                "path": "Waypoint-linux-x86_64.tar.zst",
-                "signature_file": "Waypoint-linux-x86_64.tar.zst.asc",
-                "method": "GnuPG verified detached OpenPGP signature over archive bytes and VALIDSIG matched the configured release key fingerprint",
-                "result": "verified",
-            },
-        ],
+        "result": "not-signed",
+        "method": "No cryptographic package signature is produced; SHA-256 checksums and the GitHub release attestation provide integrity and build provenance.",
     },
 }
 temporary = output_dir / ".PACKAGE-METADATA.json.tmp"

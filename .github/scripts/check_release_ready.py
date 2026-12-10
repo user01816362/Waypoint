@@ -105,8 +105,8 @@ def verify_packages(manifest: dict, artifact_root: Path, expected_commit: str | 
             fail(f"package Rust target does not match the declared target for {platform}")
         if expected_commit and package.get("commit_sha") != expected_commit:
             fail(f"{platform} package was not built from this commit")
-        if package.get("signature_status") != "signed":
-            fail(f"{platform} package is not signed; release publication is blocked")
+        if package.get("signature_status") != "unsigned":
+            fail(f"{platform} package metadata must identify this release as unsigned")
         files = package.get("files")
         if not isinstance(files, list) or not files:
             fail(f"{platform} package metadata has no installable files")
@@ -155,26 +155,11 @@ def verify_packages(manifest: dict, artifact_root: Path, expected_commit: str | 
             fail(f"{platform} package is missing required formats: {', '.join(missing_formats)}")
 
         verification = package.get("signature_verification")
-        if not isinstance(verification, dict) or verification.get("result") != "verified":
-            fail(f"{platform} package metadata lacks successful platform signature verification")
-        verified_assets = verification.get("assets")
-        if not isinstance(verified_assets, list):
-            fail(f"{platform} package metadata lacks per-file signature verification results")
-        verified_paths = {}
-        for record in verified_assets:
-            if not isinstance(record, dict) or record.get("result") != "verified":
-                fail(f"{platform} package contains an unsigned or unverified output")
-            path = record.get("path")
-            method = record.get("method")
-            if not isinstance(path, str) or not isinstance(method, str) or not method.strip():
-                fail(f"{platform} package has an invalid signature verification record")
-            verified_paths[Path(path).as_posix().lower()] = record
-
-        for extension in REQUIRED_PACKAGE_FORMATS[platform]:
-            required_paths = [path for path in file_paths if path.endswith(extension)]
-            for path in required_paths:
-                if path not in verified_paths:
-                    fail(f"{platform} package format {path} has no verified-signature record")
+        if not isinstance(verification, dict) or verification.get("result") != "not-signed":
+            fail(f"{platform} package metadata must disclose that platform signing was not performed")
+        method = verification.get("method")
+        if not isinstance(method, str) or not method.strip():
+            fail(f"{platform} package metadata lacks an unsigned-package disclosure")
 
 
 def main() -> None:
@@ -184,7 +169,7 @@ def main() -> None:
     parser.add_argument(
         "--allow-unsupported-games",
         action="store_true",
-        help="Allow a signed preview build while keeping unverified game integrations disabled.",
+        help="Allow an unsigned nightly preview while keeping unverified game integrations disabled.",
     )
     args = parser.parse_args()
     manifest = load_manifest(require_runtime_support=not args.allow_unsupported_games)

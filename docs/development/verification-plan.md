@@ -21,7 +21,7 @@ For each game build × OS × CPU × runtime × loader cell:
 
 ## UI checks per desktop OS
 
-Verify native controls, keyboard navigation, native dialogs, accessibility labels, VoiceOver/Narrator/Orca behavior as applicable, IME composition/candidate input, focus restoration after dialogs, text scaling, high contrast, reduced motion, RTL layout, update prompts, package size, and app signing/distribution. Build with deprecation warnings denied for Waypoint-owned code. The launcher and in-game menu have separate checks; a canvas overlay is not assumed to expose native screen-reader semantics.
+Verify native controls, keyboard navigation, native dialogs, accessibility labels, VoiceOver/Narrator/Orca behavior as applicable, IME composition/candidate input, focus restoration after dialogs, text scaling, high contrast, reduced motion, RTL layout, update prompts, package sizes and hashes, unsigned-package OS warnings, and distribution behavior. Build with deprecation warnings denied for Waypoint-owned code. The launcher and in-game menu have separate checks; a canvas overlay is not assumed to expose native screen-reader semantics.
 
 ## Performance evidence
 
@@ -36,6 +36,6 @@ Each result records date, app commit, game build, OS version, CPU, runtime, load
 - Run pull-request checks before merge and hosted OS build jobs after merge to the default branch.
 - Build Rust crates on hosted Linux, Windows, and macOS runners. Build each native shell and package on its corresponding OS runner once that shell has a buildable project.
 - Upload per-OS artifacts with commit, target triple, toolchain/SDK baseline, and compatibility-manifest digest.
-- Create an automatic nightly prerelease only after every required platform build, package, signature, and integrity gate succeeds. A manager-preview nightly may have no runtime-verified game cells only when its release notes state that modded launch is unavailable; it must not imply game support.
+- Create an automatic unsigned nightly prerelease only after every required platform build, package, digest, and provenance gate succeeds. A manager-preview nightly may have no runtime-verified game cells only when its release notes state that modded launch is unavailable; it must not imply game support.
 - Create a stable release only after every declared platform has a runtime-verified compatibility cell and the full release checklist passes. Keep nightly artifacts distinct from stable releases.
 - Update GitHub Actions through reviewed automated update PRs. Enable Cargo dependency updates after the workspace manifest exists. Use stable toolchains/SDKs, keep lockfiles, and refresh platform baselines on a scheduled maintenance review; “latest” means latest stable and supported, never preview.

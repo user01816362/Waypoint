@@ -50,12 +50,12 @@ Always design explicit empty and failure states: no detected game; game found bu
 
 | OS | Shell responsibility |
 |---|---|
-| Windows | WinUI 3 navigation/controls, native file dialogs, keyboard/accessibility integration, Windows packaging/signing, stable Windows App SDK baseline |
-| macOS | SwiftUI controls, AppKit desktop integration where needed, native file panels, VoiceOver/keyboard behavior, signing/notarization, deployment baseline |
+| Windows | WinUI 3 navigation/controls, native file dialogs, keyboard/accessibility integration, Windows packaging and unsigned-install guidance, stable Windows App SDK baseline |
+| macOS | SwiftUI controls, AppKit desktop integration where needed, native file panels, VoiceOver/keyboard behavior, unsigned-package Gatekeeper guidance, deployment baseline |
 | Linux | GTK 4 controls/dialogs, accessibility/keyboard behavior, optional GNOME libadwaita styling, declared distro/Flatpak baseline |
 
 Linux support must name its packaging/runtime combinations; it does not imply identical behavior across all desktop environments.
 
 ## Acceptance evidence
 
-For every supported OS shell, verify the same task flows plus native dialogs, text input/IME, keyboard-only use, screen-reader labels/focus, larger text, high contrast, RTL expansion, system appearance, update prompts, and package/signing behavior. Record OS/toolkit versions and runtime results. A screenshot or successful compile alone does not establish accessibility or native behavior.
+For every supported OS shell, verify the same task flows plus native dialogs, text input/IME, keyboard-only use, screen-reader labels/focus, larger text, high contrast, RTL expansion, system appearance, update prompts, package checksums, unsigned-package warnings, and download provenance. Record OS/toolkit versions and runtime results. A screenshot or successful compile alone does not establish accessibility or native behavior.

@@ -1,6 +1,6 @@
 # Waypoint app updates
 
-**Status:** stable/nightly release selection and size/digest-verified download staging are implemented in `crates/updates`. UI integration, platform signature verification, installer handoff, rollback, and automatic application are not implemented. No update is installed by the shared core.
+**Status:** stable/nightly release selection and size/digest-verified download staging are implemented in `crates/updates`. UI integration, install handoff, rollback, and automatic application are not implemented. No update is installed by the shared core.
 
 ## Separate update and support checks
 
@@ -23,16 +23,16 @@ An app update never changes a game compatibility result. A game-support update c
 
 ## Trust and release source
 
-The release checker uses the official GitHub Releases API and requires a platform-specific asset with a published SHA-256 digest. It streams downloads to a private staging directory and rechecks the digest before returning a staged package. This verifies byte integrity against API metadata; the OS shell must still verify the package signature before any installation. A missing signature, asset, or integrity record blocks installation.
+The release checker uses the official GitHub Releases API and requires a platform-specific asset with a published SHA-256 digest. It streams downloads to a private staging directory and rechecks the digest before returning a staged package. Waypoint releases are unsigned, so the UI must label that state plainly and explain the operating-system warning before the user opens or installs a package. A checksum verifies that downloaded bytes match the release metadata; it does not establish publisher identity or replace OS trust checks.
 
-Each published release must have platform-built installable packages and a `PACKAGE-METADATA.json` artifact record containing release platform, Rust target, source commit, signed status, package paths, and SHA-256 for each file. The hosted release gate rejects unsigned packages. Signing credentials are required in GitHub Actions; no ad-hoc or unsigned fallback is allowed for release publication.
+Each published release must have platform-built packages and a `PACKAGE-METADATA.json` artifact record containing release platform, Rust target, source commit, explicit unsigned status, package paths, and SHA-256 for each file. The hosted release gate rejects missing or inaccurate integrity metadata and publishes a build-provenance attestation. It does not claim that an unsigned package is publisher-signed or trusted by the operating system.
 
-Keep signing credentials in GitHub Actions secrets with least privilege. Build packages on the matching GitHub-hosted OS runner. Do not publish raw `target/release` directories as user-installable releases. The exact signature format, key rotation, and platform installer format must be set in the corresponding platform packaging decision before shipping automatic updates.
+Build packages on the matching GitHub-hosted OS runner. Do not publish raw `target/release` directories as user-installable releases. Keep unsigned-package warnings and platform-specific installation limitations visible in update and release screens.
 
 ## Acceptance criteria
 
 - Stable updates are the default; nightly use requires user opt-in and remains visibly prerelease.
 - App update checking works with no game path and in manager-only/unsupported-game states.
 - Unsupported or Proton/Wine-mismatched game cells remain unsupported after an app update.
-- Bad checksum/signature, missing release metadata, offline state, interrupted download, failed install, and failed first launch each stop safely with an actionable state.
+- Bad checksum, missing release metadata, an unexpected signature-state claim, offline state, interrupted download, failed install, and failed first launch each stop safely with an actionable state.
 - Defer, restart, retry, rollback/recovery, and profile preservation pass on every supported OS package.

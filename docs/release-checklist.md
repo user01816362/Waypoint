@@ -18,7 +18,7 @@
 
 ## Files and recovery
 
-- [ ] Package identity, hashes/signatures, archive paths, destination roots, and ownership manifests are checked.
+- [ ] Package identity, hashes, archive paths, destination roots, and ownership manifests are checked.
 - [ ] Interrupted install/update recovery and rollback pass.
 - [ ] Restoring the original game state does not delete unmanaged or user-changed files.
 - [ ] Profile import/export and sync conflict handling preserve both revisions.
@@ -35,8 +35,8 @@
 
 - [ ] Required Rust and native-shell build jobs pass on GitHub-hosted runners for each advertised OS/architecture.
 - [ ] No release workflow invokes an application build on a developer machine.
-- [ ] [First-release package formats](release-packages.md) are built per OS, cryptographically verified, signed, checksummed, and attested.
-- [ ] Nightly previews are requested on every push to `main`, on the daily schedule, and manually; each gets a unique tag and is published only after all build, package, signature, digest, and attestation gates pass. Unsupported game integrations remain disabled.
+- [ ] [First-release package formats](release-packages.md) are built per OS, marked unsigned, checksummed, integrity-verified, and attested.
+- [ ] Nightly previews are requested on every push to `main`, on the daily schedule, and manually; each gets a unique tag and is published only after all build, package, digest, and attestation gates pass. Unsupported game integrations remain disabled.
 - [ ] Stable release can be manually requested with a version matching the workspace; after all gates pass, a missing tag is created at the exact built commit.
 - [ ] Existing release tags, assets, prerelease state, and checksum manifests are checked before a rerun can complete as an idempotent no-op.
 - [ ] Dependency/toolchain/API updates use stable releases and reviewed update automation; preview SDKs are not release baselines.

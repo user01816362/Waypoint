@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       release_mode:
-        description: Build hosted artifacts or publish a signed release
+        description: Build hosted artifacts or publish an unsigned release
         type: choice
         options: [build, nightly, stable]
         default: build
@@ -132,9 +132,6 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           RELEASE_MODE: ${{ inputs.release_mode }}
           RELEASE_VERSION_INPUT: ${{ inputs.release_version }}
-          WINDOWS_SIGNING_READY: ${{ secrets.WAYPOINT_WINDOWS_SIGNING_PFX_BASE64 != '' && secrets.WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD != '' && vars.WAYPOINT_WINDOWS_PUBLISHER != '' && vars.WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT != '' }}
-          MACOS_SIGNING_READY: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 != '' && secrets.APPLE_DEVELOPER_ID_P12_PASSWORD != '' && vars.APPLE_DEVELOPER_IDENTITY != '' && vars.APPLE_TEAM_ID != '' && secrets.APPLE_NOTARY_API_KEY_P8_BASE64 != '' && vars.APPLE_NOTARY_API_KEY_ID != '' && vars.APPLE_NOTARY_API_ISSUER != '' }}
-          LINUX_SIGNING_READY: ${{ secrets.WAYPOINT_GPG_PRIVATE_KEY_BASE64 != '' && secrets.WAYPOINT_GPG_PASSPHRASE != '' && vars.WAYPOINT_GPG_FINGERPRINT != '' }}
         shell: bash
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
@@ -187,19 +184,6 @@ jobs:
               tag = f"v{version}"
           if version and version != package_version:
               raise SystemExit(f"Release version {version} does not match Cargo workspace version {package_version}; update Cargo.toml first.")
-
-          if mode in {"nightly", "stable"}:
-              missing_signing = [
-                  name for name, ready in (
-                      ("Windows signing secrets WAYPOINT_WINDOWS_SIGNING_PFX_BASE64 and WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD plus repository variables WAYPOINT_WINDOWS_PUBLISHER and WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT", os.environ.get("WINDOWS_SIGNING_READY")),
-                      ("Apple signing secrets APPLE_DEVELOPER_ID_P12_BASE64, APPLE_DEVELOPER_ID_P12_PASSWORD, APPLE_NOTARY_API_KEY_P8_BASE64 plus repository variables APPLE_DEVELOPER_IDENTITY, APPLE_TEAM_ID, APPLE_NOTARY_API_KEY_ID, APPLE_NOTARY_API_ISSUER", os.environ.get("MACOS_SIGNING_READY")),
-                      ("Linux signing secrets WAYPOINT_GPG_PRIVATE_KEY_BASE64 and WAYPOINT_GPG_PASSPHRASE plus repository variable WAYPOINT_GPG_FINGERPRINT", os.environ.get("LINUX_SIGNING_READY")),
-                  )
-                  if ready != "true"
-              ]
-              if missing_signing:
-                  message = "Signed nightly/stable publication requires these repository secret groups: " + "; ".join(missing_signing)
-                  raise SystemExit(f"Release blocked: {message}")
 
           if tag:
               tag_ref = f"refs/tags/{tag}"
@@ -294,7 +278,7 @@ jobs:
           sudo apt-get install --yes \
             binutils coreutils desktop-file-utils fakeroot gettext \
             libgdk-pixbuf-2.0-dev patchelf squashfs-tools strace util-linux zsync \
-            gnupg zstd file tar
+            zstd file tar
       - name: Install checksum-pinned AppImage tools
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         shell: bash
@@ -372,23 +356,20 @@ jobs:
         env:
           WAYPOINT_RUST_LIB_DIR: ${{ github.workspace }}/target/${{ matrix.target }}/release
         run: swift build --package-path platform --configuration release
-      - name: Build unsigned MSIX for release signing
+      - name: Build unsigned MSIX for testing
         if: runner.os == 'Windows' && needs.release-preflight.outputs.publish_packages == 'true'
         shell: pwsh
-        env:
-          WAYPOINT_WINDOWS_PUBLISHER: ${{ vars.WAYPOINT_WINDOWS_PUBLISHER }}
         run: |
           $ErrorActionPreference = 'Stop'
           $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'platform/windows/Package.appxmanifest'
           [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
           $identity = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Identity']")
           if ($null -eq $identity) { throw 'Package.appxmanifest has no Identity element.' }
-          if ([string]::IsNullOrWhiteSpace($env:WAYPOINT_WINDOWS_PUBLISHER)) { throw 'WAYPOINT_WINDOWS_PUBLISHER repository variable is required.' }
           $version = [regex]::Match((Get-Content -LiteralPath 'Cargo.toml' -Raw), '(?ms)^\[workspace\.package\]\s*$(.*?)(?=^\[|\z)')
           if (-not $version.Success) { throw 'Cargo.toml has no workspace package version.' }
           $versionMatch = [regex]::Match($version.Groups[1].Value, '(?m)^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"\s*$')
           if (-not $versionMatch.Success) { throw 'Windows package requires a numeric semantic workspace version.' }
-          $identity.SetAttribute('Publisher', $env:WAYPOINT_WINDOWS_PUBLISHER)
+          $identity.SetAttribute('Publisher', 'OID.2.25.311729368913984317654407730594956997722=1')
           $identity.SetAttribute('Version', "$($versionMatch.Groups[1].Value).$($versionMatch.Groups[2].Value).$($versionMatch.Groups[3].Value).0")
           $manifest.Save($manifestPath)
           $rustLibrary = Join-Path $env:GITHUB_WORKSPACE "target/${{ matrix.target }}/release/waypoint_desktop_ffi.dll"
@@ -409,18 +390,15 @@ jobs:
           if ($msixFiles.Count -ne 1) { throw "Expected one unsigned MSIX under $packageDirectory; found $($msixFiles.Count)." }
           "WAYPOINT_WINDOWS_MSIX=$($msixFiles[0].FullName)" >> $env:GITHUB_ENV
           "WAYPOINT_WINDOWS_BUILD_DIR=$(Join-Path $env:GITHUB_WORKSPACE 'platform/windows/x64/Release')" >> $env:GITHUB_ENV
-      - name: Package Linux installable build
+      - name: Package unsigned Linux build
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         env:
           WAYPOINT_BUILD_TARGET: ${{ matrix.target }}
           WAYPOINT_OUTPUT_DIR: dist/${{ matrix.release_platform }}
           WAYPOINT_COMMIT_SHA: ${{ github.sha }}
           WAYPOINT_RELEASE_PLATFORM: ${{ matrix.release_platform }}
-          WAYPOINT_GPG_PRIVATE_KEY_BASE64: ${{ secrets.WAYPOINT_GPG_PRIVATE_KEY_BASE64 }}
-          WAYPOINT_GPG_PASSPHRASE: ${{ secrets.WAYPOINT_GPG_PASSPHRASE }}
-          WAYPOINT_GPG_FINGERPRINT: ${{ vars.WAYPOINT_GPG_FINGERPRINT }}
         run: bash packaging/linux/package.sh
-      - name: Package Windows installable build
+      - name: Package unsigned Windows build
         if: runner.os == 'Windows' && needs.release-preflight.outputs.publish_packages == 'true'
         env:
           WAYPOINT_BUILD_TARGET: ${{ matrix.target }}
@@ -428,26 +406,15 @@ jobs:
           WAYPOINT_COMMIT_SHA: ${{ github.sha }}
           WAYPOINT_RELEASE_PLATFORM: ${{ matrix.release_platform }}
           WAYPOINT_WINDOWS_BUILD_DIR: platform/windows/x64/Release
-          WAYPOINT_WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WAYPOINT_WINDOWS_SIGNING_PFX_BASE64 }}
-          WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD }}
-          WAYPOINT_WINDOWS_PUBLISHER: ${{ vars.WAYPOINT_WINDOWS_PUBLISHER }}
-          WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT: ${{ vars.WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT }}
         shell: pwsh
         run: ./packaging/windows/package.ps1
-      - name: Package macOS installable build
+      - name: Package unsigned macOS build
         if: runner.os == 'macOS' && needs.release-preflight.outputs.publish_packages == 'true'
         env:
           WAYPOINT_BUILD_TARGET: ${{ matrix.target }}
           WAYPOINT_OUTPUT_DIR: dist/${{ matrix.release_platform }}
           WAYPOINT_COMMIT_SHA: ${{ github.sha }}
           WAYPOINT_RELEASE_PLATFORM: ${{ matrix.release_platform }}
-          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
-          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
-          APPLE_DEVELOPER_IDENTITY: ${{ vars.APPLE_DEVELOPER_IDENTITY }}
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          APPLE_NOTARY_API_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
-          APPLE_NOTARY_API_KEY_ID: ${{ vars.APPLE_NOTARY_API_KEY_ID }}
-          APPLE_NOTARY_API_ISSUER: ${{ vars.APPLE_NOTARY_API_ISSUER }}
         run: bash packaging/macos/package.sh
       - name: Upload hosted build output
         uses: actions/upload-artifact@v7
@@ -519,7 +486,7 @@ jobs:
           path: artifacts
       - name: Check preview package gate
         run: python3 .github/scripts/check_release_ready.py --artifacts-dir artifacts --commit "$GITHUB_SHA" --allow-unsupported-games
-      - name: Assemble separate signed platform assets
+      - name: Assemble platform assets
         run: bash .github/scripts/assemble_release_assets.sh artifacts dist/release
       - name: Attest release assets
         uses: actions/attest@v4
@@ -531,7 +498,7 @@ jobs:
           RELEASE_TAG: nightly-${{ github.run_number }}-${{ github.sha }}
           RELEASE_TITLE: Waypoint nightly ${{ github.run_number }}
           RELEASE_NOTES: >-
-            Early manager preview for commit ${{ github.sha }}; manager workflows remain in development. Modded launch is available only for exact runtime-verified cells in support/compatibility.json; other game integrations remain disabled.
+            Unsigned manager preview for commit ${{ github.sha }}; verify SHA256SUMS and the GitHub build-provenance attestation before use. Windows and macOS may show security warnings. Manager workflows remain in development. Modded launch is available only for exact runtime-verified cells in support/compatibility.json; other game integrations remain disabled.
         run: bash .github/scripts/publish_release.sh "$RELEASE_TAG" "$GITHUB_SHA" true "$RELEASE_TITLE" "$RELEASE_NOTES"
 
   publish-stable:
@@ -554,7 +521,7 @@ jobs:
           path: artifacts
       - name: Check runtime support gate
         run: python3 .github/scripts/check_release_ready.py --artifacts-dir artifacts --commit "$GITHUB_SHA"
-      - name: Assemble separate signed platform assets
+      - name: Assemble platform assets
         run: bash .github/scripts/assemble_release_assets.sh artifacts dist/release
       - name: Attest release assets
         uses: actions/attest@v4

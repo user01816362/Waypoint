@@ -26,69 +26,6 @@ function Resolve-RepositoryPath([string]$PathValue, [string]$Description) {
     return [IO.Path]::GetFullPath((Join-Path $script:repoRoot $PathValue))
 }
 
-function Get-SignToolPath {
-    $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-    if ([string]::IsNullOrWhiteSpace($programFilesX86)) {
-        Stop-Package 'ProgramFiles(x86) is not defined on the Windows runner'
-    }
-    $kitsRoot = Join-Path $programFilesX86 'Windows Kits\10\bin'
-    if (-not (Test-Path -LiteralPath $kitsRoot -PathType Container)) {
-        Stop-Package "Windows SDK SignTool directory is missing: $kitsRoot"
-    }
-
-    $candidates = @(
-        Get-ChildItem -LiteralPath $kitsRoot -Directory -ErrorAction Stop |
-            Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
-            ForEach-Object {
-                $version = [version]$_.Name
-                $path = Join-Path $_.FullName 'x64\signtool.exe'
-                if ($version -ge [version]'10.0.26100.0' -and (Test-Path -LiteralPath $path -PathType Leaf)) {
-                    [pscustomobject]@{ Version = $version; Path = $path }
-                }
-            } |
-            Sort-Object Version -Descending
-    )
-    if ($candidates.Count -eq 0) {
-        Stop-Package 'Windows SDK 10.0.26100.0 or later SignTool.exe (x64) is required'
-    }
-    return $candidates[0].Path
-}
-
-function Invoke-SignTool([string[]]$Arguments, [string]$Action) {
-    $output = @(& $script:signtool @Arguments 2>&1)
-    $exitCode = $LASTEXITCODE
-    $transcript = ($output | ForEach-Object { [string]$_ }) -join "`n"
-    if ($exitCode -ne 0) {
-        Stop-Package "SignTool $Action failed with exit code $exitCode.`n$transcript"
-    }
-    return $transcript
-}
-
-function Assert-AuthenticodeSignature([string]$Path, [string]$Label, [switch]$RequireWaypointSigner) {
-    $signature = Get-AuthenticodeSignature -LiteralPath $Path
-    if ($signature.Status -ne [Management.Automation.SignatureStatus]::Valid) {
-        Stop-Package "$Label does not have a valid Authenticode/package signature (status: $($signature.Status); $($signature.StatusMessage))"
-    }
-    if ($null -eq $signature.SignerCertificate) {
-        Stop-Package "$Label has no signer certificate"
-    }
-    if ($RequireWaypointSigner) {
-        if ($signature.SignerCertificate.Thumbprint -ne $script:expectedThumbprint) {
-            Stop-Package "$Label was signed by an unexpected certificate thumbprint"
-        }
-        if ($signature.SignerCertificate.Subject -cne $script:expectedPublisher) {
-            Stop-Package "$Label signer subject does not exactly match WAYPOINT_WINDOWS_PUBLISHER"
-        }
-    }
-}
-
-function Assert-SignToolVerification([string]$Path, [string]$Label) {
-    $transcript = Invoke-SignTool @('verify', '/pa', '/all', '/tw', '/v', $Path) "verification of $Label"
-    # /tw makes a missing timestamp a SignTool warning. Invoke-SignTool treats every
-    # non-zero exit status, including warnings, as a hard failure. Do not parse localized text.
-    return $transcript
-}
-
 function Get-WorkspaceVersion([string]$CargoPath) {
     $cargo = [IO.File]::ReadAllText($CargoPath)
     $section = [regex]::Match($cargo, '(?ms)^\[workspace\.package\]\s*$(.*?)(?=^\[|\z)')
@@ -109,7 +46,7 @@ function Read-MsixIdentity([string]$PackagePath) {
         try {
             $entries = @($archive.Entries | Where-Object { $_.FullName -ieq 'AppxManifest.xml' })
             if ($entries.Count -ne 1) {
-                Stop-Package 'unsigned MSIX must contain exactly one root AppxManifest.xml'
+                Stop-Package 'MSIX must contain exactly one root AppxManifest.xml'
             }
             $reader = [IO.StreamReader]::new($entries[0].Open(), [Text.Encoding]::UTF8, $true)
             try {
@@ -206,23 +143,10 @@ $outputDirectoryValue = Get-RequiredEnvironment 'WAYPOINT_OUTPUT_DIR'
 $commitSha = Get-RequiredEnvironment 'WAYPOINT_COMMIT_SHA'
 $buildDirectoryValue = Get-RequiredEnvironment 'WAYPOINT_WINDOWS_BUILD_DIR'
 $msixValue = Get-RequiredEnvironment 'WAYPOINT_WINDOWS_MSIX'
-$pfxBase64 = Get-RequiredEnvironment 'WAYPOINT_WINDOWS_SIGNING_PFX_BASE64'
-$pfxPassword = Get-RequiredEnvironment 'WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD'
-$expectedPublisher = Get-RequiredEnvironment 'WAYPOINT_WINDOWS_PUBLISHER'
-$expectedThumbprint = (Get-RequiredEnvironment 'WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT').Replace(' ', '').ToUpperInvariant()
-$timestampUrl = [Environment]::GetEnvironmentVariable('WAYPOINT_WINDOWS_TIMESTAMP_URL')
-if ([string]::IsNullOrWhiteSpace($timestampUrl)) {
-    $timestampUrl = 'https://timestamp.acs.microsoft.com'
-}
 
 if ($releasePlatform -cne 'windows-x86_64') { Stop-Package 'WAYPOINT_RELEASE_PLATFORM must be windows-x86_64' }
 if ($buildTarget -cne 'x86_64-pc-windows-msvc') { Stop-Package 'WAYPOINT_BUILD_TARGET must be x86_64-pc-windows-msvc' }
 if ($commitSha -notmatch '^[0-9a-fA-F]{40}$') { Stop-Package 'WAYPOINT_COMMIT_SHA must be a full 40-character commit SHA' }
-if ($expectedThumbprint -notmatch '^[0-9A-F]{40}$') { Stop-Package 'WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT must be a 40-digit SHA-1 certificate thumbprint' }
-if ($expectedPublisher -notmatch '^CN=.+') { Stop-Package 'WAYPOINT_WINDOWS_PUBLISHER must be an exact distinguished-name publisher string beginning with CN=' }
-if (-not [Uri]::IsWellFormedUriString($timestampUrl, [UriKind]::Absolute) -or ([Uri]$timestampUrl).Scheme -cne 'https') {
-    Stop-Package 'WAYPOINT_WINDOWS_TIMESTAMP_URL must be an HTTPS RFC 3161 timestamp service URL'
-}
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { Stop-Package 'Windows packaging must run on a GitHub-hosted Windows runner' }
 if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.InteropServices.Architecture]::X64) {
     Stop-Package 'Windows packaging requires an x64 runner'
@@ -246,28 +170,16 @@ foreach ($requiredFile in @($executablePath, $coreDllPath)) {
 
 $cargoVersion = Get-WorkspaceVersion (Join-Path $repoRoot 'Cargo.toml')
 $msixVersion = "$cargoVersion.0"
+$unsignedPublisherOid = 'OID.2.25.311729368913984317654407730594956997722=1'
 $msixIdentity = Read-MsixIdentity $msixInput
-if ($msixIdentity.Publisher -cne $expectedPublisher) {
-    Stop-Package "MSIX publisher '$($msixIdentity.Publisher)' does not match WAYPOINT_WINDOWS_PUBLISHER; release MSBuild must use the production publisher identity"
-}
 if ($msixIdentity.Version -cne $msixVersion) {
     Stop-Package "MSIX version '$($msixIdentity.Version)' does not match workspace package version '$msixVersion'"
 }
 if ([string]::IsNullOrWhiteSpace($msixIdentity.Name)) { Stop-Package 'MSIX identity name is empty' }
 if ($msixIdentity.Name -cne 'Waypoint.Desktop') { Stop-Package "unexpected MSIX identity name: $($msixIdentity.Name)" }
-
-try {
-    $pfxBytes = [Convert]::FromBase64String($pfxBase64)
+if ($msixIdentity.Publisher -notmatch [regex]::Escape($unsignedPublisherOid) + '$') {
+    Stop-Package "unsigned MSIX Publisher must end with '$unsignedPublisherOid' so Windows recognizes the test-only unsigned package"
 }
-catch {
-    Stop-Package 'WAYPOINT_WINDOWS_SIGNING_PFX_BASE64 is not valid base64'
-}
-if ($pfxBytes.Length -lt 1024 -or $pfxBytes.Length -gt 10MB) { Stop-Package 'decoded signing PFX size is outside the supported bounds' }
-
-$script:signtool = Get-SignToolPath
-$script:expectedPublisher = $expectedPublisher
-$script:expectedThumbprint = $expectedThumbprint
-$timestampUrl = $timestampUrl.TrimEnd('/')
 
 if (-not (Test-Path -LiteralPath $outputDirectory -PathType Container)) {
     [IO.Directory]::CreateDirectory($outputDirectory) | Out-Null
@@ -279,70 +191,17 @@ if (Get-ChildItem -LiteralPath $outputDirectory -Force | Select-Object -First 1)
 $runTemp = [Environment]::GetEnvironmentVariable('RUNNER_TEMP')
 if ([string]::IsNullOrWhiteSpace($runTemp)) { $runTemp = [IO.Path]::GetTempPath() }
 $tempDirectory = Join-Path $runTemp ("waypoint-windows-package-" + [Guid]::NewGuid().ToString('N'))
-[IO.Directory]::CreateDirectory($tempDirectory) | Out-Null
-$pfxPath = Join-Path $tempDirectory 'signing.pfx'
 $zipRoot = Join-Path $tempDirectory 'portable'
 $zipPath = Join-Path $tempDirectory 'Waypoint-windows-x86_64.zip'
-$signedMsixPath = Join-Path $tempDirectory 'Waypoint-windows-x86_64.msix'
+$finalMsixName = 'Waypoint-windows-x86_64.msix'
+$finalZipName = 'Waypoint-windows-x86_64.zip'
+$finalMsix = Join-Path $outputDirectory $finalMsixName
+$finalZip = Join-Path $outputDirectory $finalZipName
 $extractDirectory = Join-Path $tempDirectory 'zip-verified'
-$importedCertificate = $null
-$importedCertificates = @()
+[IO.Directory]::CreateDirectory($tempDirectory) | Out-Null
 
 try {
-    [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
-    [Array]::Clear($pfxBytes, 0, $pfxBytes.Length)
-    $pfxBase64 = $null
-    [Environment]::SetEnvironmentVariable('WAYPOINT_WINDOWS_SIGNING_PFX_BASE64', $null, [EnvironmentVariableTarget]::Process)
-    $securePassword = ConvertTo-SecureString -String $pfxPassword -AsPlainText -Force
-    $pfxPassword = $null
-    [Environment]::SetEnvironmentVariable('WAYPOINT_WINDOWS_SIGNING_PFX_PASSWORD', $null, [EnvironmentVariableTarget]::Process)
-    if (Test-Path -LiteralPath "Cert:\CurrentUser\My\$expectedThumbprint") {
-        Stop-Package 'release signing certificate already exists in the runner certificate store; use a clean hosted runner'
-    }
-    $importedCertificates = @(Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation 'Cert:\CurrentUser\My' -Password $securePassword -ErrorAction Stop)
-    $matches = @($importedCertificates | Where-Object { $_.Thumbprint -eq $expectedThumbprint -and $_.HasPrivateKey })
-    if ($matches.Count -ne 1) { Stop-Package 'PFX must contain exactly one certificate matching WAYPOINT_WINDOWS_PUBLISHER_THUMBPRINT with its private key' }
-    $importedCertificate = $matches[0]
-    if ($importedCertificate.Subject -cne $expectedPublisher) {
-        Stop-Package 'signing certificate subject does not exactly match WAYPOINT_WINDOWS_PUBLISHER'
-    }
-    $now = Get-Date
-    if ($importedCertificate.NotBefore.ToUniversalTime() -gt $now.ToUniversalTime() -or
-        $importedCertificate.NotAfter.ToUniversalTime() -lt $now.ToUniversalTime()) {
-        Stop-Package 'production code-signing certificate is not currently valid'
-    }
-    $codeSigningEku = $false
-    foreach ($extension in $importedCertificate.Extensions) {
-        if ($extension -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]) {
-            foreach ($oid in $extension.EnhancedKeyUsages) {
-                if ($oid.Value -eq '1.3.6.1.5.5.7.3.3') { $codeSigningEku = $true }
-            }
-        }
-    }
-    if (-not $codeSigningEku) { Stop-Package 'signing certificate does not include the Code Signing extended key usage' }
-
-    $chain = [Security.Cryptography.X509Certificates.X509Chain]::new()
-    try {
-        $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::Online
-        $chain.ChainPolicy.RevocationFlag = [Security.Cryptography.X509Certificates.X509RevocationFlag]::EntireChain
-        if (-not $chain.Build($importedCertificate)) {
-            $chainErrors = ($chain.ChainStatus | ForEach-Object { $_.StatusInformation.Trim() }) -join '; '
-            Stop-Package "production code-signing certificate does not build a trusted, revocation-checked chain: $chainErrors"
-        }
-    }
-    finally {
-        $chain.Dispose()
-    }
-
-    $unsignedStatus = Get-AuthenticodeSignature -LiteralPath $msixInput
-    if ($unsignedStatus.Status -ne [Management.Automation.SignatureStatus]::NotSigned) {
-        Stop-Package "MSBuild input MSIX must be unsigned before release signing (status: $($unsignedStatus.Status))"
-    }
-
-    # The portable output must contain the same application and all app-local runtime resources
-    # emitted by the hosted MSBuild release build. Debug symbols and package intermediates are not
-    # distributed. Waypoint's executable and Rust DLL are signed below; vendor binaries keep
-    # their original publisher signatures and are verified without re-signing.
+    # Keep all app-local runtime files; exclude only build intermediates and credentials.
     $excludedExtensions = @('.pdb', '.ilk', '.obj', '.lib', '.exp', '.map', '.tlog', '.log', '.cache', '.msix', '.msixbundle', '.appx', '.appxbundle', '.appxupload', '.appxsym', '.pfx', '.cer')
     $buildFiles = @(
         Get-ChildItem -LiteralPath $buildDirectory -File -Recurse -Force |
@@ -370,24 +229,7 @@ try {
 
     foreach ($file in $portableFiles | Where-Object { [IO.Path]::GetExtension($_.Path) -in @('.exe', '.dll') }) {
         if ((Get-PeMachine $file.Path) -ne 0x8664) { Stop-Package "portable runtime includes a non-x64 PE image: $($file.RelativePath)" }
-        $isWaypointBinary = $file.RelativePath -ceq 'Waypoint.exe' -or $file.RelativePath -ceq 'waypoint_desktop_ffi.dll'
-        if ($isWaypointBinary) {
-            $null = Invoke-SignTool @(
-                'sign', '/sha1', $expectedThumbprint, '/fd', 'SHA256', '/tr', $timestampUrl, '/td', 'SHA256', '/v', $file.Path
-            ) "signing $($file.RelativePath)"
-        }
-        $null = Assert-SignToolVerification $file.Path $file.RelativePath
-        $null = Assert-AuthenticodeSignature $file.Path $file.RelativePath -RequireWaypointSigner:$isWaypointBinary
     }
-
-    $signedMsixInput = $msixInput
-    Copy-Item -LiteralPath $signedMsixInput -Destination $signedMsixPath
-    $null = Invoke-SignTool @(
-        'sign', '/sha1', $expectedThumbprint, '/fd', 'SHA256', '/tr', $timestampUrl, '/td', 'SHA256', '/v', $signedMsixPath
-    ) 'signing the MSIX package'
-    $null = Assert-AuthenticodeSignature $signedMsixPath 'MSIX package' -RequireWaypointSigner
-    $msixVerification = Assert-SignToolVerification $signedMsixPath 'MSIX package'
-    if ([string]::IsNullOrWhiteSpace($msixVerification)) { Stop-Package 'SignTool produced no successful MSIX verification output' }
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory(
@@ -406,31 +248,19 @@ try {
         $extracted = Join-Path $extractDirectory $file.RelativePath
         if (-not (Test-Path -LiteralPath $extracted -PathType Leaf)) { Stop-Package "portable ZIP is missing entry $relative" }
         if ((Get-Sha256 $extracted) -ne (Get-Sha256 $file.Path)) { Stop-Package "portable ZIP entry digest mismatch: $relative" }
-        if ([IO.Path]::GetExtension($extracted) -in @('.exe', '.dll')) {
-            $null = Assert-SignToolVerification $extracted "ZIP entry $relative"
-            $owned = $relative -ceq 'Waypoint.exe' -or $relative -ceq 'waypoint_desktop_ffi.dll'
-            $null = Assert-AuthenticodeSignature $extracted "ZIP entry $relative" -RequireWaypointSigner:$owned
-        }
     }
     $extractedFiles = @(Get-ChildItem -LiteralPath $extractDirectory -File -Recurse)
     if ($extractedFiles.Count -ne $portableFiles.Count) { Stop-Package 'portable ZIP contains unexpected or missing file entries' }
 
-    $finalMsixName = 'Waypoint-windows-x86_64.msix'
-    $finalZipName = 'Waypoint-windows-x86_64.zip'
-    $finalMsix = Join-Path $outputDirectory $finalMsixName
-    $finalZip = Join-Path $outputDirectory $finalZipName
-    Copy-Item -LiteralPath $signedMsixPath -Destination $finalMsix
+    Copy-Item -LiteralPath $msixInput -Destination $finalMsix
     Copy-Item -LiteralPath $zipPath -Destination $finalZip
-
     $finalMsixIdentity = Read-MsixIdentity $finalMsix
-    if ($finalMsixIdentity.Publisher -cne $expectedPublisher -or $finalMsixIdentity.Version -cne $msixVersion) {
-        Stop-Package 'signed MSIX identity changed unexpectedly after packaging'
+    if ($finalMsixIdentity.Name -cne 'Waypoint.Desktop' -or
+        $finalMsixIdentity.Version -cne $msixVersion -or
+        $finalMsixIdentity.Publisher -notmatch [regex]::Escape($unsignedPublisherOid) + '$') {
+        Stop-Package 'final unsigned MSIX identity does not match the validated Waypoint identity'
     }
-    $null = Assert-SignToolVerification $finalMsix 'final MSIX package'
-    $null = Assert-AuthenticodeSignature $finalMsix 'final MSIX package' -RequireWaypointSigner
-    # SignTool cannot Authenticode-sign a ZIP as a container. The ZIP is verified by its entry
-    # hashes and individually trusted/timestamped PE signatures; the workflow later attests the
-    # final ZIP bytes as a GitHub artifact.
+
     $finalZipEntries = Join-Path $tempDirectory 'final-zip-verified'
     [IO.Directory]::CreateDirectory($finalZipEntries) | Out-Null
     Copy-ZipEntriesSafely $finalZip $finalZipEntries
@@ -439,11 +269,6 @@ try {
     foreach ($file in $portableFiles) {
         $fromFinal = Join-Path $finalZipEntries $file.RelativePath
         if ((Get-Sha256 $fromFinal) -ne (Get-Sha256 $file.Path)) { Stop-Package "final ZIP entry digest mismatch: $($file.RelativePath)" }
-        if ([IO.Path]::GetExtension($fromFinal) -in @('.exe', '.dll')) {
-            $null = Assert-SignToolVerification $fromFinal "final ZIP entry $($file.RelativePath)"
-            $owned = $file.RelativePath -ceq 'Waypoint.exe' -or $file.RelativePath -ceq 'waypoint_desktop_ffi.dll'
-            $null = Assert-AuthenticodeSignature $fromFinal "final ZIP entry $($file.RelativePath)" -RequireWaypointSigner:$owned
-        }
     }
 
     $filesMetadata = @(
@@ -453,13 +278,13 @@ try {
     $verificationAssets = @(
         [pscustomobject]@{
             path = $finalMsixName
-            method = 'SignTool /pa /tw verified the MSIX package signature, trusted publisher certificate, and RFC 3161 timestamp'
-            result = 'verified'
+            method = 'Unsigned test-only MSIX; package identity and SHA-256 were verified; Windows installation requires Add-AppxPackage -AllowUnsigned'
+            result = 'not-signed'
         },
         [pscustomobject]@{
             path = $finalZipName
-            method = 'ZIP entry hashes verified; every packaged PE image has a trusted SHA-256 Authenticode signature and RFC 3161 timestamp; the GitHub release workflow adds build provenance to the published asset'
-            result = 'verified'
+            method = 'Unsigned portable ZIP; archive entry paths and SHA-256 digests were verified; GitHub release provenance is published separately'
+            result = 'not-signed'
         }
     )
     $metadata = [ordered]@{
@@ -468,16 +293,13 @@ try {
         rust_target = $buildTarget
         commit_sha = $commitSha.ToLowerInvariant()
         package_version = $cargoVersion
-        signature_status = 'signed'
-        signing_publisher = $expectedPublisher
-        signing_certificate_thumbprint = $expectedThumbprint
-        signing_digest = 'SHA256'
-        timestamp_protocol = 'RFC3161'
-        timestamp_authority = $timestampUrl
-        portable_zip_container_signature = 'No embedded container signature; contained PE signatures and entry digests are verified; the GitHub release workflow publishes a build provenance attestation alongside the release asset.'
+        signature_status = 'unsigned'
+        msix_unsigned_test_install = 'Windows 11 PowerShell: Add-AppxPackage -Path .\Waypoint-windows-x86_64.msix -AllowUnsigned; elevated PowerShell is required for executable content.'
+        portable_zip_status = 'Unsigned portable package; run Waypoint.exe from the extracted folder.'
         files = $filesMetadata
         signature_verification = [ordered]@{
-            result = 'verified'
+            result = 'not-signed'
+            method = 'No platform code signature is produced; package identities and archive digests are checked and SHA-256 digests are recorded.'
             assets = $verificationAssets
         }
     }
@@ -487,22 +309,10 @@ try {
     [IO.File]::WriteAllText($metadataTemporary, $json + "`n", [Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $metadataTemporary -Destination $metadataPath
 
-    Write-Host "Created and verified Windows release packages in $outputDirectory"
+    Write-Host "Created and SHA-256-verified unsigned Windows packages in $outputDirectory"
 }
 finally {
-    foreach ($certificate in $importedCertificates) {
-        $certificatePath = "Cert:\CurrentUser\My\$($certificate.Thumbprint)"
-        if (Test-Path -LiteralPath $certificatePath) {
-            Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
-        }
-    }
     if (Test-Path -LiteralPath $tempDirectory) {
         Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
     }
-    if (Test-Path -LiteralPath $pfxPath) {
-        Remove-Item -LiteralPath $pfxPath -Force -ErrorAction SilentlyContinue
-    }
-    $securePassword = $null
-    $pfxPassword = $null
-    $pfxBase64 = $null
 }
