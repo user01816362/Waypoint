@@ -82,7 +82,7 @@ pub struct TargetEvidence {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SupportDecision {
-    Supported(CompatibilityCell),
+    Supported(Box<CompatibilityCell>),
     Unsupported { reasons: Vec<UnsupportedReason> },
 }
 
@@ -251,7 +251,7 @@ impl CompatibilityManifest {
 
         match exact.as_slice() {
             [cell] if cell.status == EvidenceStatus::RuntimeVerified => {
-                SupportDecision::Supported((*cell).clone())
+                SupportDecision::Supported(Box::new((*cell).clone()))
             }
             [cell] => SupportDecision::Unsupported {
                 reasons: vec![UnsupportedReason::NotRuntimeVerified(cell.status)],
