@@ -334,31 +334,37 @@ impl LaunchLifecycle {
     }
 
     pub fn transition(&mut self, next: LaunchState) -> Result<(), ApplicationError> {
-        let allowed = match (self.mode, self.state, next) {
-            (_, LaunchState::Idle, LaunchState::StartingManagerRoute) => true,
-            (ManagerMode::Vanilla, LaunchState::StartingManagerRoute, LaunchState::Ready) => true,
-            (
-                ManagerMode::Modded,
-                LaunchState::StartingManagerRoute,
-                LaunchState::StartingLoader,
-            ) => true,
-            (ManagerMode::Modded, LaunchState::StartingLoader, LaunchState::WaitingForPayload) => {
-                true
-            }
-            (ManagerMode::Modded, LaunchState::WaitingForPayload, LaunchState::Ready) => true,
-            (_, LaunchState::Ready, LaunchState::Stopping) => true,
-            (_, LaunchState::Ready, LaunchState::Failed) => true,
-            (_, LaunchState::Stopping, LaunchState::Exited) => true,
-            (
-                _,
-                LaunchState::StartingManagerRoute
-                | LaunchState::StartingLoader
-                | LaunchState::WaitingForPayload,
-                LaunchState::Failed,
-            ) => true,
-            (_, LaunchState::Failed, LaunchState::Exited) => true,
-            _ => false,
-        };
+        let allowed = matches!(
+            (self.mode, self.state, next),
+            (_, LaunchState::Idle, LaunchState::StartingManagerRoute)
+                | (ManagerMode::Vanilla, LaunchState::StartingManagerRoute, LaunchState::Ready)
+                | (
+                    ManagerMode::Modded,
+                    LaunchState::StartingManagerRoute,
+                    LaunchState::StartingLoader,
+                )
+                | (
+                    ManagerMode::Modded,
+                    LaunchState::StartingLoader,
+                    LaunchState::WaitingForPayload,
+                )
+                | (
+                    ManagerMode::Modded,
+                    LaunchState::WaitingForPayload,
+                    LaunchState::Ready,
+                )
+                | (_, LaunchState::Ready, LaunchState::Stopping)
+                | (_, LaunchState::Ready, LaunchState::Failed)
+                | (_, LaunchState::Stopping, LaunchState::Exited)
+                | (
+                    _,
+                    LaunchState::StartingManagerRoute
+                        | LaunchState::StartingLoader
+                        | LaunchState::WaitingForPayload,
+                    LaunchState::Failed,
+                )
+                | (_, LaunchState::Failed, LaunchState::Exited)
+        );
         if !allowed {
             return Err(ApplicationError::InvalidLaunchTransition {
                 from: self.state,
