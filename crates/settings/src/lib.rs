@@ -307,8 +307,10 @@ mod tests {
 
     #[test]
     fn validation_rejects_scale_and_duplicate_shortcuts() {
-        let mut settings = UserSettings::default();
-        settings.ui_scale_percent = 201;
+        let mut settings = UserSettings {
+            ui_scale_percent: 201,
+            ..UserSettings::default()
+        };
         assert!(settings.validate().is_err());
         settings.ui_scale_percent = 100;
         let shortcut = Shortcut {

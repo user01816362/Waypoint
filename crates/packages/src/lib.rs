@@ -778,18 +778,18 @@ fn inspect_open_archive<R: Read + Seek>(
     }
 
     for (path, is_directory) in &paths {
-        let mut parent = Path::new(path.as_str()).parent();
-        while let Some(parent_path) = parent {
-            let parent = parent_path.to_string_lossy().to_lowercase();
+        let mut parent_path = Path::new(path.as_str()).parent();
+        while let Some(ancestor_path) = parent_path {
+            let ancestor_key = ancestor_path.to_string_lossy().to_lowercase();
             if paths
-                .get(&parent)
+                .get(&ancestor_key)
                 .is_some_and(|parent_is_directory| !parent_is_directory)
             {
                 return Err(PackageError::InvalidArchive(
                     "a file path is also used as a directory",
                 ));
             }
-            parent = parent_path.parent();
+            parent_path = ancestor_path.parent();
         }
         if !is_directory
             && paths
