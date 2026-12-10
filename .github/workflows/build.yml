@@ -175,7 +175,6 @@ jobs:
           package_version = manifest["workspace"]["package"]["version"]
           tag = ""
           version = ""
-          explicit = (event == "push" and ref_type == "tag") or (event == "workflow_dispatch" and mode in {"nightly", "stable"})
           if event == "push" and ref_type == "tag":
               tag = ref_name
               if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
@@ -200,13 +199,7 @@ jobs:
               ]
               if missing_signing:
                   message = "Signed nightly/stable publication requires these repository secret groups: " + "; ".join(missing_signing)
-                  if explicit:
-                      raise SystemExit(message)
-                  print("publish_packages=false")
-                  print("release_tag=")
-                  print("release_version=")
-                  print(f"Automatic nightly publication skipped; hosted builds will still run. {message}", file=sys.stderr)
-                  raise SystemExit(0)
+                  raise SystemExit(f"Release blocked: {message}")
 
           if tag:
               tag_ref = f"refs/tags/{tag}"
@@ -234,24 +227,12 @@ jobs:
               readiness_args.append("--allow-unsupported-games")
           check = subprocess.run(readiness_args, check=False, stdout=sys.stderr)
           if check.returncode:
-              if explicit:
-                  raise SystemExit("Explicit release request blocked by its compatibility evidence gate. No tag or release was created.")
-              print("publish_packages=false")
-              print("release_tag=")
-              print("release_version=")
-              print("Scheduled nightly skipped: the compatibility manifest is invalid.", file=sys.stderr)
-              raise SystemExit(0)
+              raise SystemExit("Release blocked: compatibility evidence validation failed. No tag or release was created.")
 
           for script in ("packaging/linux/package.sh", "packaging/macos/package.sh", "packaging/windows/package.ps1"):
               if not Path(script).is_file():
                   message = f"Release packaging is incomplete: required platform script is missing: {script}"
-                  if explicit:
-                      raise SystemExit(message)
-                  print("publish_packages=false")
-                  print("release_tag=")
-                  print("release_version=")
-                  print(f"Scheduled nightly skipped: {message}", file=sys.stderr)
-                  raise SystemExit(0)
+                  raise SystemExit(f"Release blocked: {message}")
 
           print("publish_packages=true")
           print(f"release_tag={tag}")
@@ -515,17 +496,8 @@ jobs:
           if [[ "$RELEASE_MODE" == "nightly" ]]; then
             readiness_args+=(--allow-unsupported-games)
           fi
-          if python3 "${readiness_args[@]}"; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            if [[ "$RELEASE_MODE" == "nightly" && "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-              echo 'ready=false' >> "$GITHUB_OUTPUT"
-              echo 'Scheduled nightly skipped because package verification did not pass.'
-            else
-              echo 'Explicit release blocked because package verification did not pass.' >&2
-              exit 1
-            fi
-          fi
+          python3 "${readiness_args[@]}"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
 
   publish-nightly:
     needs: [build, release-preflight, release-gate]
