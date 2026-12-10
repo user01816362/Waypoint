@@ -23,7 +23,7 @@ commit_sha="${WAYPOINT_COMMIT_SHA:-}"
 [[ -n "$output_dir" ]] || fail "WAYPOINT_OUTPUT_DIR is required"
 [[ "$commit_sha" =~ ^[0-9a-fA-F]{40}$ ]] || fail "WAYPOINT_COMMIT_SHA must be a full 40-character commit SHA"
 
-for tool in hdiutil ditto plutil python3 find lipo otool install_name_tool install awk sed; do
+for tool in hdiutil ditto plutil python3 swift lipo otool install_name_tool install awk sed; do
   require_command "$tool"
 done
 [[ -x /usr/libexec/PlistBuddy ]] || fail "Apple PlistBuddy is unavailable"
@@ -42,19 +42,11 @@ version="$(awk '
 [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] \
   || fail "could not read a numeric macOS-compatible workspace version from Cargo.toml"
 
-macos_build_root="$repo_root/platform/macos/.build"
-[[ -d "$macos_build_root" ]] || fail "existing hosted SwiftUI build output is missing: $macos_build_root"
-build_candidates=()
-while IFS= read -r candidate; do
-  build_candidates+=("$candidate")
-done < <(find "$macos_build_root" -type f -path '*/release/Waypoint' -print)
-[[ ${#build_candidates[@]} -eq 1 ]] \
-  || fail "expected exactly one existing release executable named Waypoint under platform/macos/.build; found ${#build_candidates[@]}"
-build_dir="$(dirname -- "${build_candidates[0]}")"
-executable="${build_candidates[0]}"
+build_dir="$(swift build --package-path "$repo_root/platform" --configuration release --show-bin-path)" \
+  || fail "SwiftPM could not locate the existing release output directory"
+[[ -d "$build_dir" ]] || fail "existing hosted SwiftUI build output directory is missing: $build_dir"
+executable="$build_dir/Waypoint"
 [[ -x "$executable" ]] || fail "built SwiftUI executable is not executable: $executable"
-[[ "$executable" == *"/arm64-apple-macosx/release/Waypoint" ]] \
-  || fail "SwiftUI build output is not the expected arm64 macOS release product: $executable"
 
 resource_bundles=()
 for bundle in "$build_dir"/Waypoint_*.bundle; do
