@@ -1,6 +1,6 @@
 # Agent instructions
 
-Waypoint is in a documentation-first planning stage. Read the product scope and relevant architecture docs before editing implementation or product behavior.
+Waypoint is an early implementation. Read the product scope and relevant architecture docs before editing implementation or product behavior. The README and current source tree describe what exists; feature and architecture documents describe the intended first release.
 
 ## Required context
 

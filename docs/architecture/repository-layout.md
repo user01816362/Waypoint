@@ -1,6 +1,6 @@
 # Repository layout
 
-**Status:** proposed workspace structure. No Cargo workspace or implementation code has been created yet.
+**Status:** active workspace structure. The virtual Cargo workspace and compatibility crate exist; remaining members are added as their contracts are implemented.
 
 ```text
 Waypoint/
@@ -35,11 +35,10 @@ Waypoint/
 ├── assets/{icons,locales/en}/
 ├── packaging/{windows,macos,linux}/
 ├── .github/workflows/                 # hosted CI, builds, and release automation
-├── src/                               # empty migration scaffold until workspace starts
 └── docs/{product,architecture,decisions,reference,user-guide,development}/
 ```
 
-The first implementation crate is `crates/compatibility`; the remaining members are added when their contracts are ready. Do not create empty workspace crates just to mirror this diagram.
+Implemented workspace packages currently include `crates/compatibility`, `crates/domain`, and `crates/profiles`. Add packages under `crates/` as their contracts become concrete. Do not create empty workspace packages just to mirror this diagram. The root manifest is a virtual workspace and does not use a root `src/` directory.
 
 ## Ownership rules
 
@@ -49,4 +48,4 @@ The first implementation crate is `crates/compatibility`; the remaining members 
 - Platform shells call Rust use cases through a small versioned C ABI. Never pass toolkit objects across it.
 - Overlay code owns presentation/state only, not catalogs, installation, profile storage, or desktop navigation.
 - Create a crate only for a stable interface, dependency boundary, or separately built artifact. Keep research reports/downloads outside this repository.
-- Keep root `src/` empty until workspace creation. Then remove it or assign it one documented workspace role; never maintain duplicate source trees.
+- Keep Rust source under its Cargo package (`crates/<name>/src` or `apps/<name>/src`); never maintain a duplicate root source tree.

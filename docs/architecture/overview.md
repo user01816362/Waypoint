@@ -1,6 +1,6 @@
 # System architecture
 
-**Status:** proposed architecture. Implementation and game compatibility remain unverified.
+**Status:** target architecture. The compatibility checker is implemented; the desktop shells, manager workflows, adapters, and payload remain unimplemented. Game compatibility remains unverified.
 
 ## System boundaries
 
