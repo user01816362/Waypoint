@@ -386,10 +386,10 @@ fn redact_emails(value: &str) -> String {
                 return word.to_owned();
             };
             let start = word[..at]
-                .rfind(|character: char| matches!(character, '<' | '(' | '[' | ',' | ';'))
+                .rfind(['<', '(', '[', ',', ';'])
                 .map_or(0, |index| index + 1);
             let end = word[at + 1..]
-                .find(|character: char| matches!(character, '>' | ')' | ']' | ',' | ';'))
+                .find(['>', ')', ']', ',', ';'])
                 .map_or(word.len(), |index| at + 1 + index);
             if start < at && at + 1 < end && word[start..end].contains('.') {
                 format!("{}<email>{}", &word[..start], &word[end..])
