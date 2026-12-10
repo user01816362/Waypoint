@@ -337,7 +337,11 @@ impl LaunchLifecycle {
         let allowed = matches!(
             (self.mode, self.state, next),
             (_, LaunchState::Idle, LaunchState::StartingManagerRoute)
-                | (ManagerMode::Vanilla, LaunchState::StartingManagerRoute, LaunchState::Ready)
+                | (
+                    ManagerMode::Vanilla,
+                    LaunchState::StartingManagerRoute,
+                    LaunchState::Ready
+                )
                 | (
                     ManagerMode::Modded,
                     LaunchState::StartingManagerRoute,
