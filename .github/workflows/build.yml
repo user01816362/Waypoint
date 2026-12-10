@@ -116,7 +116,7 @@ jobs:
           package_version = manifest["workspace"]["package"]["version"]
           tag = ""
           version = ""
-          explicit = event in {"push", "schedule"} or (event == "workflow_dispatch" and mode in {"nightly", "stable"})
+          explicit = (event == "push" and ref_type == "tag") or (event == "workflow_dispatch" and mode in {"nightly", "stable"})
           if event == "push" and ref_type == "tag":
               tag = ref_name
               if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
@@ -140,7 +140,14 @@ jobs:
                   if ready != "true"
               ]
               if missing_signing:
-                  raise SystemExit("Signed nightly/stable publication requires these repository secret groups: " + "; ".join(missing_signing))
+                  message = "Signed nightly/stable publication requires these repository secret groups: " + "; ".join(missing_signing)
+                  if explicit:
+                      raise SystemExit(message)
+                  print("publish_packages=false")
+                  print("release_tag=")
+                  print("release_version=")
+                  print(f"Automatic nightly publication skipped; hosted builds will still run. {message}")
+                  raise SystemExit(0)
 
           if tag:
               tag_ref = f"refs/tags/{tag}"
@@ -324,7 +331,7 @@ jobs:
         if: runner.os == 'macOS'
         env:
           WAYPOINT_RUST_LIB_DIR: ${{ github.workspace }}/target/${{ matrix.target }}/release
-        run: swift build --package-path platform/macos --configuration release
+        run: swift build --package-path platform --configuration release
       - name: Build unsigned MSIX for release signing
         if: runner.os == 'Windows' && needs.release-preflight.outputs.publish_packages == 'true'
         shell: pwsh

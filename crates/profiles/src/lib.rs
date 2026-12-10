@@ -15,6 +15,8 @@ const ARCHIVE_FORMAT_VERSION: u32 = 1;
 pub const MAX_PROFILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PROFILE_COUNT: usize = 10_000;
 const MAX_REVISION_FILES: usize = 100_000;
+const MAX_PROFILE_HISTORY_REVISIONS: usize = 64;
+const MAX_PROFILE_HISTORY_BYTES: u64 = 64 * 1024 * 1024;
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -448,7 +450,7 @@ impl FileProfileStore {
 
     pub fn history(&self, id: &ProfileId) -> Result<Vec<ProfileHistoryEntry>, ProfileStoreError> {
         let directory = self.profile_directory(id)?;
-        let mut history = Vec::new();
+        let mut revisions = Vec::new();
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
             let file_type = entry.file_type()?;
@@ -458,18 +460,24 @@ impl FileProfileStore {
             let Some(revision) = revision_from_filename(&entry.file_name())? else {
                 continue;
             };
-            if history.len() >= MAX_REVISION_FILES {
+            if revisions.len() >= MAX_REVISION_FILES {
                 return Err(ProfileStoreError::CorruptStore(
                     "too many profile revisions".into(),
                 ));
             }
+            revisions.push(revision);
+        }
+        revisions.sort_unstable_by(|left, right| right.cmp(left));
+        revisions.truncate(MAX_PROFILE_HISTORY_REVISIONS);
+        revisions.reverse();
+        let mut history = Vec::with_capacity(revisions.len());
+        for revision in revisions {
             let record = self.read_revision_file(id, revision)?;
             history.push(ProfileHistoryEntry {
                 revision,
                 deleted: matches!(record.state, ProfileRevisionState::Deleted),
             });
         }
-        history.sort_by_key(|entry| entry.revision);
         Ok(history)
     }
 
@@ -584,7 +592,7 @@ impl FileProfileStore {
         if !directory.exists() {
             return Ok(None);
         }
-        let mut latest: Option<LatestRevision> = None;
+        let mut latest_revision = None;
         let mut count = 0;
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
@@ -600,18 +608,19 @@ impl FileProfileStore {
                     "too many profile revisions".into(),
                 ));
             }
-            let record = self.read_revision_file(id, revision)?;
-            if latest
-                .as_ref()
-                .is_none_or(|current| current.revision < revision)
-            {
-                latest = Some(LatestRevision {
-                    revision,
-                    state: record.state,
-                });
-            }
+            latest_revision = Some(latest_revision.map_or(revision, |current: u64| {
+                current.max(revision)
+            }));
         }
-        Ok(latest)
+        latest_revision
+            .map(|revision| {
+                self.read_revision_file(id, revision)
+                    .map(|record| LatestRevision {
+                        revision,
+                        state: record.state,
+                    })
+            })
+            .transpose()
     }
 
     fn read_revision_file(
@@ -676,9 +685,53 @@ impl FileProfileStore {
             }
         }
         let directory = self.profile_directory(&record.profile_id)?;
+        let serialized_size = serde_json::to_vec(record)?.len() as u64;
+        ensure_size(serialized_size)?;
+        prune_profile_history(&directory, serialized_size)?;
         let filename = revision_filename(record.revision);
         write_immutable_json(&directory, &filename, record)
     }
+}
+
+fn prune_profile_history(
+    directory: &Path,
+    next_revision_bytes: u64,
+) -> Result<(), ProfileStoreError> {
+    let mut revisions = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let metadata = entry.file_type()?;
+        if metadata.is_symlink() {
+            return Err(ProfileStoreError::SymlinkRejected(entry.path()));
+        }
+        let Some(revision) = revision_from_filename(&entry.file_name())? else {
+            continue;
+        };
+        revisions.push((revision, entry.metadata()?.len(), entry.path()));
+        if revisions.len() > MAX_REVISION_FILES {
+            return Err(ProfileStoreError::CorruptStore(
+                "too many profile revisions".into(),
+            ));
+        }
+    }
+    revisions.sort_unstable_by(|left, right| right.0.cmp(&left.0));
+
+    let mut retained_count = 0;
+    let mut retained_bytes = 0_u64;
+    let max_previous_count = MAX_PROFILE_HISTORY_REVISIONS.saturating_sub(1);
+    let max_previous_bytes = MAX_PROFILE_HISTORY_BYTES.saturating_sub(next_revision_bytes);
+    for (_, file_bytes, path) in revisions {
+        let next_total = retained_bytes.checked_add(file_bytes);
+        let keep = retained_count < max_previous_count
+            && next_total.is_some_and(|total| total <= max_previous_bytes);
+        if keep {
+            retained_count += 1;
+            retained_bytes = next_total.unwrap_or(retained_bytes);
+        } else {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
 }
 
 fn ensure_child_directory(root: &Path, name: &str) -> Result<PathBuf, ProfileStoreError> {
@@ -933,6 +986,23 @@ mod tests {
         assert_eq!(store.restore(&id, 1, 2).expect("restore"), 3);
         assert_eq!(store.get(&id).expect("read").0.name, "Before");
         assert_eq!(store.history(&id).expect("history").len(), 3);
+    }
+
+    #[test]
+    fn profile_history_keeps_a_bounded_recent_window() {
+        let directory = TestDirectory::new();
+        let store = store(&directory);
+        let id = ProfileId::new("main").expect("valid ID");
+        store.create(profile("main", "Revision 1")).expect("create");
+        for revision in 1..=MAX_PROFILE_HISTORY_REVISIONS + 4 {
+            store
+                .rename(&id, format!("Revision {}", revision + 1), revision as u64)
+                .expect("save next revision");
+        }
+        let history = store.history(&id).expect("read recent history");
+        assert_eq!(history.len(), MAX_PROFILE_HISTORY_REVISIONS);
+        assert!(history[0].revision > 1);
+        assert_eq!(store.get(&id).expect("read latest").1, (MAX_PROFILE_HISTORY_REVISIONS + 5) as u64);
     }
 
     #[test]

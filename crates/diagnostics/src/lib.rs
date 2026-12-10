@@ -57,6 +57,22 @@ pub struct RedactionRules {
 }
 
 impl RedactionRules {
+    /// Build baseline redaction rules from the current user's home directories.
+    pub fn for_current_user() -> Self {
+        let mut values = ["HOME", "USERPROFILE"]
+            .into_iter()
+            .filter_map(|name| std::env::var_os(name))
+            .map(|value| value.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        if let (Some(drive), Some(path)) = (
+            std::env::var_os("HOMEDRIVE"),
+            std::env::var_os("HOMEPATH"),
+        ) {
+            values.push(format!("{}{}", drive.to_string_lossy(), path.to_string_lossy()));
+        }
+        Self::new(values)
+    }
+
     /// Register OS-provided home/user values for replacement in free-text logs.
     pub fn new(private_values: impl IntoIterator<Item = String>) -> Self {
         Self {
@@ -255,10 +271,22 @@ impl DiagnosticLog {
             if line.is_empty() {
                 continue;
             }
-            let event: DiagnosticEvent = serde_json::from_slice(line)?;
+            let mut event: DiagnosticEvent = serde_json::from_slice(line)?;
             if !valid_code(&event.code) {
                 return Err(DiagnosticError::InvalidCode);
             }
+            event.message = self.rules.redact(&event.message);
+            event.fields = std::mem::take(&mut event.fields)
+                .into_iter()
+                .map(|(key, value)| {
+                    let value = if is_sensitive_key(&key) {
+                        "<redacted>".to_owned()
+                    } else {
+                        self.rules.redact(&value)
+                    };
+                    (key, value)
+                })
+                .collect();
             if self.events.len() == MAX_MEMORY_EVENTS {
                 self.events.pop_front();
             }
@@ -492,6 +520,32 @@ mod tests {
             log.recent(1).next().map(|event| event.code.as_str()),
             Some("manager_started")
         );
+        fs::remove_dir_all(root).expect("clean diagnostic data");
+    }
+
+    #[test]
+    fn support_preview_redacts_paths_from_logs_written_before_rules_were_added() {
+        let root = temp_dir();
+        {
+            let mut log = DiagnosticLog::open(&root, RedactionRules::default()).expect("open log");
+            log.record(
+                LogLevel::Error,
+                LogComponent::Profile,
+                "profile_storage_failed",
+                "profile storage failed at /private/user/Waypoint/profiles",
+                BTreeMap::from([("profile_path".to_owned(), "/private/user/Game".to_owned())]),
+            )
+            .expect("record private path");
+        }
+        let log = DiagnosticLog::open(
+            &root,
+            RedactionRules::new(["/private/user".to_owned()]),
+        )
+        .expect("reload with redaction rules");
+        let preview = log.preview_bundle().expect("preview redacted bundle");
+        let bundle = String::from_utf8_lossy(preview.save_bytes());
+        assert!(!bundle.contains("/private/user"));
+        assert!(bundle.contains("<redacted>"));
         fs::remove_dir_all(root).expect("clean diagnostic data");
     }
 }

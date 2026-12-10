@@ -9,6 +9,8 @@
 #include <shlobj.h>
 #include <shobjidl_core.h>
 #include <wrl/client.h>
+#pragma push_macro("GetCurrentTime")
+#undef GetCurrentTime
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Microsoft.UI.Xaml.h>
@@ -17,6 +19,7 @@
 #include <winrt/Microsoft.UI.Xaml.Data.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Microsoft.UI.Xaml.Navigation.h>
+#pragma pop_macro("GetCurrentTime")
 
 #include <algorithm>
 #include <atomic>

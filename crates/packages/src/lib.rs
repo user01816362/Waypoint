@@ -84,6 +84,7 @@ pub enum PackageError {
     OwnershipManifestInvalid,
     ModifiedOwnedFiles(Vec<String>),
     PendingOperationNotFound(String),
+    PendingUninstall(String),
 }
 
 impl fmt::Display for PackageError {
@@ -127,6 +128,10 @@ impl fmt::Display for PackageError {
             Self::PendingOperationNotFound(id) => {
                 write!(formatter, "staging operation {id} was not found")
             }
+            Self::PendingUninstall(id) => write!(
+                formatter,
+                "package removal is incomplete; recovery operation {id} is available"
+            ),
         }
     }
 }
@@ -397,16 +402,20 @@ impl PackageStore {
         }
         verify_package_tree(&directory, &manifest)?;
         let owned_directories = existing_owned_directories(&directory, &manifest.directories)?;
-
-        for file in &manifest.files {
-            fs::remove_file(safe_child(&directory, &file.relative_path)?)?;
-        }
-        fs::remove_file(directory.join(OWNERSHIP_FILE))?;
-        let mut removed_directories = remove_owned_directories(owned_directories)?;
-        if fs::remove_dir(&directory).is_ok() {
-            removed_directories += 1;
-        }
         let package_parent = directory.parent().ok_or(PackageError::InvalidStorePath)?;
+        let staging = self.root.join(".staging");
+        ensure_real_directory(&staging)?;
+        let operation_id = format!("uninstall-{}", new_operation_id());
+        validate_operation_id(&operation_id)?;
+        let operation_directory = staging.join(&operation_id);
+        fs::rename(&directory, &operation_directory)?;
+        sync_directory(package_parent);
+        sync_directory(&staging);
+        if fs::remove_dir_all(&operation_directory).is_err() {
+            return Err(PackageError::PendingUninstall(operation_id));
+        }
+        sync_directory(&staging);
+        let removed_directories = owned_directories.len() + 1;
         let _ = fs::remove_dir(package_parent);
         Ok(UninstallResult {
             removed_files: manifest.files.len(),
@@ -452,6 +461,31 @@ impl PackageStore {
             ),
             Err(error) => Err(PackageError::Io(error)),
         }
+    }
+
+    /// Restore an interrupted uninstall when its owned package tree is intact.
+    pub fn restore_pending_uninstall(&self, operation_id: &str) -> Result<(), PackageError> {
+        validate_operation_id(operation_id)?;
+        if !operation_id.starts_with("uninstall-") {
+            return Err(PackageError::InvalidOperationId);
+        }
+        let staging = self.root.join(".staging");
+        ensure_real_directory(&staging)?;
+        let operation = staging.join(operation_id);
+        ensure_real_directory(&operation)?;
+        let manifest = read_manifest(&operation)?;
+        verify_package_tree(&operation, &manifest)?;
+
+        let package_parent = self.root.join(manifest.package_id.as_str());
+        create_owned_directory(&package_parent)?;
+        let destination = package_parent.join(version_key(manifest.version.as_str()));
+        if destination.exists() || fs::symlink_metadata(&destination).is_ok() {
+            return Err(PackageError::AlreadyInstalled);
+        }
+        fs::rename(&operation, &destination)?;
+        sync_directory(&staging);
+        sync_directory(&package_parent);
+        Ok(())
     }
 
     fn package_directory(&self, package_id: &PackageId, version: &Version) -> PathBuf {
@@ -777,7 +811,7 @@ fn inspect_open_archive<R: Read + Seek>(
         });
     }
 
-    for (path, is_directory) in &paths {
+    for path in paths.keys() {
         let mut parent_path = Path::new(path.as_str()).parent();
         while let Some(ancestor_path) = parent_path {
             let ancestor_key = ancestor_path.to_string_lossy().to_lowercase();
@@ -790,15 +824,6 @@ fn inspect_open_archive<R: Read + Seek>(
                 ));
             }
             parent_path = ancestor_path.parent();
-        }
-        if !is_directory
-            && paths
-                .keys()
-                .any(|candidate| candidate.starts_with(&format!("{path}/")))
-        {
-            return Err(PackageError::InvalidArchive(
-                "a file path is also used as a directory",
-            ));
         }
     }
     Ok(entries)
@@ -1148,19 +1173,6 @@ fn existing_owned_directories(
     Ok(paths.into_iter().map(|(_, path)| path).collect())
 }
 
-fn remove_owned_directories(directories: Vec<PathBuf>) -> Result<usize, PackageError> {
-    let mut removed = 0;
-    for directory in directories {
-        match fs::remove_dir(directory) {
-            Ok(()) => removed += 1,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {}
-            Err(error) => return Err(PackageError::Io(error)),
-        }
-    }
-    Ok(removed)
-}
-
 fn create_owned_directory(path: &Path) -> Result<(), PackageError> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => Ok(()),
@@ -1256,7 +1268,7 @@ fn validate_operation_id(operation_id: &str) -> Result<(), PackageError> {
         || operation_id.len() > 80
         || !operation_id
             .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
     {
         return Err(PackageError::InvalidOperationId);
     }
@@ -1376,6 +1388,23 @@ mod tests {
     }
 
     #[test]
+    fn file_and_directory_path_collisions_are_rejected_in_either_archive_order() {
+        let root = temp_dir("path-collision");
+        let archive_path = root.join("collision.zip");
+        for entries in [
+            vec![("node", b"file".as_slice()), ("node/child.txt", b"child")],
+            vec![("node/child.txt", b"child".as_slice()), ("node", b"file")],
+        ] {
+            write_zip(&archive_path, &entries);
+            assert!(matches!(
+                PackageStore::review_archive(&archive_path),
+                Err(PackageError::InvalidArchive(_))
+            ));
+        }
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
     fn modified_owned_file_is_preserved_on_uninstall() {
         let root = temp_dir("modified-file");
         let archive_path = root.join("mod.zip");
@@ -1394,6 +1423,38 @@ mod tests {
             Err(PackageError::ModifiedOwnedFiles(_))
         ));
         assert!(committed.installed_directory.join("mod.json").exists());
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn interrupted_uninstall_can_restore_the_complete_owned_tree() {
+        let root = temp_dir("restore-uninstall");
+        let archive_path = root.join("mod.zip");
+        write_zip(&archive_path, &[("mod.json", b"original")]);
+        let preview = PackageStore::review_archive(&archive_path).expect("review archive");
+        let store_root = root.join("managed");
+        let store = PackageStore::open(&store_root).expect("open store");
+        let (package_id, version) = identity();
+        let staged = store
+            .stage_archive(&archive_path, &preview, package_id.clone(), version.clone())
+            .expect("stage archive");
+        let committed = store.commit(staged).expect("commit package");
+        let operation_id = format!("uninstall-{}", new_operation_id());
+        let pending = store_root.join(".staging").join(&operation_id);
+        fs::rename(&committed.installed_directory, &pending).expect("quarantine uninstall");
+
+        assert_eq!(
+            store.pending_operations().expect("list recovery operations"),
+            vec![operation_id.clone()]
+        );
+        store
+            .restore_pending_uninstall(&operation_id)
+            .expect("restore intact package");
+        assert!(committed.installed_directory.join("mod.json").is_file());
+        assert!(store
+            .pending_operations()
+            .expect("list remaining recovery operations")
+            .is_empty());
         fs::remove_dir_all(root).expect("clean test data");
     }
 }

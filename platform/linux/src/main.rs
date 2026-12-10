@@ -8,15 +8,17 @@ use std::{
 
 use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, ngettext, textdomain};
 use gtk::{
-    Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, ComboBoxText, Entry,
-    FileDialog, Label, Orientation, ScrolledWindow, SpinButton, Stack, StackSidebar, TextView,
-    prelude::*,
+    AlertDialog, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, DropDown,
+    Entry, FileDialog, Label, Orientation, ScrolledWindow, SpinButton, Stack, StackSidebar,
+    TextView, prelude::*,
 };
 use serde_json::{Value, json};
 use waypoint_desktop_ffi::ManagerClient;
 
 const APP_ID: &str = "com.waypoint.manager";
 const GETTEXT_DOMAIN: &str = "waypoint";
+const APPEARANCE_VALUES: [&str; 3] = ["system", "light", "dark"];
+const UPDATE_CHANNEL_VALUES: [&str; 2] = ["stable", "nightly"];
 
 fn main() -> gtk::glib::ExitCode {
     initialize_translations();
@@ -128,10 +130,11 @@ fn add_library_page(
         .wrap(true)
         .xalign(0.0)
         .build();
+    let selected_for_dialog = selected.clone();
     let parent = window.clone();
     choose_folder.connect_clicked(move |_| {
         let dialog = FileDialog::builder().title(&gettext("Select game folder")).build();
-        let selected = selected.clone();
+        let selected = selected_for_dialog.clone();
         dialog.select_folder(Some(&parent), None::<&gtk::gio::Cancellable>, move |result| {
             if let Ok(folder) = result {
                 let display = folder
@@ -189,28 +192,18 @@ fn add_library_page(
                 let Some(parent) = button.root().and_downcast::<ApplicationWindow>() else {
                     return;
                 };
-                let dialog = gtk::Dialog::builder()
-                    .title(&gettext("Reset setup?"))
-                    .transient_for(&parent)
-                    .modal(true)
-                    .build();
-                dialog.add_button(&gettext("Cancel"), gtk::ResponseType::Cancel);
-                dialog.add_button(&gettext("Reset setup"), gtk::ResponseType::Accept);
-                dialog.content_area().append(&Label::new(Some(&gettext(
-                    "This resets onboarding only. Profiles and game files are not changed.",
-                ))));
                 let manager = manager_for_reset.clone();
                 let status = status_for_reset.clone();
-                dialog.connect_response(move |dialog, response| {
-                    if response == gtk::ResponseType::Accept {
-                        match manager.request(json!({"type": "reset-onboarding"})) {
-                            Ok(_) => refresh_onboarding(&manager, &status),
-                            Err(error) => status.set_text(&error),
-                        }
+                confirm_action(
+                    &parent,
+                    &gettext("Reset setup?"),
+                    &gettext("This resets onboarding only. Profiles and game files are not changed."),
+                    &gettext("Reset setup"),
+                    move || match manager.request(json!({"type": "reset-onboarding"})) {
+                        Ok(_) => refresh_onboarding(&manager, &status),
+                        Err(error) => status.set_text(&error),
                     }
-                    dialog.close();
-                });
-                dialog.present();
+                );
             });
             setup_actions.append(&reset);
         }
@@ -283,6 +276,7 @@ fn add_profiles_page(
                 let manager = manager_for_create.clone();
                 let list = list_for_create.clone();
                 let status = status_for_create.clone();
+                let window_for_submit = window.clone();
                 ask_profile_name(
                     &window,
                     &gettext("Create profile"),
@@ -291,7 +285,7 @@ fn add_profiles_page(
                     move |name| match manager
                         .request(json!({"type": "create-profile", "name": name}))
                     {
-                        Ok(_) => refresh_profiles(&manager, &list, &status, &window),
+                        Ok(_) => refresh_profiles(&manager, &list, &status, &window_for_submit),
                         Err(error) => status.set_text(&error),
                     },
                 );
@@ -346,7 +340,7 @@ fn refresh_profiles(
                 return;
             };
             status.set_text(&interpolate(
-                ngettext("{count} profile", "{count} profiles", profiles.len() as u64),
+                ngettext("{count} profile", "{count} profiles", plural_count(profiles.len())),
                 &[("count", &profiles.len().to_string())],
             ));
             for profile in profiles {
@@ -387,7 +381,7 @@ fn refresh_profiles(
                         ngettext(
                             "{name} {active} · {enabled} enabled of {installed} mod · revision {revision}",
                             "{name} {active} · {enabled} enabled of {installed} mods · revision {revision}",
-                            installed_count,
+                            plural_count_u64(installed_count),
                         ),
                         &[
                             ("name", &name),
@@ -554,36 +548,31 @@ fn ask_profile_name(
     action: &str,
     submit: impl FnOnce(String) + 'static,
 ) {
-    let dialog = gtk::Dialog::builder()
-        .title(title)
-        .transient_for(parent)
-        .modal(true)
-        .build();
-    dialog.add_button(&gettext("Cancel"), gtk::ResponseType::Cancel);
-    dialog.add_button(action, gtk::ResponseType::Accept);
     let entry = Entry::builder()
         .text(initial)
         .placeholder_text(&gettext("Profile name"))
         .activates_default(true)
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(&gettext("Profile name"))]);
-    dialog
-        .content_area()
-        .append(&Label::new(Some(&gettext("Profile name"))));
-    dialog.content_area().append(&entry);
-    dialog.set_default_response(gtk::ResponseType::Accept);
-    let submit = Rc::new(RefCell::new(Some(
-        Box::new(submit) as Box<dyn FnOnce(String)>
-    )));
-    dialog.connect_response(move |dialog, response| {
-        if response == gtk::ResponseType::Accept {
-            if let Some(submit) = submit.borrow_mut().take() {
-                submit(entry.text().trim().to_owned());
-            }
+    let dialog = AlertDialog::builder()
+        .heading(title)
+        .close_response("cancel")
+        .default_response("accept")
+        .extra_child(&entry)
+        .build();
+    dialog.add_responses(&[("cancel", &gettext("Cancel")), ("accept", action)]);
+    dialog.set_response_enabled("accept", !entry.text().trim().is_empty());
+    let weak_dialog = dialog.downgrade();
+    entry.connect_changed(move |entry| {
+        if let Some(dialog) = weak_dialog.upgrade() {
+            dialog.set_response_enabled("accept", !entry.text().trim().is_empty());
         }
-        dialog.close();
     });
-    dialog.present();
+    choose_alert(parent, dialog, move |response| {
+        if response == "accept" {
+            submit(entry.text().trim().to_owned());
+        }
+    });
 }
 
 fn confirm_action(
@@ -593,30 +582,59 @@ fn confirm_action(
     action: &str,
     confirm: impl FnOnce() + 'static,
 ) {
-    let dialog = gtk::Dialog::builder()
-        .title(title)
-        .transient_for(parent)
-        .modal(true)
+    let dialog = AlertDialog::builder()
+        .heading(title)
+        .body(detail)
+        .close_response("cancel")
+        .default_response("confirm")
         .build();
-    dialog.add_button(&gettext("Cancel"), gtk::ResponseType::Cancel);
-    dialog.add_button(action, gtk::ResponseType::Accept);
-    dialog.content_area().append(
-        &Label::builder()
-            .label(detail)
-            .wrap(true)
-            .xalign(0.0)
-            .build(),
-    );
-    let confirm = Rc::new(RefCell::new(Some(Box::new(confirm) as Box<dyn FnOnce()>)));
-    dialog.connect_response(move |dialog, response| {
-        if response == gtk::ResponseType::Accept {
-            if let Some(confirm) = confirm.borrow_mut().take() {
-                confirm();
-            }
+    dialog.add_responses(&[("cancel", &gettext("Cancel")), ("confirm", action)]);
+    choose_alert(parent, dialog, move |response| {
+        if response == "confirm" {
+            confirm();
         }
-        dialog.close();
     });
-    dialog.present();
+}
+
+fn choose_alert(
+    parent: &ApplicationWindow,
+    dialog: AlertDialog,
+    completed: impl FnOnce(String) + 'static,
+) {
+    let parent = parent.clone();
+    gtk::glib::MainContext::default().spawn_local(async move {
+        let response = dialog.choose_future(Some(&parent)).await;
+        completed(response);
+    });
+}
+
+fn plural_count(count: usize) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+fn plural_count_u64(count: u64) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+fn localized_dropdown(labels: &[&str]) -> DropDown {
+    let localized = labels.iter().map(|label| gettext(label)).collect::<Vec<_>>();
+    let references = localized.iter().map(String::as_str).collect::<Vec<_>>();
+    DropDown::from_strings(&references)
+}
+
+fn set_dropdown_value(dropdown: &DropDown, values: &[&str], value: Option<&str>) {
+    let index = values
+        .iter()
+        .position(|candidate| Some(*candidate) == value)
+        .unwrap_or_default();
+    dropdown.set_selected(u32::try_from(index).unwrap_or_default());
+}
+
+fn dropdown_value<'a>(dropdown: &DropDown, values: &'a [&'a str], fallback: &'a str) -> &'a str {
+    values
+        .get(usize::try_from(dropdown.selected()).unwrap_or_default())
+        .copied()
+        .unwrap_or(fallback)
 }
 
 fn export_profile(
@@ -741,24 +759,12 @@ fn show_import_review(
         .and_then(Value::as_u64)
         .unwrap_or_default();
     let existing_revision = preview.get("existing_revision").and_then(Value::as_u64);
-    let dialog = gtk::Dialog::builder()
-        .title(&gettext("Review profile import"))
-        .transient_for(parent)
-        .modal(true)
-        .build();
-    dialog.add_button(&gettext("Cancel"), gtk::ResponseType::Cancel);
-    if existing_revision.is_some() {
-        dialog.add_button(&gettext("Keep both"), gtk::ResponseType::Apply);
-        dialog.add_button(&gettext("Replace existing"), gtk::ResponseType::Accept);
-    } else {
-        dialog.add_button(&gettext("Import"), gtk::ResponseType::Accept);
-    }
     let detail = if let Some(revision) = existing_revision {
         interpolate(
             ngettext(
                 "{name} · {count} mod entry. Profile ID {id} already exists at revision {revision}. Choose whether to replace it or keep both.",
                 "{name} · {count} mod entries. Profile ID {id} already exists at revision {revision}. Choose whether to replace it or keep both.",
-                mod_count,
+                plural_count_u64(mod_count),
             ),
             &[
                 ("name", &name),
@@ -772,30 +778,47 @@ fn show_import_review(
             ngettext(
                 "{name} · {count} mod entry. Review the archive contents before importing.",
                 "{name} · {count} mod entries. Review the archive contents before importing.",
-                mod_count,
+                plural_count_u64(mod_count),
             ),
             &[("name", &name), ("count", &mod_count.to_string())],
         )
     };
-    dialog.content_area().append(
-        &Label::builder()
-            .label(detail)
-            .wrap(true)
-            .xalign(0.0)
-            .build(),
-    );
+    let heading = gettext("Review profile import");
+    let dialog = AlertDialog::builder()
+        .heading(&heading)
+        .body(detail)
+        .close_response("cancel")
+        .default_response(if existing_revision.is_some() {
+            "replace"
+        } else {
+            "import"
+        })
+        .build();
+    let cancel = gettext("Cancel");
+    if existing_revision.is_some() {
+        let keep_both = gettext("Keep both");
+        let replace = gettext("Replace existing");
+        dialog.add_responses(&[
+            ("cancel", &cancel),
+            ("keep-both", &keep_both),
+            ("replace", &replace),
+        ]);
+    } else {
+        let import = gettext("Import");
+        dialog.add_responses(&[("cancel", &cancel), ("import", &import)]);
+    }
     let manager = manager.clone();
     let list = list.clone();
     let status = status.clone();
-    let parent = parent.clone();
-    dialog.connect_response(move |dialog, response| {
-        let resolution = if response == gtk::ResponseType::Apply {
+    let parent_for_refresh = parent.clone();
+    choose_alert(parent, dialog, move |response| {
+        let resolution = if response == "keep-both" {
             let nonce = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
             Some(json!({"type": "keep-both", "new_id": format!("imported-{nonce}")}))
-        } else if response == gtk::ResponseType::Accept {
+        } else if response == "replace" || response == "import" {
             existing_revision.map_or_else(
                 || Some(json!({"type": "use-archive-id"})),
                 |revision| Some(json!({"type": "replace-existing", "expected_revision": revision})),
@@ -811,14 +834,12 @@ fn show_import_review(
             })) {
                 Ok(_) => {
                     status.set_text(&gettext("Profile import completed."));
-                    refresh_profiles(&manager, &list, &status, &parent);
+                    refresh_profiles(&manager, &list, &status, &parent_for_refresh);
                 }
                 Err(error) => status.set_text(&error),
             }
         }
-        dialog.close();
     });
-    dialog.present();
 }
 
 fn show_profile_history(
@@ -837,16 +858,23 @@ fn show_profile_history(
                 return;
             }
         };
-    let dialog = gtk::Dialog::builder()
-        .title(interpolate(
-            gettext("{name} history"),
-            &[("name", profile_name)],
-        ))
+    let title = interpolate(
+        gettext("{name} history"),
+        &[("name", profile_name)],
+    );
+    let window = gtk::Window::builder()
+        .title(title)
         .transient_for(parent)
         .modal(true)
         .default_width(520)
+        .default_height(480)
         .build();
-    dialog.add_button(&gettext("Close"), gtk::ResponseType::Close);
+    let content = GtkBox::new(Orientation::Vertical, 12);
+    content.set_margin_top(16);
+    content.set_margin_bottom(16);
+    content.set_margin_start(16);
+    content.set_margin_end(16);
+    let rows = GtkBox::new(Orientation::Vertical, 8);
     let items = history.as_array().cloned().unwrap_or_default();
     for item in items {
         let Some(revision) = item.get("revision").and_then(Value::as_u64) else {
@@ -878,13 +906,13 @@ fn show_profile_history(
             let manager = manager.clone();
             let status = status.clone();
             let profile_id = profile_id.to_owned();
-            let dialog_for_restore = dialog.clone();
+            let window_for_restore = window.clone();
             let parent = parent.clone();
             restore.connect_clicked(move |_| {
                 let manager = manager.clone();
                 let status = status.clone();
                 let id = profile_id.clone();
-                let history_dialog = dialog_for_restore.clone();
+                let history_window = window_for_restore.clone();
                 let parent = parent.clone();
                 confirm_action(
                     &parent,
@@ -900,7 +928,7 @@ fn show_profile_history(
                     })) {
                         Ok(_) => {
                             status.set_text(&gettext("Profile restored."));
-                            history_dialog.close();
+                            history_window.close();
                         }
                         Err(error) => status.set_text(&error),
                     },
@@ -908,10 +936,20 @@ fn show_profile_history(
             });
             row.append(&restore);
         }
-        dialog.content_area().append(&row);
+        rows.append(&row);
     }
-    dialog.connect_response(|dialog, _| dialog.close());
-    dialog.present();
+    let scrolled = ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&rows)
+        .build();
+    content.append(&scrolled);
+    let close = Button::with_label(&gettext("Close"));
+    let window_for_close = window.clone();
+    close.connect_clicked(move |_| window_for_close.close());
+    content.append(&close);
+    window.set_child(Some(&content));
+    window.present();
 }
 
 fn add_read_only_page(
@@ -940,20 +978,11 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
             "Set appearance, accessibility, and update preferences for this manager installation.",
         ),
     );
-    let appearance = ComboBoxText::new();
-    for (id, title) in [
-        ("system", gettext("System")),
-        ("light", gettext("Light")),
-        ("dark", gettext("Dark")),
-    ] {
-        appearance.append(Some(id), &title);
-    }
+    let appearance = localized_dropdown(&["System", "Light", "Dark"]);
     let scale = SpinButton::with_range(75.0, 200.0, 5.0);
     let high_contrast = CheckButton::with_label(&gettext("High contrast"));
     let reduced_motion = CheckButton::with_label(&gettext("Reduce motion"));
-    let update_channel = ComboBoxText::new();
-    update_channel.append(Some("stable"), &gettext("Stable"));
-    update_channel.append(Some("nightly"), &gettext("Nightly"));
+    let update_channel = localized_dropdown(&["Stable", "Nightly"]);
     let check_updates = CheckButton::with_label(&gettext("Check for updates at startup"));
     let automatic_download = CheckButton::with_label(&gettext("Download updates automatically"));
     let save = Button::with_label(&gettext("Save settings"));
@@ -965,7 +994,11 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
     match manager {
         Ok(manager) => match manager.request(json!({"type": "get-settings"})) {
             Ok(settings) => {
-                appearance.set_active_id(settings.get("appearance").and_then(Value::as_str));
+                set_dropdown_value(
+                    &appearance,
+                    &APPEARANCE_VALUES,
+                    settings.get("appearance").and_then(Value::as_str),
+                );
                 scale.set_value(
                     settings
                         .get("ui_scale_percent")
@@ -984,8 +1017,11 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
                 );
-                update_channel
-                    .set_active_id(settings.get("update_channel").and_then(Value::as_str));
+                set_dropdown_value(
+                    &update_channel,
+                    &UPDATE_CHANNEL_VALUES,
+                    settings.get("update_channel").and_then(Value::as_str),
+                );
                 check_updates.set_active(
                     settings
                         .get("check_for_updates_on_start")
@@ -1018,12 +1054,12 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
                 save.connect_clicked(move |_| {
                     let settings = json!({
                         "schema_version": 1,
-                        "appearance": appearance_for_save.active_id().map(|id| id.to_string()).unwrap_or_else(|| "system".to_owned()),
+                        "appearance": dropdown_value(&appearance_for_save, &APPEARANCE_VALUES, "system"),
                         "ui_scale_percent": scale_for_save.value_as_int(),
                         "locale": locale,
                         "high_contrast": contrast_for_save.is_active(),
                         "reduced_motion": motion_for_save.is_active(),
-                        "update_channel": channel_for_save.active_id().map(|id| id.to_string()).unwrap_or_else(|| "stable".to_owned()),
+                        "update_channel": dropdown_value(&channel_for_save, &UPDATE_CHANNEL_VALUES, "stable"),
                         "check_for_updates_on_start": check_for_save.is_active(),
                         "download_updates_automatically": download_for_save.is_active(),
                         "shortcuts": shortcuts
