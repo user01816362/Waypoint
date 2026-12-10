@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use waypoint_domain::{DomainError, Profile, ProfileId};
+use waypoint_domain::{DomainError, IdentifierError, Profile, ProfileId};
 
 const PROFILE_DOCUMENT_VERSION: u32 = 1;
 const ARCHIVE_FORMAT_VERSION: u32 = 1;
@@ -61,6 +61,7 @@ pub enum ProfileStoreError {
     Io(std::io::Error),
     Json(serde_json::Error),
     Domain(DomainError),
+    Identifier(IdentifierError),
     TooLarge { actual: u64, limit: u64 },
     TooManyProfiles,
     NotFound(ProfileId),
@@ -77,6 +78,7 @@ impl std::fmt::Display for ProfileStoreError {
             Self::Io(error) => write!(formatter, "profile storage failed: {error}"),
             Self::Json(error) => write!(formatter, "profile data is invalid: {error}"),
             Self::Domain(error) => write!(formatter, "profile data is invalid: {error}"),
+            Self::Identifier(error) => write!(formatter, "profile identity is invalid: {error}"),
             Self::TooLarge { actual, limit } => {
                 write!(
                     formatter,
@@ -125,6 +127,12 @@ impl From<serde_json::Error> for ProfileStoreError {
 impl From<DomainError> for ProfileStoreError {
     fn from(error: DomainError) -> Self {
         Self::Domain(error)
+    }
+}
+
+impl From<IdentifierError> for ProfileStoreError {
+    fn from(error: IdentifierError) -> Self {
+        Self::Identifier(error)
     }
 }
 
@@ -206,7 +214,7 @@ impl FileProfileStore {
             let name = entry.file_name().into_string().map_err(|_| {
                 ProfileStoreError::CorruptStore("profile directory name is not UTF-8".into())
             })?;
-            let id = ProfileId::new(name).map_err(ProfileStoreError::Domain)?;
+            let id = ProfileId::new(name)?;
             let latest = self.latest_revision(&id)?.ok_or_else(|| {
                 ProfileStoreError::CorruptStore(format!("profile directory {id} has no revisions"))
             })?;
@@ -712,7 +720,7 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, ProfileStor
         )));
     }
     ensure_size(metadata.len())?;
-    let mut file = File::open(path)?;
+    let file = File::open(path)?;
     let mut bytes = Vec::new();
     file.take(MAX_PROFILE_BYTES + 1).read_to_end(&mut bytes)?;
     ensure_size(bytes.len() as u64)?;
