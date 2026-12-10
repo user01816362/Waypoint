@@ -65,8 +65,8 @@ mkdir -p -- "$output_dir"
   || fail "package output directory must be empty to prevent stale artifacts: $output_dir"
 
 temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/waypoint-linux-package.XXXXXXXX")"
-appdir="$temp_dir/AppDir"
 workdir="$temp_dir/work"
+appdir="$workdir/AppDir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps" "$workdir"
 
 cleanup() {
