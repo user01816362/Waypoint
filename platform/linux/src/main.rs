@@ -454,8 +454,9 @@ fn refresh_profiles(
                     let list = list_for_duplicate.clone();
                     let status = status_for_duplicate.clone();
                     let window = window_for_duplicate.clone();
+                    let source_id = profile_id.clone();
                     ask_profile_name(&window_for_duplicate, &gettext("Duplicate profile"), &interpolate(gettext("{name} Copy"), &[("name", &profile_name)]), &gettext("Duplicate"), move |new_name| {
-                        match manager.request(json!({"type": "clone-profile", "source_id": profile_id, "name": new_name})) {
+                        match manager.request(json!({"type": "clone-profile", "source_id": source_id, "name": new_name})) {
                             Ok(_) => refresh_profiles(&manager, &list, &status, &window),
                             Err(error) => status.set_text(&error),
                         }
@@ -557,28 +558,56 @@ fn ask_profile_name(
     let entry = Entry::builder()
         .text(initial)
         .placeholder_text(&gettext("Profile name"))
-        .activates_default(true)
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(&gettext("Profile name"))]);
-    let dialog = AlertDialog::builder()
-        .heading(title)
-        .close_response("cancel")
-        .default_response("accept")
-        .extra_child(&entry)
+    let dialog = gtk::Window::builder()
+        .title(title)
+        .transient_for(parent)
+        .modal(true)
+        .default_width(420)
         .build();
-    dialog.add_responses(&[("cancel", &gettext("Cancel")), ("accept", action)]);
-    dialog.set_response_enabled("accept", !entry.text().trim().is_empty());
-    let weak_dialog = dialog.downgrade();
+    let content = GtkBox::new(Orientation::Vertical, 12);
+    content.set_margin_top(20);
+    content.set_margin_bottom(20);
+    content.set_margin_start(20);
+    content.set_margin_end(20);
+    let buttons = GtkBox::new(Orientation::Horizontal, 8);
+    buttons.set_halign(gtk::Align::End);
+    let cancel = Button::with_label(&gettext("Cancel"));
+    let accept = Button::with_label(action);
+    accept.set_sensitive(!entry.text().trim().is_empty());
+    buttons.append(&cancel);
+    buttons.append(&accept);
+    content.append(&entry);
+    content.append(&buttons);
+    dialog.set_child(Some(&content));
+
+    let accept_for_changed = accept.clone();
     entry.connect_changed(move |entry| {
-        if let Some(dialog) = weak_dialog.upgrade() {
-            dialog.set_response_enabled("accept", !entry.text().trim().is_empty());
-        }
+        accept_for_changed.set_sensitive(!entry.text().trim().is_empty());
     });
-    choose_alert(parent, dialog, move |response| {
-        if response == "accept" {
-            submit(entry.text().trim().to_owned());
+    let accept_for_activate = accept.clone();
+    entry.connect_activate(move |_| accept_for_activate.emit_clicked());
+
+    let submit = Rc::new(RefCell::new(Some(submit)));
+    let submit_for_accept = submit.clone();
+    let entry_for_accept = entry.clone();
+    let dialog_for_accept = dialog.clone();
+    accept.connect_clicked(move |_| {
+        let name = entry_for_accept.text().trim().to_owned();
+        if name.is_empty() {
+            return;
         }
+        let submit = submit_for_accept.borrow_mut().take();
+        if let Some(submit) = submit {
+            submit(name);
+        }
+        dialog_for_accept.close();
     });
+    let dialog_for_cancel = dialog.clone();
+    cancel.connect_clicked(move |_| dialog_for_cancel.close());
+    dialog.present();
+    entry.grab_focus();
 }
 
 fn confirm_action(
@@ -588,28 +617,40 @@ fn confirm_action(
     action: &str,
     confirm: impl FnOnce() + 'static,
 ) {
-    let dialog = AlertDialog::builder()
-        .heading(title)
-        .body(detail)
-        .close_response("cancel")
-        .default_response("confirm")
-        .build();
-    dialog.add_responses(&[("cancel", &gettext("Cancel")), ("confirm", action)]);
+    let buttons = [gettext("Cancel"), action.to_owned()];
+    let dialog = build_alert_dialog(title, detail, &buttons, 0);
     choose_alert(parent, dialog, move |response| {
-        if response == "confirm" {
+        if response == Some(1) {
             confirm();
         }
     });
 }
 
+fn build_alert_dialog(
+    title: &str,
+    detail: &str,
+    buttons: &[String],
+    default_button: i32,
+) -> AlertDialog {
+    let button_labels = buttons.iter().map(String::as_str).collect::<Vec<_>>();
+    let dialog = AlertDialog::builder()
+        .message(title)
+        .detail(detail)
+        .build();
+    dialog.set_buttons(&button_labels);
+    dialog.set_cancel_button(0);
+    dialog.set_default_button(default_button);
+    dialog
+}
+
 fn choose_alert(
     parent: &ApplicationWindow,
     dialog: AlertDialog,
-    completed: impl FnOnce(String) + 'static,
+    completed: impl FnOnce(Option<i32>) + 'static,
 ) {
     let parent = parent.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
-        let response = dialog.choose_future(Some(&parent)).await;
+        let response = dialog.choose_future(Some(&parent)).await.ok();
         completed(response);
     });
 }
@@ -708,9 +749,10 @@ fn import_profile(
     let manager = manager.clone();
     let list = list.clone();
     let status = status.clone();
-    let parent = parent.clone();
+    let parent_for_dialog = parent.clone();
+    let parent_for_callback = parent.clone();
     dialog.open(
-        Some(&parent),
+        Some(&parent_for_dialog),
         None::<&gtk::gio::Cancellable>,
         move |result| {
             let archive = match result {
@@ -733,7 +775,14 @@ fn import_profile(
                 .request(json!({"type": "preview-profile-import", "archive_json": archive}))
             {
                 Ok(preview) => {
-                    show_import_review(&parent, &manager, &list, &status, preview, archive)
+                    show_import_review(
+                        &parent_for_callback,
+                        &manager,
+                        &list,
+                        &status,
+                        preview,
+                        archive,
+                    )
                 }
                 Err(error) => status.set_text(&error),
             }
@@ -789,47 +838,35 @@ fn show_import_review(
         )
     };
     let heading = gettext("Review profile import");
-    let dialog = AlertDialog::builder()
-        .heading(&heading)
-        .body(detail)
-        .close_response("cancel")
-        .default_response(if existing_revision.is_some() {
-            "replace"
-        } else {
-            "import"
-        })
-        .build();
-    let cancel = gettext("Cancel");
-    if existing_revision.is_some() {
-        let keep_both = gettext("Keep both");
-        let replace = gettext("Replace existing");
-        dialog.add_responses(&[
-            ("cancel", &cancel),
-            ("keep-both", &keep_both),
-            ("replace", &replace),
-        ]);
+    let buttons = if existing_revision.is_some() {
+        vec![
+            gettext("Cancel"),
+            gettext("Keep both"),
+            gettext("Replace existing"),
+        ]
     } else {
-        let import = gettext("Import");
-        dialog.add_responses(&[("cancel", &cancel), ("import", &import)]);
-    }
+        vec![gettext("Cancel"), gettext("Import")]
+    };
+    let default_button = if existing_revision.is_some() { 0 } else { 1 };
+    let dialog = build_alert_dialog(&heading, &detail, &buttons, default_button);
     let manager = manager.clone();
     let list = list.clone();
     let status = status.clone();
     let parent_for_refresh = parent.clone();
     choose_alert(parent, dialog, move |response| {
-        let resolution = if response == "keep-both" {
-            let nonce = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            Some(json!({"type": "keep-both", "new_id": format!("imported-{nonce}")}))
-        } else if response == "replace" || response == "import" {
-            existing_revision.map_or_else(
-                || Some(json!({"type": "use-archive-id"})),
-                |revision| Some(json!({"type": "replace-existing", "expected_revision": revision})),
-            )
-        } else {
-            None
+        let resolution = match response {
+            Some(1) if existing_revision.is_some() => {
+                let nonce = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                Some(json!({"type": "keep-both", "new_id": format!("imported-{nonce}")}))
+            }
+            Some(2) if existing_revision.is_some() => existing_revision.map(|revision| {
+                json!({"type": "replace-existing", "expected_revision": revision})
+            }),
+            Some(1) if existing_revision.is_none() => Some(json!({"type": "use-archive-id"})),
+            _ => None,
         };
         if let Some(resolution) = resolution {
             match manager.request(json!({
