@@ -38,4 +38,4 @@ Each result records date, app commit, game build, OS version, CPU, runtime, load
 - Upload per-OS artifacts with commit, target triple, toolchain/SDK baseline, and compatibility-manifest digest.
 - Create an automatic nightly prerelease only after all required build jobs succeed and at least one release-supported compatibility cell is runtime-verified. Never publish a release from a docs-only run or a failed/partial required matrix.
 - Create a stable first release only from a version tag after the full release checklist passes. Keep nightly artifacts distinct from stable releases.
-- Update Rust dependencies and GitHub Actions through reviewed automated update PRs. Use stable toolchains/SDKs, keep lockfiles, and refresh platform baselines on a scheduled maintenance review; “latest” means latest stable and supported, never preview.
+- Update GitHub Actions through reviewed automated update PRs. Enable Cargo dependency updates after the workspace manifest exists. Use stable toolchains/SDKs, keep lockfiles, and refresh platform baselines on a scheduled maintenance review; “latest” means latest stable and supported, never preview.
