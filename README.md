@@ -17,6 +17,8 @@ The first game candidate is Hollow Knight: Silksong, based on the prior research
 
 ## Start here
 
+GitHub repository: [user01816362/Waypoint](https://github.com/user01816362/Waypoint). Hosted checks and release gates are defined in [the build workflow](.github/workflows/build.yml).
+
 - [Feature list](FEATURES.md): first-release features and acceptance conditions.
 - [First-release scope](docs/product/first-release-scope.md): product boundaries, initial target assumptions, and exclusions.
 - [Architecture](docs/architecture/overview.md): manager, Rust core, game adapter, and payload boundaries.
