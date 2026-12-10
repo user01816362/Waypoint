@@ -422,17 +422,17 @@ namespace winrt::WaypointWindows::implementation
                 if (action == L"rename")
                 {
                     name_box.Text(FromUtf8(selected->name));
-                    dialog.Title(Text(L"RenameProfileTitle"));
+                    dialog.Title(box_value(Text(L"RenameProfileTitle")));
                     dialog.PrimaryButtonText(Text(L"RenameProfileButton"));
                 }
                 else if (action == L"clone")
                 {
-                    dialog.Title(Text(L"CloneProfileTitle"));
+                    dialog.Title(box_value(Text(L"CloneProfileTitle")));
                     dialog.PrimaryButtonText(Text(L"CloneProfileButton"));
                 }
                 else
                 {
-                    dialog.Title(Text(L"CreateProfileTitle"));
+                    dialog.Title(box_value(Text(L"CreateProfileTitle")));
                     dialog.PrimaryButtonText(Text(L"CreateProfileButton"));
                 }
                 dialog.CloseButtonText(Text(L"CancelButton"));
@@ -487,9 +487,9 @@ namespace winrt::WaypointWindows::implementation
 
                 ContentDialog dialog;
                 dialog.XamlRoot(MainRoot().XamlRoot());
-                dialog.Title(has_conflict ? Text(L"ProfileImportConflictTitle") : Text(L"ImportProfileTitle"));
-                dialog.Content(Text(L"ImportProfilePreviewPrefix") + L" " + profile_name + L" · " +
-                    to_hstring(mod_count) + L" " + Text(L"ImportProfilePreviewSuffix"));
+                dialog.Title(box_value(has_conflict ? Text(L"ProfileImportConflictTitle") : Text(L"ImportProfileTitle")));
+                dialog.Content(box_value(Text(L"ImportProfilePreviewPrefix") + L" " + profile_name + L" · " +
+                    to_hstring(mod_count) + L" " + Text(L"ImportProfilePreviewSuffix")));
                 dialog.PrimaryButtonText(has_conflict ? Text(L"KeepBothButton") : Text(L"ImportProfileButton"));
                 if (has_conflict)
                 {
@@ -529,8 +529,8 @@ namespace winrt::WaypointWindows::implementation
                 {
                     ContentDialog confirm;
                     confirm.XamlRoot(MainRoot().XamlRoot());
-                    confirm.Title(Text(L"ReplaceProfileConfirmTitle"));
-                    confirm.Content(Text(L"ReplaceProfileConfirmDescription") + L" " + profile_name);
+                    confirm.Title(box_value(Text(L"ReplaceProfileConfirmTitle")));
+                    confirm.Content(box_value(Text(L"ReplaceProfileConfirmDescription") + L" " + profile_name));
                     confirm.PrimaryButtonText(Text(L"ReplaceProfileButton"));
                     confirm.CloseButtonText(Text(L"CancelButton"));
                     confirm.DefaultButton(ContentDialogButton::Close);
@@ -577,8 +577,8 @@ namespace winrt::WaypointWindows::implementation
             {
                 ContentDialog confirm;
                 confirm.XamlRoot(MainRoot().XamlRoot());
-                confirm.Title(Text(L"DeleteProfileTitle"));
-                confirm.Content(Text(L"DeleteProfileConfirmation") + L" " + FromUtf8(selected->name));
+                confirm.Title(box_value(Text(L"DeleteProfileTitle")));
+                confirm.Content(box_value(Text(L"DeleteProfileConfirmation") + L" " + FromUtf8(selected->name)));
                 confirm.PrimaryButtonText(Text(L"DeleteProfileButton"));
                 confirm.CloseButtonText(Text(L"CancelButton"));
                 confirm.DefaultButton(ContentDialogButton::Close);
@@ -621,7 +621,7 @@ namespace winrt::WaypointWindows::implementation
                 revision_picker.SelectedIndex(0);
                 ContentDialog choose_revision;
                 choose_revision.XamlRoot(MainRoot().XamlRoot());
-                choose_revision.Title(Text(L"RestoreProfileTitle"));
+                choose_revision.Title(box_value(Text(L"RestoreProfileTitle")));
                 choose_revision.Content(revision_picker);
                 choose_revision.PrimaryButtonText(Text(L"ContinueButton"));
                 choose_revision.CloseButtonText(Text(L"CancelButton"));
@@ -636,8 +636,8 @@ namespace winrt::WaypointWindows::implementation
                 }
                 ContentDialog confirm;
                 confirm.XamlRoot(MainRoot().XamlRoot());
-                confirm.Title(Text(L"RestoreProfileConfirmTitle"));
-                confirm.Content(Text(L"RestoreProfileConfirmDescription"));
+                confirm.Title(box_value(Text(L"RestoreProfileConfirmTitle")));
+                confirm.Content(box_value(Text(L"RestoreProfileConfirmDescription")));
                 confirm.PrimaryButtonText(Text(L"RestoreProfileButton"));
                 confirm.CloseButtonText(Text(L"CancelButton"));
                 confirm.DefaultButton(ContentDialogButton::Close);
