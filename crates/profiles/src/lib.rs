@@ -608,9 +608,8 @@ impl FileProfileStore {
                     "too many profile revisions".into(),
                 ));
             }
-            latest_revision = Some(latest_revision.map_or(revision, |current: u64| {
-                current.max(revision)
-            }));
+            latest_revision =
+                Some(latest_revision.map_or(revision, |current: u64| current.max(revision)));
         }
         latest_revision
             .map(|revision| {
@@ -1002,7 +1001,10 @@ mod tests {
         let history = store.history(&id).expect("read recent history");
         assert_eq!(history.len(), MAX_PROFILE_HISTORY_REVISIONS);
         assert!(history[0].revision > 1);
-        assert_eq!(store.get(&id).expect("read latest").1, (MAX_PROFILE_HISTORY_REVISIONS + 5) as u64);
+        assert_eq!(
+            store.get(&id).expect("read latest").1,
+            (MAX_PROFILE_HISTORY_REVISIONS + 5) as u64
+        );
     }
 
     #[test]

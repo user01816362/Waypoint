@@ -1444,17 +1444,21 @@ mod tests {
         fs::rename(&committed.installed_directory, &pending).expect("quarantine uninstall");
 
         assert_eq!(
-            store.pending_operations().expect("list recovery operations"),
+            store
+                .pending_operations()
+                .expect("list recovery operations"),
             vec![operation_id.clone()]
         );
         store
             .restore_pending_uninstall(&operation_id)
             .expect("restore intact package");
         assert!(committed.installed_directory.join("mod.json").is_file());
-        assert!(store
-            .pending_operations()
-            .expect("list remaining recovery operations")
-            .is_empty());
+        assert!(
+            store
+                .pending_operations()
+                .expect("list remaining recovery operations")
+                .is_empty()
+        );
         fs::remove_dir_all(root).expect("clean test data");
     }
 }

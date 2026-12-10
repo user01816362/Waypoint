@@ -64,11 +64,14 @@ impl RedactionRules {
             .filter_map(|name| std::env::var_os(name))
             .map(|value| value.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
-        if let (Some(drive), Some(path)) = (
-            std::env::var_os("HOMEDRIVE"),
-            std::env::var_os("HOMEPATH"),
-        ) {
-            values.push(format!("{}{}", drive.to_string_lossy(), path.to_string_lossy()));
+        if let (Some(drive), Some(path)) =
+            (std::env::var_os("HOMEDRIVE"), std::env::var_os("HOMEPATH"))
+        {
+            values.push(format!(
+                "{}{}",
+                drive.to_string_lossy(),
+                path.to_string_lossy()
+            ));
         }
         Self::new(values)
     }
@@ -537,11 +540,8 @@ mod tests {
             )
             .expect("record private path");
         }
-        let log = DiagnosticLog::open(
-            &root,
-            RedactionRules::new(["/private/user".to_owned()]),
-        )
-        .expect("reload with redaction rules");
+        let log = DiagnosticLog::open(&root, RedactionRules::new(["/private/user".to_owned()]))
+            .expect("reload with redaction rules");
         let preview = log.preview_bundle().expect("preview redacted bundle");
         let bundle = String::from_utf8_lossy(preview.save_bytes());
         assert!(!bundle.contains("/private/user"));

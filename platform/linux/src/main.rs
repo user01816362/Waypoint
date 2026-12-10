@@ -197,12 +197,14 @@ fn add_library_page(
                 confirm_action(
                     &parent,
                     &gettext("Reset setup?"),
-                    &gettext("This resets onboarding only. Profiles and game files are not changed."),
+                    &gettext(
+                        "This resets onboarding only. Profiles and game files are not changed.",
+                    ),
                     &gettext("Reset setup"),
                     move || match manager.request(json!({"type": "reset-onboarding"})) {
                         Ok(_) => refresh_onboarding(&manager, &status),
                         Err(error) => status.set_text(&error),
-                    }
+                    },
                 );
             });
             setup_actions.append(&reset);
@@ -340,7 +342,11 @@ fn refresh_profiles(
                 return;
             };
             status.set_text(&interpolate(
-                ngettext("{count} profile", "{count} profiles", plural_count(profiles.len())),
+                ngettext(
+                    "{count} profile",
+                    "{count} profiles",
+                    plural_count(profiles.len()),
+                ),
                 &[("count", &profiles.len().to_string())],
             ));
             for profile in profiles {
@@ -617,7 +623,10 @@ fn plural_count_u64(count: u64) -> u32 {
 }
 
 fn localized_dropdown(labels: &[&str]) -> DropDown {
-    let localized = labels.iter().map(|label| gettext(label)).collect::<Vec<_>>();
+    let localized = labels
+        .iter()
+        .map(|label| gettext(label))
+        .collect::<Vec<_>>();
     let references = localized.iter().map(String::as_str).collect::<Vec<_>>();
     DropDown::from_strings(&references)
 }
@@ -858,10 +867,7 @@ fn show_profile_history(
                 return;
             }
         };
-    let title = interpolate(
-        gettext("{name} history"),
-        &[("name", profile_name)],
-    );
+    let title = interpolate(gettext("{name} history"), &[("name", profile_name)]);
     let window = gtk::Window::builder()
         .title(title)
         .transient_for(parent)

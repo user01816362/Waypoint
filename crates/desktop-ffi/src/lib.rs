@@ -195,11 +195,9 @@ impl CoreState {
             FileProfileStore::open(root.join("profiles")).map_err(|error| error.to_string())?;
         let settings =
             SettingsStore::open(root.join("settings")).map_err(|error| error.to_string())?;
-        let diagnostics = DiagnosticLog::open(
-            root.join("diagnostics"),
-            RedactionRules::for_current_user(),
-        )
-        .map_err(|error| error.to_string())?;
+        let diagnostics =
+            DiagnosticLog::open(root.join("diagnostics"), RedactionRules::for_current_user())
+                .map_err(|error| error.to_string())?;
         let onboarding_path = root.join("onboarding.json");
         let onboarding = load_onboarding(&onboarding_path)?;
         Ok(Self {
