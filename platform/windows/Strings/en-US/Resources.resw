@@ -100,7 +100,7 @@
   <data name="ProfileImportConflictTitle" xml:space="preserve"><value>A profile with this ID already exists</value></data>
   <data name="ImportProfilePreviewPrefix" xml:space="preserve"><value>Import profile</value></data>
   <data name="ImportProfilePreviewSuffix" xml:space="preserve"><value>mods after reviewing this archive</value></data>
-  <data name="ImportProfileButton" xml:space="preserve"><value>Import profile</value></data>
+  <data name="ImportProfileConfirmButton" xml:space="preserve"><value>Import profile</value></data>
   <data name="KeepBothButton" xml:space="preserve"><value>Keep both</value></data>
   <data name="ReplaceProfileButton" xml:space="preserve"><value>Replace existing</value></data>
   <data name="ReplaceProfileConfirmTitle" xml:space="preserve"><value>Replace the existing profile?</value></data>

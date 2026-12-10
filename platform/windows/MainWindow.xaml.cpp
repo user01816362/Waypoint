@@ -490,7 +490,7 @@ namespace winrt::WaypointWindows::implementation
                 dialog.Title(box_value(has_conflict ? Text(L"ProfileImportConflictTitle") : Text(L"ImportProfileTitle")));
                 dialog.Content(box_value(Text(L"ImportProfilePreviewPrefix") + L" " + profile_name + L" · " +
                     to_hstring(mod_count) + L" " + Text(L"ImportProfilePreviewSuffix")));
-                dialog.PrimaryButtonText(has_conflict ? Text(L"KeepBothButton") : Text(L"ImportProfileButton"));
+                dialog.PrimaryButtonText(has_conflict ? Text(L"KeepBothButton") : Text(L"ImportProfileConfirmButton"));
                 if (has_conflict)
                 {
                     dialog.SecondaryButtonText(Text(L"ReplaceProfileButton"));
