@@ -201,7 +201,7 @@ impl UpdateChecker {
             }
             let (version, nightly_run) = match channel {
                 UpdateChannel::Stable if !release.prerelease => {
-                    let Some(version) = parse_stable_version(&release.tag_name) else {
+                    let Some(version) = parse_stable_tag(&release.tag_name) else {
                         continue;
                     };
                     if installed_semver
@@ -357,7 +357,11 @@ impl UpdateChecker {
     }
 }
 
-fn parse_stable_version(tag: &str) -> Option<SemanticVersion> {
+fn parse_stable_version(version: &str) -> Option<SemanticVersion> {
+    SemanticVersion::parse(version).ok()
+}
+
+fn parse_stable_tag(tag: &str) -> Option<SemanticVersion> {
     SemanticVersion::parse(tag.strip_prefix('v')?).ok()
 }
 
@@ -379,7 +383,7 @@ fn parse_nightly_run(tag: &str) -> Option<u64> {
 
 fn validate_release_tag(tag: &str, channel: UpdateChannel) -> Result<(), UpdateError> {
     let valid = match channel {
-        UpdateChannel::Stable => parse_stable_version(tag).is_some(),
+        UpdateChannel::Stable => parse_stable_tag(tag).is_some(),
         UpdateChannel::Nightly => parse_nightly_run(tag).is_some(),
     };
     if valid {
