@@ -392,11 +392,9 @@ fn validate_release_tag(tag: &str, channel: UpdateChannel) -> Result<(), UpdateE
 fn validate_target(target: &str) -> Result<(), UpdateError> {
     if target.is_empty()
         || target.len() > 64
-        || !target
-            .bytes()
-            .all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
-            })
+        || !target.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
+        })
     {
         return Err(UpdateError::InvalidTarget);
     }
