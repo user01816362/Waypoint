@@ -358,7 +358,7 @@ impl UpdateChecker {
 }
 
 fn parse_stable_version(tag: &str) -> Option<SemanticVersion> {
-    SemanticVersion::parse(tag.strip_prefix('v')?)
+    SemanticVersion::parse(tag.strip_prefix('v')?).ok()
 }
 
 fn parse_nightly_run(tag: &str) -> Option<u64> {
