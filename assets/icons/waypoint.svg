@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Waypoint</title>
+  <desc id="desc">A route leading to a compass waypoint.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#172D49" />
+      <stop offset="1" stop-color="#0A1728" />
+    </linearGradient>
+    <linearGradient id="route" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#48D6C8" />
+      <stop offset="1" stop-color="#79F0D5" />
+    </linearGradient>
+    <filter id="soft-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#020914" flood-opacity=".35" />
+    </filter>
+  </defs>
+  <rect x="48" y="48" width="928" height="928" rx="220" fill="url(#background)" />
+  <circle cx="512" cy="512" r="342" fill="none" stroke="#FFFFFF" stroke-opacity=".10" stroke-width="12" />
+  <circle cx="512" cy="512" r="270" fill="none" stroke="#FFFFFF" stroke-opacity=".07" stroke-width="4" />
+  <path d="M278 748 C330 690 371 637 416 582 C457 532 489 491 532 444 C578 394 632 338 724 256" fill="none" stroke="#0A1728" stroke-opacity=".5" stroke-linecap="round" stroke-width="62" />
+  <path d="M278 748 C330 690 371 637 416 582 C457 532 489 491 532 444 C578 394 632 338 724 256" fill="none" stroke="url(#route)" stroke-linecap="round" stroke-width="38" />
+  <circle cx="286" cy="739" r="48" fill="#48D6C8" stroke="#D7FFF5" stroke-width="12" />
+  <circle cx="412" cy="587" r="31" fill="#D7FFF5" />
+  <g filter="url(#soft-shadow)">
+    <path d="M731 217 L802 388 L635 322 Z" fill="#FFB86B" />
+    <path d="M731 217 L635 322 L802 388 Z" fill="#FF8D7D" />
+    <circle cx="731" cy="322" r="40" fill="#F8FBFF" stroke="#172D49" stroke-width="14" />
+  </g>
+</svg>
