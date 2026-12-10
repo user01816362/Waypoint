@@ -18,7 +18,11 @@ pub struct IdentifierError {
 
 impl fmt::Display for IdentifierError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "invalid {} identifier {:?}", self.kind, self.value)
+        write!(
+            formatter,
+            "invalid {} identifier {:?}",
+            self.kind, self.value
+        )
     }
 }
 
@@ -38,14 +42,11 @@ macro_rules! identifier_type {
                     && (value.as_bytes()[0].is_ascii_lowercase()
                         || value.as_bytes()[0].is_ascii_digit());
                 let valid = valid
-                    && value
-                        .bytes()
-                        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_.".contains(&byte));
-                if !valid {
-                    return Err(IdentifierError {
-                        kind: $kind,
-                        value,
+                    && value.bytes().all(|byte| {
+                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_.".contains(&byte)
                     });
+                if !valid {
+                    return Err(IdentifierError { kind: $kind, value });
                 }
                 Ok(Self(value))
             }
@@ -134,14 +135,24 @@ pub enum DomainError {
 impl fmt::Display for DomainError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidVersion => formatter.write_str("version is empty or contains unsafe characters"),
-            Self::InvalidProfileName => formatter.write_str("profile name must contain 1 to 80 visible characters"),
+            Self::InvalidVersion => {
+                formatter.write_str("version is empty or contains unsafe characters")
+            }
+            Self::InvalidProfileName => {
+                formatter.write_str("profile name must contain 1 to 80 visible characters")
+            }
             Self::InvalidProfileData(reason) => write!(formatter, "invalid profile: {reason}"),
-            Self::InvalidRelativePath => formatter.write_str("asset path must be a safe relative slash-separated path"),
-            Self::InvalidDigest => formatter.write_str("SHA-256 digest must contain 64 hexadecimal characters"),
+            Self::InvalidRelativePath => {
+                formatter.write_str("asset path must be a safe relative slash-separated path")
+            }
+            Self::InvalidDigest => {
+                formatter.write_str("SHA-256 digest must contain 64 hexadecimal characters")
+            }
             Self::UnknownPackage => formatter.write_str("package is not present in the profile"),
             Self::DuplicatePackage => formatter.write_str("profile contains a duplicate package"),
-            Self::InvalidLoadOrder => formatter.write_str("load order must list each enabled package exactly once"),
+            Self::InvalidLoadOrder => {
+                formatter.write_str("load order must list each enabled package exactly once")
+            }
         }
     }
 }
@@ -151,8 +162,13 @@ impl std::error::Error for DomainError {}
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PackageSource {
-    Catalog { catalog_id: CatalogId },
-    Local { sha256: String, original_filename: String },
+    Catalog {
+        catalog_id: CatalogId,
+    },
+    Local {
+        sha256: String,
+        original_filename: String,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -203,20 +219,27 @@ impl Profile {
 
     pub fn validate(&self) -> Result<(), DomainError> {
         if self.schema_version != PROFILE_SCHEMA_VERSION {
-            return Err(DomainError::InvalidProfileData("unsupported schema version"));
+            return Err(DomainError::InvalidProfileData(
+                "unsupported schema version",
+            ));
         }
         validate_profile_name(&self.name)?;
 
         for (package_id, entry) in &self.mods {
-            Version::new(entry.version.as_str()).map_err(|_| {
-                DomainError::InvalidProfileData("package has an invalid version")
-            })?;
-            if entry.dependencies.iter().any(|dependency| dependency == package_id) {
+            Version::new(entry.version.as_str())
+                .map_err(|_| DomainError::InvalidProfileData("package has an invalid version"))?;
+            if entry
+                .dependencies
+                .iter()
+                .any(|dependency| dependency == package_id)
+            {
                 return Err(DomainError::InvalidProfileData("package depends on itself"));
             }
             let dependencies: BTreeSet<_> = entry.dependencies.iter().collect();
             if dependencies.len() != entry.dependencies.len() {
-                return Err(DomainError::InvalidProfileData("package has duplicate dependencies"));
+                return Err(DomainError::InvalidProfileData(
+                    "package has duplicate dependencies",
+                ));
             }
             if let Some(version) = &entry.pinned_version {
                 Version::new(version.as_str()).map_err(|_| {
@@ -228,7 +251,11 @@ impl Profile {
                     DomainError::InvalidProfileData("package has an invalid ignored version")
                 })?;
             }
-            if let PackageSource::Local { sha256, original_filename } = &entry.source {
+            if let PackageSource::Local {
+                sha256,
+                original_filename,
+            } = &entry.source
+            {
                 validate_sha256(sha256)?;
                 if original_filename.is_empty()
                     || original_filename.len() > 255
@@ -236,7 +263,9 @@ impl Profile {
                         .chars()
                         .any(|character| matches!(character, '/' | '\\' | '\0'))
                 {
-                    return Err(DomainError::InvalidProfileData("local package filename is invalid"));
+                    return Err(DomainError::InvalidProfileData(
+                        "local package filename is invalid",
+                    ));
                 }
             }
         }
@@ -255,7 +284,9 @@ impl Profile {
             validate_relative_path(&asset.relative_path)?;
             validate_sha256(&asset.sha256)?;
             if !paths.insert(&asset.relative_path) {
-                return Err(DomainError::InvalidProfileData("duplicate local asset path"));
+                return Err(DomainError::InvalidProfileData(
+                    "duplicate local asset path",
+                ));
             }
         }
         Ok(())
@@ -271,8 +302,15 @@ impl Profile {
         }
     }
 
-    pub fn set_enabled(&mut self, package_id: &PackageId, enabled: bool) -> Result<(), DomainError> {
-        let entry = self.mods.get_mut(package_id).ok_or(DomainError::UnknownPackage)?;
+    pub fn set_enabled(
+        &mut self,
+        package_id: &PackageId,
+        enabled: bool,
+    ) -> Result<(), DomainError> {
+        let entry = self
+            .mods
+            .get_mut(package_id)
+            .ok_or(DomainError::UnknownPackage)?;
         entry.enabled = enabled;
         if enabled {
             if !self.load_order.contains(package_id) {
@@ -303,7 +341,9 @@ impl Profile {
             return Err(DomainError::UnknownPackage);
         }
         self.load_order.retain(|id| id != package_id);
-        self.mods.remove(package_id).ok_or(DomainError::UnknownPackage)
+        self.mods
+            .remove(package_id)
+            .ok_or(DomainError::UnknownPackage)
     }
 
     pub fn set_mod_config(
@@ -334,7 +374,9 @@ pub fn validate_relative_path(path: &str) -> Result<(), DomainError> {
         || path
             .chars()
             .any(|character| matches!(character, '\\' | ':' | '\0'))
-        || path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
     {
         return Err(DomainError::InvalidRelativePath);
     }
@@ -378,11 +420,8 @@ mod tests {
 
     #[test]
     fn profile_load_order_tracks_enabled_packages() {
-        let mut profile = Profile::new(
-            ProfileId::new("daily").expect("valid ID"),
-            "Daily",
-        )
-        .expect("valid profile");
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
         let id = package_id("example-mod");
         profile.upsert_mod(id.clone(), entry(true));
         profile.validate().expect("valid enabled profile");
@@ -393,11 +432,8 @@ mod tests {
 
     #[test]
     fn profile_rejects_order_with_missing_or_duplicate_packages() {
-        let mut profile = Profile::new(
-            ProfileId::new("daily").expect("valid ID"),
-            "Daily",
-        )
-        .expect("valid profile");
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
         let id = package_id("example-mod");
         profile.upsert_mod(id.clone(), entry(true));
         assert!(profile.set_load_order(vec![id.clone(), id]).is_err());
@@ -405,15 +441,12 @@ mod tests {
 
     #[test]
     fn profile_preserves_unknown_config_fields() {
-        let mut profile = Profile::new(
-            ProfileId::new("daily").expect("valid ID"),
-            "Daily",
-        )
-        .expect("valid profile");
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
         let id = package_id("example-mod");
         profile.upsert_mod(id.clone(), entry(false));
-        let config: serde_json::Value = serde_json::from_str(r#"{"known":true,"future":{"x":1}}"#)
-            .expect("valid JSON");
+        let config: serde_json::Value =
+            serde_json::from_str(r#"{"known":true,"future":{"x":1}}"#).expect("valid JSON");
         profile.mod_config.insert(id, config.clone());
         let encoded = serde_json::to_vec(&profile).expect("profile serializes");
         let decoded: Profile = serde_json::from_slice(&encoded).expect("profile deserializes");
@@ -422,11 +455,8 @@ mod tests {
 
     #[test]
     fn profile_rejects_unsafe_asset_paths_and_invalid_hashes() {
-        let mut profile = Profile::new(
-            ProfileId::new("daily").expect("valid ID"),
-            "Daily",
-        )
-        .expect("valid profile");
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
         profile.assets.push(ProfileAsset {
             relative_path: "../../save.dat".to_owned(),
             sha256: "0".repeat(64),

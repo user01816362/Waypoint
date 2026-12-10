@@ -78,18 +78,32 @@ impl std::fmt::Display for ProfileStoreError {
             Self::Json(error) => write!(formatter, "profile data is invalid: {error}"),
             Self::Domain(error) => write!(formatter, "profile data is invalid: {error}"),
             Self::TooLarge { actual, limit } => {
-                write!(formatter, "profile data is {actual} bytes; limit is {limit}")
+                write!(
+                    formatter,
+                    "profile data is {actual} bytes; limit is {limit}"
+                )
             }
-            Self::TooManyProfiles => formatter.write_str("profile storage contains too many profiles"),
+            Self::TooManyProfiles => {
+                formatter.write_str("profile storage contains too many profiles")
+            }
             Self::NotFound(id) => write!(formatter, "profile {id} was not found"),
             Self::AlreadyExists(id) => write!(formatter, "profile {id} already exists"),
             Self::RevisionConflict { expected, actual } => write!(
                 formatter,
                 "profile changed since it was opened (expected revision {expected}, current revision {actual})"
             ),
-            Self::InvalidResolution(reason) => write!(formatter, "profile import needs an explicit resolution: {reason}"),
-            Self::CorruptStore(reason) => write!(formatter, "profile storage is inconsistent: {reason}"),
-            Self::SymlinkRejected(path) => write!(formatter, "profile storage contains a symbolic link: {}", path.display()),
+            Self::InvalidResolution(reason) => write!(
+                formatter,
+                "profile import needs an explicit resolution: {reason}"
+            ),
+            Self::CorruptStore(reason) => {
+                write!(formatter, "profile storage is inconsistent: {reason}")
+            }
+            Self::SymlinkRejected(path) => write!(
+                formatter,
+                "profile storage contains a symbolic link: {}",
+                path.display()
+            ),
         }
     }
 }
@@ -189,16 +203,16 @@ impl FileProfileStore {
             if profile_directory_count > MAX_PROFILE_COUNT {
                 return Err(ProfileStoreError::TooManyProfiles);
             }
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|_| ProfileStoreError::CorruptStore("profile directory name is not UTF-8".into()))?;
+            let name = entry.file_name().into_string().map_err(|_| {
+                ProfileStoreError::CorruptStore("profile directory name is not UTF-8".into())
+            })?;
             let id = ProfileId::new(name).map_err(ProfileStoreError::Domain)?;
             let latest = self.latest_revision(&id)?.ok_or_else(|| {
                 ProfileStoreError::CorruptStore(format!("profile directory {id} has no revisions"))
             })?;
             if let ProfileRevisionState::Present(profile) = latest.state {
-                let enabled_package_count = profile.mods.values().filter(|entry| entry.enabled).count();
+                let enabled_package_count =
+                    profile.mods.values().filter(|entry| entry.enabled).count();
                 summaries.push(ProfileSummary {
                     id: profile.id.clone(),
                     name: profile.name,
@@ -214,7 +228,9 @@ impl FileProfileStore {
     }
 
     pub fn get(&self, id: &ProfileId) -> Result<(Profile, u64), ProfileStoreError> {
-        let latest = self.latest_revision(id)?.ok_or_else(|| ProfileStoreError::NotFound(id.clone()))?;
+        let latest = self
+            .latest_revision(id)?
+            .ok_or_else(|| ProfileStoreError::NotFound(id.clone()))?;
         match latest.state {
             ProfileRevisionState::Present(profile) => Ok((profile, latest.revision)),
             ProfileRevisionState::Deleted => Err(ProfileStoreError::NotFound(id.clone())),
@@ -254,7 +270,9 @@ impl FileProfileStore {
     pub fn save(&self, profile: Profile, expected_revision: u64) -> Result<u64, ProfileStoreError> {
         profile.validate()?;
         let id = profile.id.clone();
-        let latest = self.latest_revision(&id)?.ok_or_else(|| ProfileStoreError::NotFound(id.clone()))?;
+        let latest = self
+            .latest_revision(&id)?
+            .ok_or_else(|| ProfileStoreError::NotFound(id.clone()))?;
         if latest.revision != expected_revision {
             return Err(ProfileStoreError::RevisionConflict {
                 expected: expected_revision,
@@ -288,7 +306,9 @@ impl FileProfileStore {
     }
 
     pub fn delete(&self, id: &ProfileId, expected_revision: u64) -> Result<u64, ProfileStoreError> {
-        let latest = self.latest_revision(id)?.ok_or_else(|| ProfileStoreError::NotFound(id.clone()))?;
+        let latest = self
+            .latest_revision(id)?
+            .ok_or_else(|| ProfileStoreError::NotFound(id.clone()))?;
         if latest.revision != expected_revision {
             return Err(ProfileStoreError::RevisionConflict {
                 expected: expected_revision,
@@ -343,7 +363,9 @@ impl FileProfileStore {
         ensure_size(bytes.len() as u64)?;
         let archive: ProfileArchive = serde_json::from_slice(bytes)?;
         if archive.format_version != ARCHIVE_FORMAT_VERSION {
-            return Err(ProfileStoreError::CorruptStore("unsupported profile archive version".into()));
+            return Err(ProfileStoreError::CorruptStore(
+                "unsupported profile archive version".into(),
+            ));
         }
         archive.profile.validate()?;
         let existing_revision = self
@@ -429,7 +451,9 @@ impl FileProfileStore {
                 continue;
             };
             if history.len() >= MAX_REVISION_FILES {
-                return Err(ProfileStoreError::CorruptStore("too many profile revisions".into()));
+                return Err(ProfileStoreError::CorruptStore(
+                    "too many profile revisions".into(),
+                ));
             }
             let record = self.read_revision_file(id, revision)?;
             history.push(ProfileHistoryEntry {
@@ -447,7 +471,9 @@ impl FileProfileStore {
         source_revision: u64,
         expected_current_revision: u64,
     ) -> Result<u64, ProfileStoreError> {
-        let current = self.latest_revision(id)?.ok_or_else(|| ProfileStoreError::NotFound(id.clone()))?;
+        let current = self
+            .latest_revision(id)?
+            .ok_or_else(|| ProfileStoreError::NotFound(id.clone()))?;
         if current.revision != expected_current_revision {
             return Err(ProfileStoreError::RevisionConflict {
                 expected: expected_current_revision,
@@ -456,7 +482,9 @@ impl FileProfileStore {
         }
         let previous = self.read_revision_file(id, source_revision)?;
         let ProfileRevisionState::Present(profile) = previous.state else {
-            return Err(ProfileStoreError::InvalidResolution("cannot restore a deleted revision"));
+            return Err(ProfileStoreError::InvalidResolution(
+                "cannot restore a deleted revision",
+            ));
         };
         let next = expected_current_revision.checked_add(1).ok_or_else(|| {
             ProfileStoreError::CorruptStore("profile revision counter overflowed".into())
@@ -483,20 +511,30 @@ impl FileProfileStore {
             };
             count += 1;
             if count > MAX_REVISION_FILES {
-                return Err(ProfileStoreError::CorruptStore("too many active-profile records".into()));
+                return Err(ProfileStoreError::CorruptStore(
+                    "too many active-profile records".into(),
+                ));
             }
             let record: ActiveSelection = read_json(&entry.path())?;
             if record.document_version != PROFILE_DOCUMENT_VERSION || record.sequence != sequence {
-                return Err(ProfileStoreError::CorruptStore("invalid active-profile record".into()));
+                return Err(ProfileStoreError::CorruptStore(
+                    "invalid active-profile record".into(),
+                ));
             }
-            if latest.as_ref().is_none_or(|current| current.sequence < sequence) {
+            if latest
+                .as_ref()
+                .is_none_or(|current| current.sequence < sequence)
+            {
                 latest = Some(record);
             }
         }
         Ok(latest.and_then(|selection| selection.profile_id))
     }
 
-    fn write_active_selection(&self, profile_id: Option<ProfileId>) -> Result<(), ProfileStoreError> {
+    fn write_active_selection(
+        &self,
+        profile_id: Option<ProfileId>,
+    ) -> Result<(), ProfileStoreError> {
         let sequence = self.next_selection_sequence()?;
         let record = ActiveSelection {
             document_version: PROFILE_DOCUMENT_VERSION,
@@ -521,7 +559,9 @@ impl FileProfileStore {
             if let Some(sequence) = selection_sequence_from_filename(&entry.file_name())? {
                 count += 1;
                 if count > MAX_REVISION_FILES {
-                    return Err(ProfileStoreError::CorruptStore("too many active-profile records".into()));
+                    return Err(ProfileStoreError::CorruptStore(
+                        "too many active-profile records".into(),
+                    ));
                 }
                 maximum = maximum.max(sequence);
             }
@@ -548,10 +588,15 @@ impl FileProfileStore {
             };
             count += 1;
             if count > MAX_REVISION_FILES {
-                return Err(ProfileStoreError::CorruptStore("too many profile revisions".into()));
+                return Err(ProfileStoreError::CorruptStore(
+                    "too many profile revisions".into(),
+                ));
             }
             let record = self.read_revision_file(id, revision)?;
-            if latest.as_ref().is_none_or(|current| current.revision < revision) {
+            if latest
+                .as_ref()
+                .is_none_or(|current| current.revision < revision)
+            {
                 latest = Some(LatestRevision {
                     revision,
                     state: record.state,
@@ -600,11 +645,15 @@ impl FileProfileStore {
             return Err(ProfileStoreError::SymlinkRejected(path));
         }
         if !metadata.is_dir() {
-            return Err(ProfileStoreError::CorruptStore("profile path is not a directory".into()));
+            return Err(ProfileStoreError::CorruptStore(
+                "profile path is not a directory".into(),
+            ));
         }
         let canonical = fs::canonicalize(&path)?;
         if !canonical.starts_with(&self.root) {
-            return Err(ProfileStoreError::CorruptStore("profile path escaped the profile store".into()));
+            return Err(ProfileStoreError::CorruptStore(
+                "profile path escaped the profile store".into(),
+            ));
         }
         Ok(canonical)
     }
@@ -636,11 +685,17 @@ fn ensure_child_directory(root: &Path, name: &str) -> Result<PathBuf, ProfileSto
         return Err(ProfileStoreError::SymlinkRejected(path));
     }
     if !metadata.is_dir() {
-        return Err(ProfileStoreError::CorruptStore(format!("{} is not a directory", path.display())));
+        return Err(ProfileStoreError::CorruptStore(format!(
+            "{} is not a directory",
+            path.display()
+        )));
     }
     let canonical = fs::canonicalize(&path)?;
     if !canonical.starts_with(root) {
-        return Err(ProfileStoreError::CorruptStore(format!("{} escaped the profile store", path.display())));
+        return Err(ProfileStoreError::CorruptStore(format!(
+            "{} escaped the profile store",
+            path.display()
+        )));
     }
     Ok(canonical)
 }
@@ -651,7 +706,10 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, ProfileStor
         return Err(ProfileStoreError::SymlinkRejected(path.to_path_buf()));
     }
     if !metadata.is_file() {
-        return Err(ProfileStoreError::CorruptStore(format!("{} is not a regular file", path.display())));
+        return Err(ProfileStoreError::CorruptStore(format!(
+            "{} is not a regular file",
+            path.display()
+        )));
     }
     ensure_size(metadata.len())?;
     let mut file = File::open(path)?;
@@ -731,7 +789,9 @@ fn revision_from_filename(name: &std::ffi::OsStr) -> Result<Option<u64>, Profile
         .map_err(|_| ProfileStoreError::CorruptStore("profile revision filename is invalid".into()))
 }
 
-fn selection_sequence_from_filename(name: &std::ffi::OsStr) -> Result<Option<u64>, ProfileStoreError> {
+fn selection_sequence_from_filename(
+    name: &std::ffi::OsStr,
+) -> Result<Option<u64>, ProfileStoreError> {
     let Some(name) = name.to_str() else {
         return Ok(None);
     };
@@ -828,7 +888,9 @@ mod tests {
         let (imported_id, revision) = store
             .commit_import(
                 preview,
-                ImportResolution::ReplaceExisting { expected_revision: 1 },
+                ImportResolution::ReplaceExisting {
+                    expected_revision: 1,
+                },
             )
             .expect("explicit replace");
         assert_eq!(imported_id, id);
@@ -841,7 +903,9 @@ mod tests {
         let directory = TestDirectory::new();
         let store = store(&directory);
         store.create(profile("main", "Original")).expect("create");
-        let archive = store.export(&ProfileId::new("main").expect("valid ID")).expect("export");
+        let archive = store
+            .export(&ProfileId::new("main").expect("valid ID"))
+            .expect("export");
         let preview = store.preview_import(&archive).expect("preview");
         let copy = ProfileId::new("main-copy").expect("valid ID");
         store
@@ -857,9 +921,7 @@ mod tests {
         let store = store(&directory);
         let id = ProfileId::new("main").expect("valid ID");
         store.create(profile("main", "Before")).expect("create");
-        store
-            .rename(&id, "After", 1)
-            .expect("rename");
+        store.rename(&id, "After", 1).expect("rename");
         assert_eq!(store.restore(&id, 1, 2).expect("restore"), 3);
         assert_eq!(store.get(&id).expect("read").0.name, "Before");
         assert_eq!(store.history(&id).expect("history").len(), 3);

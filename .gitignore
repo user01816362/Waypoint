@@ -13,6 +13,7 @@
 
 # Local logs and secrets
 *.log
+.DS_Store
 .env
 .env.*
 !.env.example

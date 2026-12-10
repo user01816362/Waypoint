@@ -101,6 +101,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "waypoint-domain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "waypoint-profiles"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "waypoint-domain",
+]
+
+[[package]]
 name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
