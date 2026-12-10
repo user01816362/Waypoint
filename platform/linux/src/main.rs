@@ -112,7 +112,7 @@ fn add_library_page(
         ),
     );
     let state = Label::builder()
-        .label(&gettext(
+        .label(gettext(
             "No game has runtime-verified support. Modded launch is unavailable.",
         ))
         .wrap(true)
@@ -126,14 +126,14 @@ fn add_library_page(
         "Choose a game installation folder",
     ))]);
     let selected = Label::builder()
-        .label(&gettext("No folder selected"))
+        .label(gettext("No folder selected"))
         .wrap(true)
         .xalign(0.0)
         .build();
     let selected_for_dialog = selected.clone();
     let parent = window.clone();
     choose_folder.connect_clicked(move |_| {
-        let dialog = FileDialog::builder().title(&gettext("Select game folder")).build();
+        let dialog = FileDialog::builder().title(gettext("Select game folder")).build();
         let selected = selected_for_dialog.clone();
         dialog.select_folder(Some(&parent), None::<&gtk::gio::Cancellable>, move |result| {
             if let Ok(folder) = result {
@@ -153,7 +153,7 @@ fn add_library_page(
 
     let setup = GtkBox::new(Orientation::Vertical, 8);
     let setup_status = Label::builder()
-        .label(&gettext("Setup can be skipped and resumed later. Resetting it does not remove profiles or game files."))
+        .label(gettext("Setup can be skipped and resumed later. Resetting it does not remove profiles or game files."))
         .wrap(true)
         .xalign(0.0)
         .build();
@@ -557,7 +557,7 @@ fn ask_profile_name(
 ) {
     let entry = Entry::builder()
         .text(initial)
-        .placeholder_text(&gettext("Profile name"))
+        .placeholder_text(gettext("Profile name"))
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(&gettext("Profile name"))]);
     let dialog = gtk::Window::builder()
@@ -703,7 +703,7 @@ fn export_profile(
         return;
     };
     let dialog = FileDialog::builder()
-        .title(&gettext("Export profile"))
+        .title(gettext("Export profile"))
         .build();
     dialog.set_initial_name(Some(&format!(
         "Waypoint-{}.json",
@@ -741,7 +741,7 @@ fn import_profile(
     status: &Label,
 ) {
     let dialog = FileDialog::builder()
-        .title(&gettext("Import profile"))
+        .title(gettext("Import profile"))
         .build();
     let manager = manager.clone();
     let list = list.clone();
@@ -1200,7 +1200,7 @@ fn add_activity_page(
                     return;
                 };
                 let dialog = FileDialog::builder()
-                    .title(&gettext("Save support bundle"))
+                    .title(gettext("Save support bundle"))
                     .build();
                 dialog.set_initial_name(Some("Waypoint-support-bundle.json"));
                 let status = status_for_save.clone();
@@ -1241,7 +1241,7 @@ fn add_activity_page(
     content.append(&scrolled);
     content.append(&status);
     content.append(&Label::builder()
-        .label(&gettext("Launch tracking, package operation history, and recovery actions are not connected yet."))
+        .label(gettext("Launch tracking, package operation history, and recovery actions are not connected yet."))
         .wrap(true)
         .xalign(0.0)
         .build());
