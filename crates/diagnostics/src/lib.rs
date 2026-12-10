@@ -425,9 +425,16 @@ fn now_unix_millis() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
     fn temp_dir() -> PathBuf {
-        let path = std::env::temp_dir().join(format!("waypoint-diagnostics-{}", now_unix_millis()));
+        let path = std::env::temp_dir().join(format!(
+            "waypoint-diagnostics-{}-{}",
+            std::process::id(),
+            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::create_dir(&path).expect("create temporary diagnostic directory");
         path
     }
