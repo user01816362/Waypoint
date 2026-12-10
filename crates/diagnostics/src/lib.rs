@@ -61,7 +61,7 @@ impl RedactionRules {
     pub fn for_current_user() -> Self {
         let mut values = ["HOME", "USERPROFILE"]
             .into_iter()
-            .filter_map(|name| std::env::var_os(name))
+            .filter_map(std::env::var_os)
             .map(|value| value.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
         if let (Some(drive), Some(path)) =

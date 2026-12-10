@@ -713,7 +713,7 @@ fn prune_profile_history(
             ));
         }
     }
-    revisions.sort_unstable_by(|left, right| right.0.cmp(&left.0));
+    revisions.sort_unstable_by_key(|revision| std::cmp::Reverse(revision.0));
 
     let mut retained_count = 0;
     let mut retained_bytes = 0_u64;
