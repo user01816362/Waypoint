@@ -23,7 +23,7 @@ commit_sha="${WAYPOINT_COMMIT_SHA:-}"
 [[ -n "$output_dir" ]] || fail "WAYPOINT_OUTPUT_DIR is required"
 [[ "$commit_sha" =~ ^[0-9a-fA-F]{40}$ ]] || fail "WAYPOINT_COMMIT_SHA must be a full 40-character commit SHA"
 
-for tool in appimage-builder appimagetool ldd dpkg-query tar zstd sha256sum python3 awk sed sort find file readlink msgfmt; do
+for tool in appimage-builder appimagetool ldd dpkg-query tar zstd sha256sum python3 awk sed sort find file readlink msgfmt gpg; do
   require_command "$tool"
 done
 [[ "$(uname -s)" == "Linux" ]] || fail "Linux packaging must run on a Linux GitHub-hosted runner"
@@ -116,6 +116,16 @@ DESKTOP
 [[ "${ID:-}" == "ubuntu" ]] || fail "AppImage packaging currently requires an Ubuntu runner with signed Ubuntu apt repositories"
 codename="${VERSION_CODENAME:-}"
 [[ "$codename" =~ ^[a-z][a-z0-9-]*$ ]] || fail "could not read a valid Ubuntu VERSION_CODENAME"
+archive_keyring="/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+[[ -s "$archive_keyring" ]] || fail "Ubuntu's host-verified archive keyring is missing: $archive_keyring"
+archive_key_fingerprint="F6ECB3762474EDA9D21B7022871920D1991BC93C"
+archive_key="$temp_dir/ubuntu-archive-signing-key.asc"
+gpg --batch --no-default-keyring --keyring "$archive_keyring" --export --armor "$archive_key_fingerprint" > "$archive_key"
+[[ -s "$archive_key" ]] || fail "could not export Ubuntu archive signing key $archive_key_fingerprint from the verified host keyring"
+exported_fingerprint="$(gpg --batch --show-keys --with-colons "$archive_key" | awk -F: '$1 == "fpr" { print $10; exit }')"
+[[ "$exported_fingerprint" == "$archive_key_fingerprint" ]] \
+  || fail "exported Ubuntu archive key fingerprint does not match the expected $archive_key_fingerprint"
+archive_key_url="file://$archive_key"
 
 dependency_packages="$temp_dir/runtime-packages.txt"
 : > "$dependency_packages"
@@ -169,8 +179,11 @@ AppDir:
     arch: amd64
     sources:
       - sourceline: 'deb [arch=amd64] https://archive.ubuntu.com/ubuntu/ $codename main restricted universe multiverse'
+        key_url: '$archive_key_url'
       - sourceline: 'deb [arch=amd64] https://archive.ubuntu.com/ubuntu/ $codename-updates main restricted universe multiverse'
+        key_url: '$archive_key_url'
       - sourceline: 'deb [arch=amd64] https://security.ubuntu.com/ubuntu/ $codename-security main restricted universe multiverse'
+        key_url: '$archive_key_url'
     include:
 EOF
   while IFS= read -r package; do
