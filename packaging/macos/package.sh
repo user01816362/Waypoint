@@ -49,11 +49,11 @@ executable="$build_dir/Waypoint"
 [[ -x "$executable" ]] || fail "built SwiftUI executable is not executable: $executable"
 
 resource_bundles=()
-for bundle in "$build_dir"/Waypoint_*.bundle; do
+for bundle in "$build_dir"/*.bundle; do
   [[ -d "$bundle" ]] && resource_bundles+=("$bundle")
 done
 [[ ${#resource_bundles[@]} -gt 0 ]] \
-  || fail "SwiftPM localization/resource bundle is missing beside the existing executable in $build_dir"
+  || fail "SwiftPM produced no localization/resource bundle beside the existing executable in $build_dir"
 icon="$repo_root/assets/icons/macos/Waypoint.icns"
 [[ -s "$icon" ]] || fail "macOS app icon is missing: $icon"
 
