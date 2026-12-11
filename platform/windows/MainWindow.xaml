@@ -9,10 +9,10 @@
                     IsSettingsVisible="False"
                     SelectionChanged="NavigationView_SelectionChanged">
         <NavigationView.MenuItems>
-            <NavigationViewItem x:Uid="LibraryNavigationItem" Content="Library" Tag="library">
+            <NavigationViewItem x:Name="LibraryNavigationItem" x:Uid="LibraryNavigationItem" Content="Library" Tag="library">
                 <NavigationViewItem.Icon><SymbolIcon Symbol="Home" /></NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem x:Uid="ProfilesNavigationItem" Content="Profiles" Tag="profiles">
+            <NavigationViewItem x:Name="ProfilesNavigationItem" x:Uid="ProfilesNavigationItem" Content="Profiles" Tag="profiles">
                 <NavigationViewItem.Icon><SymbolIcon Symbol="People" /></NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem x:Uid="ModsNavigationItem" Content="Mods" Tag="mods">
@@ -38,7 +38,8 @@
             </Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Spacing="6">
                 <TextBlock x:Name="PageTitle" x:Uid="LibraryHeadingControl" Text="Library" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock x:Name="PageSummary" x:Uid="LibrarySummaryControl" Text="Review detected games and support status." TextWrapping="Wrap" />
+                <TextBlock x:Name="PageSummary" x:Uid="LibrarySummaryControl" Text="Review game support and manage profiles." TextWrapping="Wrap" />
+                <TextBlock x:Name="ActiveProfileSummary" x:Uid="ActiveProfileSummaryControl" Text="No active profile selected." TextWrapping="Wrap" />
             </StackPanel>
             <TextBlock x:Name="StatusText" Grid.Row="1" x:Uid="ReadyStatusControl" Text="Ready" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             <Grid Grid.Row="2">
@@ -48,20 +49,10 @@
                             <StackPanel Spacing="8">
                                 <TextBlock x:Uid="GameSupportHeadingControl" Text="Game support" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBlock x:Name="SupportSummary" x:Uid="NoVerifiedGameSupportControl" Text="No game integration is verified for this release." TextWrapping="Wrap" />
-                                <TextBlock x:Name="CompatibilitySummary" x:Uid="CompatibilityEvidencePendingControl" Text="Compatibility evidence has not been verified." TextWrapping="Wrap" />
+                                <TextBlock x:Name="CompatibilitySummary" x:Uid="ModdedLaunchStatusControl" Text="Modded launch is unavailable." TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
-                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                            <StackPanel Spacing="12">
-                                <TextBlock x:Uid="OnboardingHeadingControl" Text="Get started" Style="{StaticResource SubtitleTextBlockStyle}" />
-                                <TextBlock x:Name="OnboardingSummary" x:Uid="OnboardingWelcomeSummaryControl" Text="Set up Waypoint and review what is available on this device." TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Name="BeginOnboardingButton" x:Uid="BeginOnboardingButton" Content="Start setup" Click="Onboarding_Click" Tag="begin" />
-                                    <Button x:Name="SkipOnboardingButton" x:Uid="SkipOnboardingButton" Content="Skip for now" Click="Onboarding_Click" Tag="skip" />
-                                    <Button x:Name="ResetOnboardingButton" x:Uid="ResetOnboardingButton" Content="Reset setup" Click="Onboarding_Click" Tag="reset" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
+                        <Button x:Uid="ManageProfilesButton" Content="Manage profiles" Click="ManageProfiles_Click" HorizontalAlignment="Left" />
                     </StackPanel>
                 </ScrollViewer>
                 <ScrollViewer x:Name="ProfilesPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
@@ -81,19 +72,19 @@
                 </ScrollViewer>
                 <StackPanel x:Name="ModsPanel" Visibility="Collapsed" Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
                     <TextBlock x:Uid="ModsUnavailableHeadingControl" Text="Mod catalog unavailable" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBlock x:Uid="ModsUnavailableDescriptionControl" Text="Mod installation is disabled until a game and loader route are verified." TextWrapping="Wrap" />
+                    <TextBlock x:Uid="ModsUnavailableDescriptionControl" Text="This release does not include catalog browsing or package installation." TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel x:Name="ConfigurationPanel" Visibility="Collapsed" Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
                     <TextBlock x:Uid="ConfigurationUnavailableHeadingControl" Text="Configuration unavailable" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBlock x:Uid="ConfigurationUnavailableDescriptionControl" Text="Configuration editing is disabled until a supported game integration exists." TextWrapping="Wrap" />
+                    <TextBlock x:Uid="ConfigurationUnavailableDescriptionControl" Text="This release does not include a configuration editor." TextWrapping="Wrap" />
                 </StackPanel>
                 <ScrollViewer x:Name="ActivityPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
                         <TextBlock x:Uid="DiagnosticsHeadingControl" Text="Diagnostics" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock x:Uid="DiagnosticsPrivacyDescriptionControl" Text="Preview contains redacted diagnostic data. Review it before saving or sharing." TextWrapping="Wrap" />
                         <Button x:Uid="RefreshDiagnosticsButton" Content="Preview diagnostics" Click="RefreshDiagnostics_Click" HorizontalAlignment="Left" />
-                        <Button x:Uid="SaveDiagnosticsButton" Content="Save support bundle" Click="SaveDiagnostics_Click" HorizontalAlignment="Left" />
-                        <TextBlock x:Uid="ActivityHistoryUnavailableControl" Text="Operation history is not yet available through the manager core." TextWrapping="Wrap" />
+                        <Button x:Name="SaveDiagnosticsButton" x:Uid="SaveDiagnosticsButton" Content="Save support bundle" Click="SaveDiagnostics_Click" HorizontalAlignment="Left" IsEnabled="False" />
+                        <TextBlock x:Uid="ActivityHistoryUnavailableControl" Text="Launch and package operation history are unavailable in this release." TextWrapping="Wrap" />
                         <TextBox x:Name="DiagnosticsPreview" x:Uid="DiagnosticsPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="220" />
                     </StackPanel>
                 </ScrollViewer>
@@ -107,25 +98,8 @@
                                 <ComboBoxItem x:Uid="DarkAppearance" Content="Dark" Tag="dark" />
                             </ComboBox>
                         </StackPanel>
-                        <StackPanel Spacing="8">
-                            <TextBlock x:Uid="UpdateChannelLabel" Text="Update channel" />
-                            <ComboBox x:Name="UpdateChannelCombo" x:Uid="UpdateChannelCombo" SelectedIndex="0" MinWidth="220" IsEnabled="False">
-                                <ComboBoxItem x:Uid="StableUpdateChannel" Content="Stable" Tag="stable" />
-                                <ComboBoxItem x:Uid="NightlyUpdateChannel" Content="Nightly" Tag="nightly" />
-                            </ComboBox>
-                        </StackPanel>
-                        <CheckBox x:Name="CheckUpdatesOnStart" x:Uid="CheckUpdatesOnStart" Content="Check for updates on startup" IsEnabled="False" />
-                        <CheckBox x:Name="DownloadUpdatesAutomatically" x:Uid="DownloadUpdatesAutomatically" Content="Download updates automatically" IsEnabled="False" />
-                        <CheckBox x:Name="HighContrastEnabled" x:Uid="HighContrastEnabled" Content="Prefer high contrast" IsEnabled="False" />
-                        <CheckBox x:Name="ReducedMotionEnabled" x:Uid="ReducedMotionEnabled" Content="Reduce motion" IsEnabled="False" />
-                        <TextBlock x:Uid="UpdatePreferencesNoteControl" Text="Update preferences are stored. Update installation is not available in this shell yet." TextWrapping="Wrap" />
-                        <StackPanel Spacing="8">
-                            <TextBlock x:Uid="UiScaleLabel" Text="Interface scale" />
-                            <Slider x:Name="UiScaleSlider" x:Uid="UiScaleSlider" Minimum="75" Maximum="200" StepFrequency="5" TickFrequency="25" TickPlacement="Outside" IsThumbToolTipEnabled="True" IsEnabled="False" />
-                        </StackPanel>
-                        <TextBlock x:Uid="AccessibilityPreferenceNoteControl" Text="Waypoint follows Windows accessibility settings. Per-app accessibility overrides and interface scaling are not available in this shell yet." TextWrapping="Wrap" />
+                        <TextBlock x:Uid="SettingsAvailabilityControl" Text="Windows manages accessibility and text scaling. Automatic updates and per-app accessibility overrides are not available in this release." TextWrapping="Wrap" />
                         <Button x:Uid="SaveSettingsButton" Content="Save settings" Click="SaveSettings_Click" HorizontalAlignment="Left" />
-                        <TextBlock x:Uid="ShortcutSettingsPendingControl" Text="Shortcut configuration is not available in this release." TextWrapping="Wrap" />
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

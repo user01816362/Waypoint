@@ -10,6 +10,7 @@ using namespace winrt;
 using namespace winrt::Windows::Data::Json;
 using namespace winrt::Windows::Foundation;
 using namespace winrt::Microsoft::UI::Xaml;
+using namespace winrt::Microsoft::UI::Xaml::Automation;
 using namespace winrt::Microsoft::UI::Xaml::Controls;
 using namespace winrt::Microsoft::Windows::ApplicationModel::Resources;
 
@@ -69,7 +70,7 @@ namespace
 
     std::string ReadTextFile(hstring const& path)
     {
-        constexpr std::uintmax_t maximum_size = 15 * 1024 * 1024;
+        constexpr std::uintmax_t maximum_size = 8 * 1024 * 1024;
         std::error_code error;
         auto const size = std::filesystem::file_size(std::filesystem::path(path.c_str()), error);
         if (error || size > maximum_size)
@@ -255,45 +256,18 @@ namespace winrt::WaypointWindows::implementation
             auto const verified_cells = overview.GetNamedNumber(L"runtime_verified_cells", 0);
             auto const app_version = overview.GetNamedString(L"app_version", L"");
             auto const modded_launch_available = overview.GetNamedBoolean(L"modded_launch_available", false);
-            SupportSummary().Text(Text(L"NoVerifiedGameSupport"));
             if (verified_cells > 0)
             {
-                CompatibilitySummary().Text(Text(L"VerifiedCompatibilityCellsPrefix") + L" " + to_hstring(verified_cells));
+                SupportSummary().Text(Text(L"VerifiedCompatibilityCellsPrefix") + L" " + to_hstring(verified_cells));
             }
             else
             {
-                CompatibilitySummary().Text(Text(L"CompatibilityEvidencePending"));
+                SupportSummary().Text(Text(L"NoVerifiedGameSupport"));
             }
             auto version_text = Text(L"AppVersionPrefix") + L" " + app_version;
             auto const launch_text = modded_launch_available ? Text(L"ModdedLaunchAvailable") : Text(L"ModdedLaunchUnavailable");
-            SetStatus(version_text + L" · " + launch_text);
-
-            auto const onboarding = m_core->Request(MakeCommand(L"get-onboarding")).GetObject();
-            auto const step = onboarding.GetNamedString(L"step", L"welcome");
-            if (step == L"welcome")
-            {
-                OnboardingSummary().Text(Text(L"OnboardingWelcomeSummary"));
-            }
-            else if (step == L"game-selection")
-            {
-                OnboardingSummary().Text(Text(L"OnboardingGameSelectionSummary"));
-            }
-            else if (step == L"compatibility")
-            {
-                OnboardingSummary().Text(Text(L"OnboardingCompatibilitySummary"));
-            }
-            else if (step == L"profile-selection")
-            {
-                OnboardingSummary().Text(Text(L"OnboardingProfileSelectionSummary"));
-            }
-            else if (step == L"review")
-            {
-                OnboardingSummary().Text(Text(L"OnboardingReviewSummary"));
-            }
-            else
-            {
-                OnboardingSummary().Text(Text(L"OnboardingReadySummary"));
-            }
+            CompatibilitySummary().Text(launch_text);
+            SetStatus(version_text);
         }
         catch (hresult_error const& error)
         {
@@ -333,6 +307,7 @@ namespace winrt::WaypointWindows::implementation
             }
             if (m_profiles.empty())
             {
+                ActiveProfileSummary().Text(Text(L"NoActiveProfileStatus"));
                 SetStatus(Text(L"NoProfilesStatus"));
             }
             else
@@ -340,8 +315,13 @@ namespace winrt::WaypointWindows::implementation
                 auto const active = std::find_if(m_profiles.begin(), m_profiles.end(), [](auto const& profile) { return profile.active; });
                 if (active != m_profiles.end())
                 {
+                    ActiveProfileSummary().Text(Text(L"ActiveProfilePrefix") + L" " + FromUtf8(active->name));
                     ProfilesList().SelectedIndex(static_cast<int>(std::distance(m_profiles.begin(), active)));
                     EnableProfileActions(true);
+                }
+                else
+                {
+                    ActiveProfileSummary().Text(Text(L"NoActiveProfileStatus"));
                 }
                 SetStatus(Text(L"ProfileCountPrefix") + L" " + to_hstring(m_profiles.size()));
             }
@@ -480,75 +460,111 @@ namespace winrt::WaypointWindows::implementation
                 }
                 auto const archive_json = ReadTextFile(*selected_file);
                 auto preview_command = StringCommand(L"preview-profile-import", L"archive_json", FromUtf8(archive_json));
-                auto const preview = m_core->Request(preview_command).GetObject();
-                auto const profile_name = preview.GetNamedString(L"name", L"");
-                auto const mod_count = preview.GetNamedNumber(L"mod_count", 0);
-                auto const has_conflict = preview.GetNamedValue(L"existing_revision").ValueType() != JsonValueType::Null;
 
-                ContentDialog dialog;
-                dialog.XamlRoot(MainRoot().XamlRoot());
-                dialog.Title(box_value(has_conflict ? Text(L"ProfileImportConflictTitle") : Text(L"ImportProfileTitle")));
-                dialog.Content(box_value(Text(L"ImportProfilePreviewPrefix") + L" " + profile_name + L" · " +
-                    to_hstring(mod_count) + L" " + Text(L"ImportProfilePreviewSuffix")));
-                dialog.PrimaryButtonText(has_conflict ? Text(L"KeepBothButton") : Text(L"ImportProfileConfirmButton"));
-                if (has_conflict)
+                while (true)
                 {
-                    dialog.SecondaryButtonText(Text(L"ReplaceProfileButton"));
-                }
-                dialog.CloseButtonText(Text(L"CancelButton"));
-                dialog.DefaultButton(ContentDialogButton::Primary);
-                auto const decision = co_await dialog.ShowAsync();
-                if (decision == ContentDialogResult::None)
-                {
-                    co_return;
-                }
-
-                JsonObject resolution;
-                if (!has_conflict)
-                {
-                    resolution.Insert(L"type", JsonValue::CreateStringValue(L"use-archive-id"));
-                }
-                else if (decision == ContentDialogResult::Primary)
-                {
-                    auto const profiles = m_core->Request(MakeCommand(L"list-profiles")).GetArray();
-                    std::vector<std::string> ids;
-                    for (auto const& value : profiles)
+                    auto const preview = m_core->Request(preview_command).GetObject();
+                    auto const profile_name = preview.GetNamedString(L"name", L"");
+                    auto const mod_count = preview.GetNamedNumber(L"mod_count", 0);
+                    auto const has_conflict = preview.GetNamedValue(L"existing_revision").ValueType() != JsonValueType::Null;
+                    ContentDialog dialog;
+                    dialog.XamlRoot(MainRoot().XamlRoot());
+                    dialog.Title(box_value(has_conflict ? Text(L"ProfileImportConflictTitle") : Text(L"ImportProfileTitle")));
+                    StackPanel review_content;
+                    review_content.Spacing(8);
+                    TextBlock summary;
+                    summary.Text(Text(L"ImportProfilePreviewPrefix") + L" " + profile_name + L" · " +
+                        to_hstring(mod_count) + L" " + Text(L"ImportProfilePreviewSuffix"));
+                    summary.TextWrapping(TextWrapping::Wrap);
+                    TextBlock inspection_description;
+                    inspection_description.Text(Text(L"ImportArchiveInspectionDescription"));
+                    inspection_description.TextWrapping(TextWrapping::Wrap);
+                    TextBlock archive_heading;
+                    archive_heading.Text(Text(L"ImportArchiveContentsHeading"));
+                    TextBox archive_preview;
+                    archive_preview.IsReadOnly(true);
+                    archive_preview.AcceptsReturn(true);
+                    archive_preview.TextWrapping(TextWrapping::Wrap);
+                    archive_preview.Text(FromUtf8(archive_json));
+                    AutomationProperties::SetName(archive_preview, Text(L"ImportArchiveContentsHeading"));
+                    archive_preview.MaxHeight(320);
+                    ScrollViewer::SetVerticalScrollBarVisibility(archive_preview, ScrollBarVisibility::Auto);
+                    review_content.Children().Append(summary);
+                    review_content.Children().Append(inspection_description);
+                    review_content.Children().Append(archive_heading);
+                    review_content.Children().Append(archive_preview);
+                    dialog.Content(review_content);
+                    dialog.PrimaryButtonText(has_conflict ? Text(L"KeepBothButton") : Text(L"ImportProfileConfirmButton"));
+                    if (has_conflict)
                     {
-                        ids.push_back(Utf8(value.GetObject().GetNamedString(L"id", L"")));
+                        dialog.SecondaryButtonText(Text(L"ReplaceProfileButton"));
                     }
-                    auto candidate = static_cast<std::uint64_t>(GetTickCount64());
-                    auto new_id = ProfileIdForImport(candidate);
-                    while (std::find(ids.begin(), ids.end(), new_id) != ids.end())
-                    {
-                        new_id = ProfileIdForImport(++candidate);
-                    }
-                    resolution.Insert(L"type", JsonValue::CreateStringValue(L"keep-both"));
-                    resolution.Insert(L"new_id", JsonValue::CreateStringValue(FromUtf8(new_id)));
-                }
-                else
-                {
-                    ContentDialog confirm;
-                    confirm.XamlRoot(MainRoot().XamlRoot());
-                    confirm.Title(box_value(Text(L"ReplaceProfileConfirmTitle")));
-                    confirm.Content(box_value(Text(L"ReplaceProfileConfirmDescription") + L" " + profile_name));
-                    confirm.PrimaryButtonText(Text(L"ReplaceProfileButton"));
-                    confirm.CloseButtonText(Text(L"CancelButton"));
-                    confirm.DefaultButton(ContentDialogButton::Close);
-                    if (co_await confirm.ShowAsync() != ContentDialogResult::Primary)
+                    dialog.CloseButtonText(Text(L"CancelButton"));
+                    dialog.DefaultButton(ContentDialogButton::Primary);
+                    auto const decision = co_await dialog.ShowAsync();
+                    if (decision == ContentDialogResult::None)
                     {
                         co_return;
                     }
-                    resolution.Insert(L"type", JsonValue::CreateStringValue(L"replace-existing"));
-                    resolution.Insert(L"expected_revision", preview.GetNamedValue(L"existing_revision"));
-                }
 
-                auto command = MakeCommand(L"commit-profile-import");
-                command.Insert(L"archive_json", JsonValue::CreateStringValue(FromUtf8(archive_json)));
-                command.Insert(L"resolution", resolution);
-                m_core->Request(command);
-                SetStatus(Text(L"ProfileImportedStatus"));
-                RefreshProfiles();
-                co_return;
+                    JsonObject resolution;
+                    if (!has_conflict)
+                    {
+                        resolution.Insert(L"type", JsonValue::CreateStringValue(L"use-archive-id"));
+                    }
+                    else if (decision == ContentDialogResult::Primary)
+                    {
+                        auto const profiles = m_core->Request(MakeCommand(L"list-profiles")).GetArray();
+                        std::vector<std::string> ids;
+                        for (auto const& value : profiles)
+                        {
+                            ids.push_back(Utf8(value.GetObject().GetNamedString(L"id", L"")));
+                        }
+                        auto candidate = static_cast<std::uint64_t>(GetTickCount64());
+                        auto new_id = ProfileIdForImport(candidate);
+                        while (std::find(ids.begin(), ids.end(), new_id) != ids.end())
+                        {
+                            new_id = ProfileIdForImport(++candidate);
+                        }
+                        resolution.Insert(L"type", JsonValue::CreateStringValue(L"keep-both"));
+                        resolution.Insert(L"new_id", JsonValue::CreateStringValue(FromUtf8(new_id)));
+                    }
+                    else
+                    {
+                        ContentDialog confirm;
+                        confirm.XamlRoot(MainRoot().XamlRoot());
+                        confirm.Title(box_value(Text(L"ReplaceProfileConfirmTitle")));
+                        confirm.Content(box_value(Text(L"ReplaceProfileConfirmDescription") + L" " + profile_name));
+                        confirm.PrimaryButtonText(Text(L"ReplaceProfileButton"));
+                        confirm.CloseButtonText(Text(L"CancelButton"));
+                        confirm.DefaultButton(ContentDialogButton::Close);
+                        if (co_await confirm.ShowAsync() != ContentDialogResult::Primary)
+                        {
+                            continue;
+                        }
+                        resolution.Insert(L"type", JsonValue::CreateStringValue(L"replace-existing"));
+                        resolution.Insert(L"expected_revision", preview.GetNamedValue(L"existing_revision"));
+                    }
+
+                    auto command = MakeCommand(L"commit-profile-import");
+                    command.Insert(L"archive_json", JsonValue::CreateStringValue(FromUtf8(archive_json)));
+                    command.Insert(L"resolution", resolution);
+                    try
+                    {
+                        m_core->Request(command);
+                        SetStatus(Text(L"ProfileImportedStatus"));
+                        RefreshProfiles();
+                        co_return;
+                    }
+                    catch (hresult_error const& error)
+                    {
+                        ReportFailure(error);
+                    }
+                    catch (std::exception const&)
+                    {
+                        SetStatus(Text(L"OperationFailedPrefix"));
+                    }
+                }
             }
 
             if (!selected)
@@ -665,32 +681,17 @@ namespace winrt::WaypointWindows::implementation
         }
     }
 
-    winrt::fire_and_forget MainWindow::Onboarding_Click(IInspectable const& sender, RoutedEventArgs const&)
+    void MainWindow::ManageProfiles_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        [[maybe_unused]] auto lifetime = get_strong();
-        if (!m_core)
-        {
-            SetStatus(Text(L"CoreUnavailableStatus"));
-            co_return;
-        }
-        try
-        {
-            auto const button = sender.as<Button>();
-            auto const action = unbox_value<hstring>(button.Tag());
-            auto command = MakeCommand(action == L"begin" ? L"begin-or-resume-onboarding" : action == L"skip" ? L"skip-onboarding" : L"reset-onboarding");
-            m_core->Request(command);
-            RefreshLibrary();
-            SetStatus(action == L"begin" ? Text(L"OnboardingStartedStatus") : action == L"skip" ? Text(L"OnboardingSkippedStatus") : Text(L"OnboardingResetStatus"));
-        }
-        catch (hresult_error const& error)
-        {
-            ReportFailure(error);
-        }
+        RootNavigation().SelectedItem(ProfilesNavigationItem());
     }
 
     winrt::fire_and_forget MainWindow::RefreshDiagnostics_Click(IInspectable const&, RoutedEventArgs const&)
     {
         [[maybe_unused]] auto lifetime = get_strong();
+        m_diagnosticPreview.reset();
+        DiagnosticsPreview().Text(L"");
+        SaveDiagnosticsButton().IsEnabled(false);
         if (!m_core)
         {
             SetStatus(Text(L"CoreUnavailableStatus"));
@@ -698,7 +699,10 @@ namespace winrt::WaypointWindows::implementation
         }
         try
         {
-            DiagnosticsPreview().Text(m_core->Request(MakeCommand(L"preview-diagnostics")).Stringify());
+            auto const preview = m_core->Request(MakeCommand(L"preview-diagnostics")).Stringify();
+            DiagnosticsPreview().Text(preview);
+            m_diagnosticPreview = Utf8(preview);
+            SaveDiagnosticsButton().IsEnabled(true);
             SetStatus(Text(L"DiagnosticsPreviewReadyStatus"));
         }
         catch (hresult_error const& error)
@@ -715,15 +719,18 @@ namespace winrt::WaypointWindows::implementation
             SetStatus(Text(L"CoreUnavailableStatus"));
             co_return;
         }
+        if (!m_diagnosticPreview)
+        {
+            SetStatus(Text(L"DiagnosticsPreviewRequiredStatus"));
+            co_return;
+        }
         try
         {
-            auto const preview = m_core->Request(MakeCommand(L"preview-diagnostics"));
-            DiagnosticsPreview().Text(preview.Stringify());
             auto const path = ShowSaveJsonFile(
                 Text(L"SaveDiagnosticsDialogTitle"), Text(L"JsonFileTypeLabel"), Text(L"DefaultDiagnosticsFileName"));
             if (path)
             {
-                WriteTextFile(*path, Utf8(preview.Stringify()));
+                WriteTextFile(*path, *m_diagnosticPreview);
                 SetStatus(Text(L"DiagnosticsSavedStatus"));
             }
         }
@@ -740,16 +747,8 @@ namespace winrt::WaypointWindows::implementation
     void MainWindow::SetSettingsAppearance(JsonObject const& settings)
     {
         auto const appearance = settings.GetNamedString(L"appearance", L"system");
-        auto const channel = settings.GetNamedString(L"update_channel", L"stable");
         auto const appearance_index = appearance == L"light" ? 1 : appearance == L"dark" ? 2 : 0;
-        auto const channel_index = channel == L"nightly" ? 1 : 0;
         AppearanceCombo().SelectedIndex(appearance_index);
-        UpdateChannelCombo().SelectedIndex(channel_index);
-        CheckUpdatesOnStart().IsChecked(settings.GetNamedBoolean(L"check_for_updates_on_start", true));
-        DownloadUpdatesAutomatically().IsChecked(settings.GetNamedBoolean(L"download_updates_automatically", false));
-        HighContrastEnabled().IsChecked(settings.GetNamedBoolean(L"high_contrast", false));
-        ReducedMotionEnabled().IsChecked(settings.GetNamedBoolean(L"reduced_motion", false));
-        UiScaleSlider().Value(settings.GetNamedNumber(L"ui_scale_percent", 100));
         auto const locale = settings.GetNamedString(L"locale", L"system");
         auto const rtl = locale == L"system" ? SystemLanguageIsRightToLeft() : IsRightToLeftLanguage(locale.c_str());
         RootNavigation().FlowDirection(rtl ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
@@ -787,14 +786,7 @@ namespace winrt::WaypointWindows::implementation
         {
             auto const settings = m_core->Request(MakeCommand(L"get-settings")).GetObject();
             auto const appearance_item = AppearanceCombo().SelectedItem().as<ComboBoxItem>();
-            auto const channel_item = UpdateChannelCombo().SelectedItem().as<ComboBoxItem>();
             settings.SetNamedValue(L"appearance", JsonValue::CreateStringValue(unbox_value<hstring>(appearance_item.Tag())));
-            settings.SetNamedValue(L"update_channel", JsonValue::CreateStringValue(unbox_value<hstring>(channel_item.Tag())));
-            settings.SetNamedValue(L"check_for_updates_on_start", JsonValue::CreateBooleanValue(CheckUpdatesOnStart().IsChecked().Value()));
-            settings.SetNamedValue(L"download_updates_automatically", JsonValue::CreateBooleanValue(DownloadUpdatesAutomatically().IsChecked().Value()));
-            settings.SetNamedValue(L"high_contrast", JsonValue::CreateBooleanValue(HighContrastEnabled().IsChecked().Value()));
-            settings.SetNamedValue(L"reduced_motion", JsonValue::CreateBooleanValue(ReducedMotionEnabled().IsChecked().Value()));
-            settings.SetNamedValue(L"ui_scale_percent", JsonValue::CreateNumberValue(UiScaleSlider().Value()));
             auto command = MakeCommand(L"save-settings");
             command.Insert(L"settings", settings);
             m_core->Request(command);

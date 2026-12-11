@@ -9,7 +9,7 @@ struct WaypointMacApp: App {
             ContentView(model: model)
                 .preferredColorScheme(model.appearance.colorScheme)
         }
-        .defaultSize(width: 1180, height: 760)
+        .defaultSize(width: 1080, height: 720)
 
         Settings {
             SettingsScreen(model: model)

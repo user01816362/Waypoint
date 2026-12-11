@@ -16,7 +16,7 @@ namespace winrt::WaypointWindows::implementation
             IInspectable const& sender,
             Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const& args);
         void ProfileAction_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        winrt::fire_and_forget Onboarding_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void ManageProfiles_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget RefreshDiagnostics_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget SaveDiagnostics_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget SaveSettings_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -33,6 +33,7 @@ namespace winrt::WaypointWindows::implementation
         winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader m_resources{ nullptr };
         std::unique_ptr<CoreClient> m_core;
         std::vector<ProfileRow> m_profiles;
+        std::optional<std::string> m_diagnosticPreview;
         bool m_updating_profiles{};
 
         winrt::hstring Text(wchar_t const* key) const;

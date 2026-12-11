@@ -39,7 +39,6 @@ struct ContentView: View {
     @Bindable var model: ShellModel
 
     @State private var selection: DesktopSection? = .library
-    @State private var showFolderImporter = false
     @State private var showProfileImporter = false
     @State private var showProfileExporter = false
     @State private var showDiagnosticExporter = false
@@ -53,30 +52,7 @@ struct ContentView: View {
     @State private var profileEditMode: ProfileEditMode = .rename
     @State private var showProfileEdit = false
     @State private var showDeleteConfirmation = false
-    @State private var showResetSetupConfirmation = false
     @State private var showImportReview = false
-
-    private var onboardingStatusLabel: String {
-        switch model.onboardingStatus {
-        case "not-started": waypointString("onboarding.status_not_started")
-        case "in-progress": waypointString("onboarding.status_in_progress")
-        case "skipped": waypointString("onboarding.status_skipped")
-        case "complete": waypointString("onboarding.status_complete")
-        default: waypointString("common.unknown")
-        }
-    }
-
-    private var onboardingStepLabel: String {
-        switch model.onboardingStep {
-        case "welcome": waypointString("onboarding.step_welcome")
-        case "game-selection": waypointString("onboarding.step_game_selection")
-        case "compatibility": waypointString("onboarding.step_compatibility")
-        case "profile-selection": waypointString("onboarding.step_profile_selection")
-        case "review": waypointString("onboarding.step_review")
-        case "ready": waypointString("onboarding.step_ready")
-        default: waypointString("common.unknown")
-        }
-    }
 
     var body: some View {
         NavigationSplitView {
@@ -89,25 +65,42 @@ struct ContentView: View {
                 }
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 260)
         } detail: {
             Group {
                 switch selection ?? .library {
                 case .library:
-                    libraryPage
+                    LibraryScreen(model: model) { selection = .profiles }
                 case .profiles:
-                    profilesPage
+                    ProfilesScreen(
+                        model: model,
+                        onCreate: beginProfileCreation,
+                        onImport: { showProfileImporter = true },
+                        onEdit: edit,
+                        onHistory: showHistory,
+                        onExport: export,
+                        onDelete: confirmDelete
+                    )
                 case .mods:
-                    modsPage
+                    ModsScreen()
                 case .configuration:
-                    configurationPage
+                    ConfigurationScreen()
                 case .activity:
-                    activityPage
+                    ActivityScreen(
+                        model: model,
+                        onPreview: model.previewDiagnostics,
+                        onSave: saveDiagnosticPreview
+                    )
                 case .settings:
                     SettingsScreen(model: model)
                 }
             }
             .frame(minWidth: 690, minHeight: 520)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    ActiveProfileToolbar(profiles: model.profiles, onSelect: model.selectProfile)
+                }
+            }
         }
         .navigationSplitViewStyle(.balanced)
         .alert(profileEditMode.title, isPresented: $showProfileEdit) {
@@ -140,25 +133,6 @@ struct ContentView: View {
             Button(waypointString("action.cancel"), role: .cancel) {}
         } message: {
             Text(waypointString("profile.delete_confirmation_message"))
-        }
-        .confirmationDialog(
-            waypointString("onboarding.reset_confirmation_title"),
-            isPresented: $showResetSetupConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(waypointString("onboarding.reset"), role: .destructive) { model.resetOnboarding() }
-            Button(waypointString("action.cancel"), role: .cancel) {}
-        } message: {
-            Text(waypointString("onboarding.reset_confirmation_message"))
-        }
-        .fileImporter(isPresented: $showFolderImporter, allowedContentTypes: [.folder]) { result in
-            switch result {
-            case .success(let url):
-                model.selectedFolder = url.path
-                model.statusMessage = waypointString("status.folder_selected_unverified")
-            case .failure(let error):
-                model.statusMessage = error.localizedDescription
-            }
         }
         .fileImporter(isPresented: $showProfileImporter, allowedContentTypes: [.json]) { result in
             switch result {
@@ -203,80 +177,159 @@ struct ContentView: View {
         }
     }
 
-    private var libraryPage: some View {
-        PageScaffold(title: waypointString("navigation.library"), subtitle: waypointString("library.subtitle")) {
-            ContentUnavailableView {
-                Label(waypointString("library.no_verified_games"), systemImage: "gamecontroller")
-            } description: {
-                Text(waypointString("library.compatibility_requirement"))
-            } actions: {
-                Button(waypointString("library.choose_game_folder"), systemImage: "folder") {
-                    showFolderImporter = true
-                }
-                .buttonStyle(.borderedProminent)
-            }
 
-            if let selectedFolder = model.selectedFolder {
-                LabeledContent(waypointString("library.selected_folder"), value: selectedFolder)
-                    .textSelection(.enabled)
-                Label(waypointString("library.folder_unverified"), systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-            }
+    private func beginProfileCreation() {
+        profileToEdit = nil
+        profileName = ""
+        profileEditMode = .create
+        showProfileEdit = true
+    }
 
-            GroupBox(waypointString("library.support_status")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(waypointString("library.verified_support_count", String(model.runtimeVerifiedCellCount)), systemImage: "checkmark.shield")
-                    Text(waypointString("library.modded_launch_unavailable"))
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        availabilityBadge(waypointString("route.standard"), available: false)
-                        availabilityBadge(waypointString("route.modded"), available: false)
-                        availabilityBadge(waypointString("state.offline"), available: true)
-                        availabilityBadge(waypointString("state.recovery"), available: false)
+    private func showHistory(for profile: ProfileSummary) {
+        profileHistory = profile
+    }
+
+    private func confirmDelete(_ profile: ProfileSummary) {
+        profileToDelete = profile
+        showDeleteConfirmation = true
+    }
+
+    private func saveDiagnosticPreview() {
+        guard let preview = model.diagnosticPreview else { return }
+        diagnosticDocument = TextExportDocument(text: preview)
+        showDiagnosticExporter = true
+    }
+
+    private func edit(_ profile: ProfileSummary, mode: ProfileEditMode) {
+        profileToEdit = profile
+        profileName = mode == .duplicate ? waypointString("profile.copy_name", profile.name) : profile.name
+        profileEditMode = mode
+        showProfileEdit = true
+    }
+
+    private func export(_ profile: ProfileSummary) {
+        guard let data = model.exportProfile(profile),
+              let text = String(data: data, encoding: .utf8) else { return }
+        profileDocument = TextExportDocument(text: text)
+        exportName = ExportFileName.profilePrefix + profile.name.replacingOccurrences(of: " ", with: "-") + ExportFileName.jsonExtension
+        showProfileExporter = true
+    }
+}
+
+private struct ActiveProfileToolbar: View {
+    let profiles: [ProfileSummary]
+    let onSelect: (ProfileSummary) -> Void
+
+    var body: some View {
+        if profiles.isEmpty {
+            Label(waypointString("toolbar.no_profiles"), systemImage: "person.crop.square")
+                .foregroundStyle(.secondary)
+        } else {
+            Menu {
+                ForEach(profiles) { profile in
+                    Button {
+                        onSelect(profile)
+                    } label: {
+                        if profile.isActive {
+                            Label(profile.name, systemImage: "checkmark")
+                        } else {
+                            Text(profile.name)
+                        }
                     }
+                }
+            } label: {
+                Label(
+                    profiles.first(where: \.isActive)?.name ?? waypointString("toolbar.select_profile"),
+                    systemImage: "person.crop.square"
+                )
+            }
+            .help(waypointString("toolbar.profile_help"))
+        }
+    }
+}
+
+private struct LibraryScreen: View {
+    @Bindable var model: ShellModel
+    let onManageProfiles: () -> Void
+
+    var body: some View {
+        PageScaffold(title: waypointString("navigation.library"), subtitle: waypointString("library.subtitle")) {
+            GroupBox {
+                HStack(alignment: .top, spacing: 18) {
+                    Image(systemName: "gamecontroller")
+                        .font(.system(size: 34, weight: .regular))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .leading)
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(waypointString("library.empty_title"))
+                            .font(.title2.weight(.semibold))
+                        Text(waypointString("library.empty_description"))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Button(waypointString("library.manage_profiles"), systemImage: "person.2") {
+                            onManageProfiles()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .padding(.top, 4)
+                    }
+                    Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
             }
 
-            onboardingCard
+            Label(
+                waypointString("library.verified_support_count", String(model.runtimeVerifiedCellCount)),
+                systemImage: model.runtimeVerifiedCellCount == 0 ? "shield.lefthalf.filled" : "checkmark.shield"
+            )
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+
+            Label(
+                waypointString(model.moddedLaunchAvailable
+                    ? "library.modded_launch_available"
+                    : "library.modded_launch_unavailable"),
+                systemImage: model.moddedLaunchAvailable ? "checkmark.circle" : "minus.circle"
+            )
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
         }
     }
+}
 
-    private var onboardingCard: some View {
-        GroupBox(waypointString("onboarding.title")) {
-            VStack(alignment: .leading, spacing: 12) {
-                LabeledContent(waypointString("common.status"), value: waypointString("onboarding.status_and_step", onboardingStatusLabel, onboardingStepLabel))
-                Text(waypointString("onboarding.description"))
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button(model.onboardingStatus == "not-started" ? waypointString("onboarding.start") : waypointString("onboarding.resume")) {
-                        model.beginOrResumeOnboarding()
-                    }
-                    Button(waypointString("onboarding.skip_for_now")) { model.skipOnboarding() }
-                    Button(waypointString("onboarding.reset"), role: .destructive) { showResetSetupConfirmation = true }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
+private struct ProfilesScreen: View {
+    @Bindable var model: ShellModel
+    let onCreate: () -> Void
+    let onImport: () -> Void
+    let onEdit: (ProfileSummary, ProfileEditMode) -> Void
+    let onHistory: (ProfileSummary) -> Void
+    let onExport: (ProfileSummary) -> Void
+    let onDelete: (ProfileSummary) -> Void
 
-    private var profilesPage: some View {
+    var body: some View {
         PageScaffold(title: waypointString("navigation.profiles"), subtitle: waypointString("profile.subtitle")) {
             HStack {
-                Button(waypointString("profile.create"), systemImage: "plus") {
-                    profileToEdit = nil
-                    profileName = ""
-                    profileEditMode = .create
-                    showProfileEdit = true
-                }
-                .buttonStyle(.borderedProminent)
-                Button(waypointString("action.import"), systemImage: "square.and.arrow.down") { showProfileImporter = true }
+                Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
+                    .buttonStyle(.borderedProminent)
+                Button(waypointString("action.import"), systemImage: "square.and.arrow.down", action: onImport)
                 Spacer()
                 Button(waypointString("action.refresh"), systemImage: "arrow.clockwise") { model.refresh() }
+                    .help(waypointString("profile.refresh_help"))
             }
 
             if model.profiles.isEmpty {
-                ContentUnavailableView(waypointString("profile.none"), systemImage: "person.2", description: Text(waypointString("profile.empty_description")))
+                ContentUnavailableView {
+                    Label(waypointString("profile.none"), systemImage: "person.2")
+                } description: {
+                    Text(waypointString("profile.empty_description"))
+                } actions: {
+                    Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
+                        .buttonStyle(.borderedProminent)
+                }
             } else {
                 Table(model.profiles) {
                     TableColumn(waypointString("profile.table.profile")) { profile in
@@ -299,98 +352,115 @@ struct ContentView: View {
                     }
                     TableColumn(waypointString("common.actions")) { profile in
                         Menu(waypointString("common.actions")) {
-                            Button(waypointString("action.duplicate")) { edit(profile, mode: .duplicate) }
-                            Button(waypointString("action.rename")) { edit(profile, mode: .rename) }
-                            Button(waypointString("action.history")) { model.loadHistory(for: profile); profileHistory = profile }
-                            Button(waypointString("action.export")) { export(profile) }
+                            Button(waypointString("action.duplicate")) { onEdit(profile, .duplicate) }
+                            Button(waypointString("action.rename")) { onEdit(profile, .rename) }
+                            Button(waypointString("action.history")) { onHistory(profile) }
+                            Button(waypointString("action.export")) { onExport(profile) }
                             Divider()
-                            Button(waypointString("action.delete"), role: .destructive) {
-                                profileToDelete = profile
-                                showDeleteConfirmation = true
-                            }
+                            Button(waypointString("action.delete"), role: .destructive) { onDelete(profile) }
                         }
                     }
                 }
                 .frame(minHeight: 250)
             }
-            Label(model.statusMessage, systemImage: "info.circle")
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
+
+            if !model.statusMessage.isEmpty {
+                Label(model.statusMessage, systemImage: "info.circle")
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
         }
     }
+}
 
-    private var modsPage: some View {
+private struct ModsScreen: View {
+    var body: some View {
         PageScaffold(title: waypointString("navigation.mods"), subtitle: waypointString("mods.subtitle")) {
-            TextField(waypointString("mods.search_placeholder"), text: .constant(""))
-                .textFieldStyle(.roundedBorder)
-                .disabled(true)
-                .accessibilityHint(waypointString("mods.search_unavailable_hint"))
-            ContentUnavailableView(waypointString("mods.no_sources"), systemImage: "shippingbox", description: Text(waypointString("mods.not_connected_description")))
-            Label(waypointString("mods.runtime_unverified"), systemImage: "lock.shield")
-                .foregroundStyle(.secondary)
+            CapabilityEmptyState(
+                title: waypointString("mods.unavailable_title"),
+                description: waypointString("mods.not_connected_description"),
+                symbol: "shippingbox"
+            )
         }
     }
+}
 
-    private var configurationPage: some View {
+private struct ConfigurationScreen: View {
+    var body: some View {
         PageScaffold(title: waypointString("navigation.configuration"), subtitle: waypointString("configuration.subtitle")) {
-            ContentUnavailableView(waypointString("configuration.none_supported"), systemImage: "slider.horizontal.3", description: Text(waypointString("configuration.none_supported_description")))
-            Text(waypointString("configuration.no_files_loaded"))
-                .foregroundStyle(.secondary)
+            CapabilityEmptyState(
+                title: waypointString("configuration.none_supported"),
+                description: waypointString("configuration.none_supported_description"),
+                symbol: "slider.horizontal.3"
+            )
         }
     }
+}
 
-    private var activityPage: some View {
+private struct CapabilityEmptyState: View {
+    let title: String
+    let description: String
+    let symbol: String
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: symbol)
+        } description: {
+            Text(description)
+        }
+        .frame(maxWidth: 720, alignment: .leading)
+    }
+}
+
+private struct ActivityScreen: View {
+    @Bindable var model: ShellModel
+    let onPreview: () -> Void
+    let onSave: () -> Void
+
+    var body: some View {
         PageScaffold(title: waypointString("navigation.activity"), subtitle: waypointString("activity.subtitle")) {
-            GroupBox(waypointString("activity.recent_status")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(model.statusMessage.isEmpty ? waypointString("activity.no_recent_operations") : model.statusMessage)
-                        .textSelection(.enabled)
-                    Text(waypointString("activity.timelines_not_connected"))
+            ContentUnavailableView {
+                Label(waypointString("activity.no_recent_operations"), systemImage: "clock")
+            } description: {
+                Text(waypointString("activity.timelines_not_connected"))
+            }
+
+            GroupBox(waypointString("activity.diagnostics")) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(waypointString("activity.diagnostics_description"))
                         .foregroundStyle(.secondary)
+                    HStack {
+                        Button(waypointString("activity.preview_support_bundle"), systemImage: "doc.text.magnifyingglass", action: onPreview)
+                            .buttonStyle(.borderedProminent)
+                        Button(waypointString("activity.save_preview"), systemImage: "square.and.arrow.down", action: onSave)
+                            .disabled(model.diagnosticPreview == nil)
+                            .help(model.diagnosticPreview == nil
+                                ? waypointString("activity.save_preview_unavailable")
+                                : waypointString("activity.save_preview_help"))
+                    }
+
+                    if let preview = model.diagnosticPreview {
+                        ScrollView {
+                            Text(preview)
+                                .font(.system(.body, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                        }
+                        .frame(minHeight: 180, maxHeight: 320)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityLabel(waypointString("activity.redacted_preview_accessibility"))
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack {
-                Button(waypointString("activity.preview_support_bundle"), systemImage: "doc.text.magnifyingglass") { model.previewDiagnostics() }
-                    .buttonStyle(.borderedProminent)
-                Button(waypointString("activity.save_preview"), systemImage: "square.and.arrow.down") {
-                    guard let preview = model.diagnosticPreview else { return }
-                    diagnosticDocument = TextExportDocument(text: preview)
-                    showDiagnosticExporter = true
-                }
-                .disabled(model.diagnosticPreview == nil)
-            }
-            if let preview = model.diagnosticPreview {
-                TextEditor(text: .constant(preview))
-                    .font(.system(.body, design: .monospaced))
-                    .frame(minHeight: 230)
-                    .accessibilityLabel(waypointString("activity.redacted_preview_accessibility"))
+
+            if !model.statusMessage.isEmpty {
+                Label(model.statusMessage, systemImage: "info.circle")
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
         }
-    }
-
-    private func availabilityBadge(_ title: String, available: Bool) -> some View {
-        Label(title, systemImage: available ? "checkmark.circle" : "minus.circle")
-            .font(.caption)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.quaternary, in: Capsule())
-            .accessibilityLabel(waypointString("availability.accessibility", title, waypointString(available ? "common.available" : "common.unavailable")))
-    }
-
-    private func edit(_ profile: ProfileSummary, mode: ProfileEditMode) {
-        profileToEdit = profile
-        profileName = mode == .duplicate ? waypointString("profile.copy_name", profile.name) : profile.name
-        profileEditMode = mode
-        showProfileEdit = true
-    }
-
-    private func export(_ profile: ProfileSummary) {
-        guard let data = model.exportProfile(profile),
-              let text = String(data: data, encoding: .utf8) else { return }
-        profileDocument = TextExportDocument(text: text)
-        exportName = ExportFileName.profilePrefix + profile.name.replacingOccurrences(of: " ", with: "-") + ExportFileName.jsonExtension
-        showProfileExporter = true
     }
 }
 
@@ -421,51 +491,36 @@ struct SettingsScreen: View {
                             Text(appearanceLabel(preference)).tag(preference)
                         }
                     }
-                    Slider(value: $model.uiScalePercent, in: 75...200, step: 5) {
-                        Text(waypointString("settings.ui_scale"))
-                    } minimumValueLabel: {
-                        Text(waypointString("settings.ui_scale_minimum"))
-                    } maximumValueLabel: {
-                        Text(waypointString("settings.ui_scale_maximum"))
-                    }
-                    Text(waypointString("settings.ui_scale_value", String(Int(model.uiScalePercent))))
-                        .foregroundStyle(.secondary)
                 }
-                Section(waypointString("settings.accessibility")) {
-                    Toggle(waypointString("settings.high_contrast"), isOn: $model.highContrast)
-                    Toggle(waypointString("settings.reduce_motion"), isOn: $model.reducedMotion)
-                }
-                Section(waypointString("settings.updates")) {
-                    Picker(waypointString("settings.update_channel"), selection: $model.updateChannel) {
-                        Text(waypointString("settings.channel_stable")).tag("stable")
-                        Text(waypointString("settings.channel_nightly")).tag("nightly")
-                    }
-                    Toggle(waypointString("settings.check_updates_at_startup"), isOn: $model.checkForUpdates)
-                    Toggle(waypointString("settings.download_updates_automatically"), isOn: $model.downloadUpdates)
-                    Text(waypointString("settings.update_confirmation_note"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Section(waypointString("settings.keyboard")) {
-                    Text(waypointString("settings.shortcuts_unavailable"))
+                Section(waypointString("settings.more_preferences")) {
+                    Label(waypointString("settings.system_accessibility"), systemImage: "accessibility")
+                    Text(waypointString("settings.more_preferences_unavailable"))
                         .foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)
             Button(waypointString("settings.save"), systemImage: "square.and.arrow.down") { model.saveSettings() }
                 .buttonStyle(.borderedProminent)
-            Text(model.statusMessage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if !model.statusMessage.isEmpty {
+                Text(model.statusMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .preferredColorScheme(model.appearance.colorScheme)
     }
 }
 
 private struct ProfileImportReviewView: View {
-    let review: ProfileImportReview
+    @State private var review: ProfileImportReview
     @Bindable var model: ShellModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showReplaceConfirmation = false
+
+    init(review: ProfileImportReview, model: ShellModel) {
+        _review = State(initialValue: review)
+        self.model = model
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -476,23 +531,42 @@ private struct ProfileImportReviewView: View {
             if let existingRevision = review.existingRevision {
                 Label(waypointString("profile.import_existing_revision", String(existingRevision)), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
-                Button(waypointString("profile.replace_existing")) {
-                    model.commitImport(review, resolution: [
-                        "resolution": ["type": "replace-existing", "expected_revision": existingRevision],
-                    ])
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                Button(waypointString("profile.keep_both")) {
-                    model.commitImport(review, resolution: [
-                        "resolution": ["type": "keep-both", "new_id": "imported-\(UUID().uuidString.lowercased())"],
-                    ])
-                    dismiss()
+            }
+            Text(waypointString("profile.archive_contents"))
+                .font(.headline)
+            ScrollView([.vertical, .horizontal]) {
+                Text(review.archiveJSON)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .frame(minHeight: 140, maxHeight: 280)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityLabel(waypointString("profile.archive_contents_accessibility"))
+            if let existingRevision = review.existingRevision {
+                HStack {
+                    Button(waypointString("profile.keep_both")) {
+                        if model.commitImport(review, resolution: [
+                            "resolution": ["type": "keep-both", "new_id": "imported-\(UUID().uuidString.lowercased())"],
+                        ]) {
+                            dismiss()
+                        } else if let refreshed = model.refreshImportReview(review) {
+                            review = refreshed
+                        }
+                    }
+                    Button(waypointString("profile.replace_existing"), role: .destructive) {
+                        showReplaceConfirmation = true
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
             } else {
-                Button(waypointString("profile.import")) {
-                    model.commitImport(review, resolution: ["resolution": ["type": "use-archive-id"]])
-                    dismiss()
+                Button(waypointString("profile.import"), systemImage: "square.and.arrow.down") {
+                    if model.commitImport(review, resolution: ["resolution": ["type": "use-archive-id"]]) {
+                        dismiss()
+                    } else if let refreshed = model.refreshImportReview(review) {
+                        review = refreshed
+                    }
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -503,6 +577,25 @@ private struct ProfileImportReviewView: View {
             Spacer()
         }
         .padding(24)
+        .confirmationDialog(
+            waypointString("profile.replace_confirmation_title", review.name),
+            isPresented: $showReplaceConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(waypointString("profile.replace_existing"), role: .destructive) {
+                guard let existingRevision = review.existingRevision else { return }
+                if model.commitImport(review, resolution: [
+                    "resolution": ["type": "replace-existing", "expected_revision": existingRevision],
+                ]) {
+                    dismiss()
+                } else if let refreshed = model.refreshImportReview(review) {
+                    review = refreshed
+                }
+            }
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: {
+            Text(waypointString("profile.replace_confirmation_message"))
+        }
     }
 }
 
@@ -544,8 +637,9 @@ private struct ProfileHistoryView: View {
             titleVisibility: .visible
         ) {
             Button(waypointString("profile.restore_revision"), role: .destructive) {
-                if let revisionToRestore {
-                    model.restoreProfile(profile, revision: revisionToRestore.revision)
+                if let revisionToRestore,
+                   model.restoreProfile(profile, revision: revisionToRestore.revision) {
+                    dismiss()
                 }
             }
             Button(waypointString("action.cancel"), role: .cancel) {}
@@ -563,15 +657,17 @@ private struct PageScaffold<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title).font(.largeTitle.weight(.semibold))
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.largeTitle.weight(.bold))
                     Text(subtitle).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 content
             }
-            .frame(maxWidth: 1000, alignment: .leading)
-            .padding(28)
+            .frame(maxWidth: 920, alignment: .leading)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 26)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }

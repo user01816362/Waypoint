@@ -3,6 +3,8 @@ import Observation
 import SwiftUI
 import WaypointCore
 
+private let maximumProfileArchiveBytes = 8 * 1024 * 1024
+
 struct ProfileSummary: Identifiable, Equatable {
     let id: String
     let name: String
@@ -133,7 +135,6 @@ final class ShellModel {
     var profiles: [ProfileSummary] = []
     var importReview: ProfileImportReview?
     var historyReview: [ProfileHistoryRecord] = []
-    var historyProfile: ProfileSummary?
     var appearance: AppearancePreference = .system
     var updateChannel = "stable"
     var uiScalePercent = 100.0
@@ -143,10 +144,8 @@ final class ShellModel {
     var highContrast = false
     var reducedMotion = false
     var statusMessage = ""
-    var selectedFolder: String?
     var runtimeVerifiedCellCount = 0
-    var onboardingStep = "welcome"
-    var onboardingStatus = "not-started"
+    var moddedLaunchAvailable = false
     var diagnosticPreview: String?
 
     init() {
@@ -163,10 +162,7 @@ final class ShellModel {
         do {
             if let overview = try bridge?.request(["type": "get-overview"]) as? [String: Any] {
                 runtimeVerifiedCellCount = overview["runtime_verified_cells"] as? Int ?? 0
-            }
-            if let onboarding = try bridge?.request(["type": "get-onboarding"]) as? [String: Any] {
-                onboardingStep = onboarding["step"] as? String ?? "welcome"
-                onboardingStatus = onboarding["status"] as? String ?? "not-started"
+                moddedLaunchAvailable = overview["modded_launch_available"] as? Bool ?? false
             }
             if let rows = try bridge?.request(["type": "list-profiles"]) as? [[String: Any]] {
                 profiles = rows.compactMap { row in
@@ -245,10 +241,30 @@ final class ShellModel {
     }
 
     func previewImport(_ url: URL) {
+        importReview = nil
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
         do {
-            let archiveJSON = try String(contentsOf: url, encoding: .utf8)
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values.isRegularFile == true,
+                  let fileSize = values.fileSize,
+                  fileSize <= maximumProfileArchiveBytes else {
+                throw CoreBridgeError.requestFailed(waypointString("error.profile_archive_size"))
+            }
+            let file = try FileHandle(forReadingFrom: url)
+            var archiveData = Data()
+            while archiveData.count <= maximumProfileArchiveBytes {
+                let remaining = maximumProfileArchiveBytes + 1 - archiveData.count
+                guard let chunk = try file.read(upToCount: remaining), !chunk.isEmpty else { break }
+                archiveData.append(chunk)
+            }
+            try file.close()
+            guard archiveData.count <= maximumProfileArchiveBytes else {
+                throw CoreBridgeError.requestFailed(waypointString("error.profile_archive_size"))
+            }
+            guard let archiveJSON = String(data: archiveData, encoding: .utf8) else {
+                throw CoreBridgeError.requestFailed(waypointString("error.invalid_profile_archive"))
+            }
             guard let result = try bridge?.request([
                 "type": "preview-profile-import",
                 "archive_json": archiveJSON,
@@ -268,12 +284,41 @@ final class ShellModel {
         }
     }
 
-    func commitImport(_ review: ProfileImportReview, resolution: [String: Any]) {
+    @discardableResult
+    func commitImport(_ review: ProfileImportReview, resolution: [String: Any]) -> Bool {
         var command = resolution
         command["archive_json"] = review.archiveJSON
         command["type"] = "commit-profile-import"
-        perform(command, success: waypointString("status.profile_import_completed"))
-        importReview = nil
+        let committed = perform(command, success: waypointString("status.profile_import_completed"))
+        if committed {
+            importReview = nil
+        }
+        return committed
+    }
+
+    func refreshImportReview(_ review: ProfileImportReview) -> ProfileImportReview? {
+        do {
+            guard let result = try bridge?.request([
+                "type": "preview-profile-import",
+                "archive_json": review.archiveJSON,
+            ]) as? [String: Any],
+            let id = result["profile_id"] as? String,
+            let name = result["name"] as? String else {
+                throw CoreBridgeError.invalidResponse
+            }
+            let refreshed = ProfileImportReview(
+                id: id,
+                name: name,
+                existingRevision: result["existing_revision"] as? UInt64,
+                archiveJSON: review.archiveJSON
+            )
+            importReview = refreshed
+            statusMessage = waypointString("status.profile_import_review_updated")
+            return refreshed
+        } catch {
+            statusMessage = error.localizedDescription
+            return nil
+        }
     }
 
     func loadHistory(for profile: ProfileSummary) {
@@ -286,13 +331,13 @@ final class ShellModel {
                 guard let revision = row["revision"] as? UInt64 else { return nil }
                 return ProfileHistoryRecord(revision: revision, deleted: row["deleted"] as? Bool ?? false)
             }
-            historyProfile = profile
         } catch {
             statusMessage = error.localizedDescription
         }
     }
 
-    func restoreProfile(_ profile: ProfileSummary, revision: UInt64) {
+    @discardableResult
+    func restoreProfile(_ profile: ProfileSummary, revision: UInt64) -> Bool {
         perform([
             "type": "restore-profile",
             "profile_id": profile.id,
@@ -300,7 +345,6 @@ final class ShellModel {
             "expected_current_revision": profile.revision,
             "confirmed": true,
         ], success: waypointString("status.profile_restored", String(revision)))
-        historyProfile = nil
     }
 
     func saveSettings() {
@@ -319,29 +363,14 @@ final class ShellModel {
         perform(["type": "save-settings", "settings": settings], success: waypointString("status.settings_saved"))
     }
 
-    func beginOrResumeOnboarding() {
-        perform(["type": "begin-or-resume-onboarding"], success: waypointString("status.setup_resumed"))
-    }
-
-    func skipOnboarding() {
-        perform(["type": "skip-onboarding"], success: waypointString("status.setup_paused"))
-    }
-
-    func resetOnboarding() {
-        perform(["type": "reset-onboarding"], success: waypointString("status.setup_reset"))
-    }
-
-    func advanceOnboarding() {
-        perform(["type": "advance-onboarding"], success: waypointString("status.setup_step_saved"))
-    }
-
-    func markSetupReviewed() {
-        perform(["type": "mark-setup-reviewed"], success: waypointString("status.setup_review_recorded"))
-    }
-
     func previewDiagnostics() {
+        diagnosticPreview = nil
         do {
-            let result = try bridge?.request(["type": "preview-diagnostics"]) ?? [:]
+            guard let bridge else {
+                statusMessage = waypointString("error.manager_unavailable")
+                return
+            }
+            let result = try bridge.request(["type": "preview-diagnostics"])
             let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             diagnosticPreview = String(decoding: data, as: UTF8.self)
             statusMessage = waypointString("status.diagnostics_preview_ready")
@@ -350,13 +379,20 @@ final class ShellModel {
         }
     }
 
-    private func perform(_ command: [String: Any], success: String) {
+    @discardableResult
+    private func perform(_ command: [String: Any], success: String) -> Bool {
         do {
-            _ = try bridge?.request(command)
+            guard let bridge else {
+                statusMessage = waypointString("error.manager_unavailable")
+                return false
+            }
+            _ = try bridge.request(command)
             statusMessage = success
             refresh()
+            return true
         } catch {
             statusMessage = error.localizedDescription
+            return false
         }
     }
 }

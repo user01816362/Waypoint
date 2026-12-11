@@ -1,15 +1,17 @@
 use std::{
     cell::RefCell,
     env, fs,
+    io::Read,
     path::PathBuf,
     rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use adw::{ColorScheme, StyleManager};
 use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, ngettext, textdomain};
 use gtk::{
-    AlertDialog, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, DropDown,
-    Entry, FileDialog, Label, Orientation, ScrolledWindow, SpinButton, Stack, StackSidebar,
+    AlertDialog, ApplicationWindow, Box as GtkBox, Button, DropDown, Entry, FileDialog, Label,
+    Orientation, ScrolledWindow, Stack, StackSidebar,
     TextView, prelude::*,
 };
 use serde_json::{Value, json};
@@ -17,12 +19,11 @@ use waypoint_desktop_ffi::ManagerClient;
 
 const APP_ID: &str = "com.waypoint.manager";
 const GETTEXT_DOMAIN: &str = "waypoint";
-const APPEARANCE_VALUES: [&str; 3] = ["system", "light", "dark"];
-const UPDATE_CHANNEL_VALUES: [&str; 2] = ["stable", "nightly"];
+const MAX_PROFILE_ARCHIVE_BYTES: u64 = 8 * 1024 * 1024;
 
 fn main() -> gtk::glib::ExitCode {
     initialize_translations();
-    let application = Application::builder().application_id(APP_ID).build();
+    let application = adw::Application::builder().application_id(APP_ID).build();
     application.connect_activate(build_window);
     application.run()
 }
@@ -53,7 +54,7 @@ fn initialize_translations() {
     }
 }
 
-fn build_window(application: &Application) {
+fn build_window(application: &adw::Application) {
     let window = ApplicationWindow::builder()
         .application(application)
         .title("Waypoint")
@@ -73,177 +74,93 @@ fn build_window(application: &Application) {
     layout.append(&stack);
 
     let manager = data_directory().and_then(ManagerClient::open);
-    add_library_page(&stack, &window, manager.clone());
+    add_library_page(&stack, manager.clone());
     add_profiles_page(&stack, manager.clone(), &window);
     add_read_only_page(
         &stack,
         "mods",
         gettext("Mods"),
-        gettext("Catalogs and installable packages"),
-        gettext(
-            "Catalog browsing and package installation are being connected. Modded install and launch remain disabled until a game adapter is verified.",
-        ),
+        gettext("Browse and manage supported mods"),
+        gettext("This release does not include catalog browsing or package installation."),
     );
     add_read_only_page(
         &stack,
         "configuration",
         gettext("Configuration"),
-        gettext("Profile-scoped mod settings"),
-        gettext(
-            "Choose a supported game and profile to edit configuration. No game currently has runtime-verified support.",
-        ),
+        gettext("Edit settings for the selected game and profile"),
+        gettext("This release does not include a configuration editor."),
     );
     add_activity_page(&stack, manager.clone(), &window);
-    add_settings_page(&stack, manager);
+    add_settings_page(&stack, manager.clone());
 
     window.set_child(Some(&layout));
     window.present();
 }
 
-fn add_library_page(
-    stack: &Stack,
-    window: &ApplicationWindow,
-    manager: Result<ManagerClient, String>,
-) {
+fn add_library_page(stack: &Stack, manager: Result<ManagerClient, String>) {
     let content = page_content(
-        gettext("Game library"),
-        gettext(
-            "Choose a game folder to inspect it. Waypoint only enables modded launch for an exact runtime-verified support entry.",
-        ),
+        gettext("Library"),
+        gettext("Check game support and manage your profiles."),
     );
     let state = Label::builder()
-        .label(gettext(
-            "No game has runtime-verified support. Modded launch is unavailable.",
-        ))
+        .label("")
         .wrap(true)
         .xalign(0.0)
         .build();
     state.add_css_class("card");
     content.append(&state);
 
-    let choose_folder = Button::with_label(&gettext("Choose game folder"));
-    choose_folder.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Choose a game installation folder",
-    ))]);
-    let selected = Label::builder()
-        .label(gettext("No folder selected"))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    let selected_for_dialog = selected.clone();
-    let parent = window.clone();
-    choose_folder.connect_clicked(move |_| {
-        let dialog = FileDialog::builder().title(gettext("Select game folder")).build();
-        let selected = selected_for_dialog.clone();
-        dialog.select_folder(Some(&parent), None::<&gtk::gio::Cancellable>, move |result| {
-            if let Ok(folder) = result {
-                let display = folder
-                    .path()
-                    .map(|path| path.display().to_string())
-                    .unwrap_or_else(|| gettext("Selected location is not a local filesystem path"));
-                selected.set_text(&interpolate(
-                    gettext("Selected: {display}. Identity and mod support still require a verified game adapter."),
-                    &[("display", &display)],
-                ));
-            }
-        });
-    });
-    content.append(&choose_folder);
-    content.append(&selected);
-
-    let setup = GtkBox::new(Orientation::Vertical, 8);
-    let setup_status = Label::builder()
-        .label(gettext("Setup can be skipped and resumed later. Resetting it does not remove profiles or game files."))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    let setup_actions = GtkBox::new(Orientation::Horizontal, 8);
-    let begin = Button::with_label(&gettext("Start or resume setup"));
-    let skip = Button::with_label(&gettext("Skip for now"));
-    begin.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Start or resume onboarding setup",
-    ))]);
-    skip.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Skip onboarding for now",
-    ))]);
     match manager {
-        Ok(manager) => {
-            refresh_onboarding(&manager, &setup_status);
-            let manager_for_begin = manager.clone();
-            let status_for_begin = setup_status.clone();
-            begin.connect_clicked(move |_| {
-                match manager_for_begin.request(json!({"type": "begin-or-resume-onboarding"})) {
-                    Ok(_) => refresh_onboarding(&manager_for_begin, &status_for_begin),
-                    Err(error) => status_for_begin.set_text(&error),
-                }
-            });
-            let manager_for_skip = manager.clone();
-            let status_for_skip = setup_status.clone();
-            skip.connect_clicked(move |_| {
-                match manager_for_skip.request(json!({"type": "skip-onboarding"})) {
-                    Ok(_) => refresh_onboarding(&manager_for_skip, &status_for_skip),
-                    Err(error) => status_for_skip.set_text(&error),
-                }
-            });
-            let reset = Button::with_label(&gettext("Reset setup"));
-            let manager_for_reset = manager.clone();
-            let status_for_reset = setup_status.clone();
-            reset.connect_clicked(move |button| {
-                let Some(parent) = button.root().and_downcast::<ApplicationWindow>() else {
-                    return;
+        Ok(manager) => match manager.request(json!({"type": "get-overview"})) {
+            Ok(overview) => {
+                let verified_cells = overview
+                    .get("runtime_verified_cells")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default();
+                let modded_launch = if overview
+                    .get("modded_launch_available")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    gettext("available")
+                } else {
+                    gettext("unavailable")
                 };
-                let manager = manager_for_reset.clone();
-                let status = status_for_reset.clone();
-                confirm_action(
-                    &parent,
-                    &gettext("Reset setup?"),
-                    &gettext(
-                        "This resets onboarding only. Profiles and game files are not changed.",
-                    ),
-                    &gettext("Reset setup"),
-                    move || match manager.request(json!({"type": "reset-onboarding"})) {
-                        Ok(_) => refresh_onboarding(&manager, &status),
-                        Err(error) => status.set_text(&error),
-                    },
-                );
-            });
-            setup_actions.append(&reset);
-        }
-        Err(error) => {
-            setup_status.set_text(&error);
-            begin.set_sensitive(false);
-            skip.set_sensitive(false);
-        }
+                if verified_cells == 0 {
+                    state.set_text(&gettext(
+                        "No game integration is runtime verified in this release. Modded launch is unavailable.",
+                    ));
+                } else {
+                    state.set_text(&interpolate(
+                        gettext(
+                            "Runtime-verified support combinations: {count}. Modded launch status: {status}.",
+                        ),
+                        &[
+                            ("count", &verified_cells.to_string()),
+                            ("status", &modded_launch),
+                        ],
+                    ));
+                }
+            }
+            Err(error) => state.set_text(&interpolate(
+                gettext("Could not read game support status: {detail}"),
+                &[("detail", &error)],
+            )),
+        },
+        Err(error) => state.set_text(&interpolate(
+            gettext("Could not read game support status: {detail}"),
+            &[("detail", &error)],
+        )),
     }
-    setup_actions.prepend(&skip);
-    setup_actions.prepend(&begin);
-    setup.append(&setup_status);
-    setup.append(&setup_actions);
-    content.append(&setup);
-    stack.add_titled(&content, Some("library"), &gettext("Library"));
-}
 
-fn refresh_onboarding(manager: &ManagerClient, status: &Label) {
-    match manager.request(json!({"type": "get-onboarding"})) {
-        Ok(record) => {
-            let step = record
-                .get("step")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
-            let state = record
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
-            status.set_text(&interpolate(
-                gettext("Setup: {state} · {step}. Game discovery is not connected yet; unknown game folders stay unsupported."),
-                &[
-                    ("state", &localized_onboarding_status(state)),
-                    ("step", &localized_onboarding_step(step)),
-                ],
-            ));
-        }
-        Err(error) => status.set_text(&error),
-    }
+    let profiles = Button::with_label(&gettext("Manage profiles"));
+    profiles.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Open profiles",
+    ))]);
+    let stack_for_profiles = stack.clone();
+    profiles.connect_clicked(move |_| stack_for_profiles.set_visible_child_name("profiles"));
+    content.append(&profiles);
+    stack.add_titled(&content, Some("library"), &gettext("Library"));
 }
 
 fn add_profiles_page(
@@ -334,6 +251,7 @@ fn refresh_profiles(
                 .as_array()
                 .is_some_and(|profiles| profiles.is_empty()) =>
         {
+            window.set_title(Some(&gettext("Waypoint")));
             status.set_text(&gettext("No profiles yet. Create one to begin."))
         }
         Ok(profiles) => {
@@ -341,6 +259,22 @@ fn refresh_profiles(
                 status.set_text(&gettext("Manager returned an invalid profile list."));
                 return;
             };
+            let active_profile = profiles.iter().find(|profile| {
+                profile
+                    .get("is_active")
+                    .and_then(Value::as_bool)
+                    .unwrap_or_default()
+            });
+            let window_title = active_profile
+                .and_then(|profile| profile.get("name").and_then(Value::as_str))
+                .map(|name| {
+                    interpolate(
+                        gettext("Waypoint · active profile: {name}"),
+                        &[("name", name)],
+                    )
+                })
+                .unwrap_or_else(|| gettext("Waypoint"));
+            window.set_title(Some(&window_title));
             status.set_text(&interpolate(
                 ngettext(
                     "{count} profile",
@@ -403,9 +337,11 @@ fn refresh_profiles(
                 row.append(&label);
                 if !is_active {
                     let select = Button::with_label(&gettext("Use profile"));
-                    select.update_property(&[gtk::accessible::Property::Label(&gettext(
-                        "Use this profile for future launches",
-                    ))]);
+                    let select_accessible_name =
+                        interpolate(gettext("Use profile: {name}"), &[("name", &name)]);
+                    select.update_property(&[gtk::accessible::Property::Label(
+                        &select_accessible_name,
+                    )]);
                     let manager = manager.clone();
                     let list = list.clone();
                     let status = status.clone();
@@ -427,21 +363,31 @@ fn refresh_profiles(
                 let export = Button::with_label(&gettext("Export"));
                 let history = Button::with_label(&gettext("History"));
                 let delete = Button::with_label(&gettext("Delete"));
-                duplicate.update_property(&[gtk::accessible::Property::Label(&gettext(
-                    "Duplicate profile",
-                ))]);
-                rename.update_property(&[gtk::accessible::Property::Label(&gettext(
-                    "Rename profile",
-                ))]);
-                export.update_property(&[gtk::accessible::Property::Label(&gettext(
-                    "Export profile",
-                ))]);
-                history.update_property(&[gtk::accessible::Property::Label(&gettext(
-                    "View profile history",
-                ))]);
-                delete.update_property(&[gtk::accessible::Property::Label(&gettext(
-                    "Delete profile",
-                ))]);
+                let duplicate_accessible_name =
+                    interpolate(gettext("Duplicate profile: {name}"), &[("name", &name)]);
+                duplicate.update_property(&[gtk::accessible::Property::Label(
+                    &duplicate_accessible_name,
+                )]);
+                let rename_accessible_name =
+                    interpolate(gettext("Rename profile: {name}"), &[("name", &name)]);
+                rename.update_property(&[gtk::accessible::Property::Label(
+                    &rename_accessible_name,
+                )]);
+                let export_accessible_name =
+                    interpolate(gettext("Export profile: {name}"), &[("name", &name)]);
+                export.update_property(&[gtk::accessible::Property::Label(
+                    &export_accessible_name,
+                )]);
+                let history_accessible_name =
+                    interpolate(gettext("View profile history: {name}"), &[("name", &name)]);
+                history.update_property(&[gtk::accessible::Property::Label(
+                    &history_accessible_name,
+                )]);
+                let delete_accessible_name =
+                    interpolate(gettext("Delete profile: {name}"), &[("name", &name)]);
+                delete.update_property(&[gtk::accessible::Property::Label(
+                    &delete_accessible_name,
+                )]);
 
                 let profile_id = id.clone();
                 let profile_name = name.clone();
@@ -617,11 +563,24 @@ fn confirm_action(
     action: &str,
     confirm: impl FnOnce() + 'static,
 ) {
+    confirm_action_with_cancel(parent, title, detail, action, confirm, || {});
+}
+
+fn confirm_action_with_cancel(
+    parent: &ApplicationWindow,
+    title: &str,
+    detail: &str,
+    action: &str,
+    confirm: impl FnOnce() + 'static,
+    cancel: impl FnOnce() + 'static,
+) {
     let buttons = [gettext("Cancel"), action.to_owned()];
     let dialog = build_alert_dialog(title, detail, &buttons, 0);
     choose_alert(parent, dialog, move |response| {
         if response == Some(1) {
             confirm();
+        } else {
+            cancel();
         }
     });
 }
@@ -658,26 +617,6 @@ fn plural_count(count: usize) -> u32 {
 
 fn plural_count_u64(count: u64) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
-}
-
-fn localized_dropdown(localized: &[String]) -> DropDown {
-    let references = localized.iter().map(String::as_str).collect::<Vec<_>>();
-    DropDown::from_strings(&references)
-}
-
-fn set_dropdown_value(dropdown: &DropDown, values: &[&str], value: Option<&str>) {
-    let index = values
-        .iter()
-        .position(|candidate| Some(*candidate) == value)
-        .unwrap_or_default();
-    dropdown.set_selected(u32::try_from(index).unwrap_or_default());
-}
-
-fn dropdown_value<'a>(dropdown: &DropDown, values: &'a [&'a str], fallback: &'a str) -> &'a str {
-    values
-        .get(usize::try_from(dropdown.selected()).unwrap_or_default())
-        .copied()
-        .unwrap_or(fallback)
 }
 
 fn export_profile(
@@ -753,10 +692,16 @@ fn import_profile(
         None::<&gtk::gio::Cancellable>,
         move |result| {
             let archive = match result {
-                Ok(file) => match file.path().and_then(|path| fs::read_to_string(path).ok()) {
-                    Some(archive) => archive,
+                Ok(file) => match file.path() {
+                    Some(path) => match read_profile_archive(&path) {
+                        Ok(archive) => archive,
+                        Err(error) => {
+                            status.set_text(&error);
+                            return;
+                        }
+                    },
                     None => {
-                        status.set_text(&gettext("Could not read the selected profile file."));
+                        status.set_text(&gettext("The selected profile file is not a local file."));
                         return;
                     }
                 },
@@ -768,19 +713,7 @@ fn import_profile(
                     return;
                 }
             };
-            match manager
-                .request(json!({"type": "preview-profile-import", "archive_json": archive}))
-            {
-                Ok(preview) => show_import_review(
-                    &parent_for_callback,
-                    &manager,
-                    &list,
-                    &status,
-                    preview,
-                    archive,
-                ),
-                Err(error) => status.set_text(&error),
-            }
+            show_import_review(&parent_for_callback, &manager, &list, &status, archive, None);
         },
     );
 }
@@ -790,9 +723,19 @@ fn show_import_review(
     manager: &ManagerClient,
     list: &GtkBox,
     status: &Label,
-    preview: Value,
     archive: String,
+    failure_message: Option<String>,
 ) {
+    let preview = match manager.request(json!({
+        "type": "preview-profile-import",
+        "archive_json": archive
+    })) {
+        Ok(preview) => preview,
+        Err(error) => {
+            status.set_text(&error);
+            return;
+        }
+    };
     let profile_id = preview
         .get("profile_id")
         .and_then(Value::as_str)
@@ -833,49 +776,258 @@ fn show_import_review(
         )
     };
     let heading = gettext("Review profile import");
-    let buttons = if existing_revision.is_some() {
-        vec![
-            gettext("Cancel"),
-            gettext("Keep both"),
-            gettext("Replace existing"),
-        ]
+    let window = gtk::Window::builder()
+        .title(heading)
+        .transient_for(parent)
+        .modal(true)
+        .default_width(760)
+        .default_height(620)
+        .build();
+    let content = GtkBox::new(Orientation::Vertical, 12);
+    content.set_margin_top(16);
+    content.set_margin_bottom(16);
+    content.set_margin_start(16);
+    content.set_margin_end(16);
+    content.set_vexpand(true);
+
+    let summary = Label::builder()
+        .label(detail)
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    let failure = failure_message.map(|detail| {
+        let failure = Label::builder()
+            .label(interpolate(
+                gettext("The import did not complete: {detail}"),
+                &[("detail", &detail)],
+            ))
+            .wrap(true)
+            .xalign(0.0)
+            .build();
+        failure.add_css_class("error");
+        failure
+    });
+    let instructions = Label::builder()
+        .label(gettext(
+            "Inspect the validated archive below: package versions, enabled state, load order, configuration, and asset metadata.",
+        ))
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    let archive_heading = Label::builder()
+        .label(gettext("Validated profile archive"))
+        .xalign(0.0)
+        .build();
+    archive_heading.add_css_class("heading");
+    let archive_text = TextView::new();
+    archive_text.set_editable(false);
+    archive_text.set_monospace(true);
+    archive_text.set_wrap_mode(gtk::WrapMode::WordChar);
+    archive_text.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Validated profile archive contents",
+    ))]);
+    let formatted_archive = serde_json::from_str::<Value>(&archive)
+        .ok()
+        .and_then(|value| serde_json::to_string_pretty(&value).ok())
+        .unwrap_or_else(|| archive.clone());
+    archive_text.buffer().set_text(&formatted_archive);
+    let archive_scroll = ScrolledWindow::builder()
+        .min_content_height(320)
+        .hexpand(true)
+        .vexpand(true)
+        .child(&archive_text)
+        .build();
+    let actions = GtkBox::new(Orientation::Horizontal, 8);
+    actions.set_halign(gtk::Align::End);
+    let cancel = Button::with_label(&gettext("Cancel"));
+    actions.append(&cancel);
+    let import_action = Button::with_label(&if existing_revision.is_some() {
+        gettext("Keep both")
     } else {
-        vec![gettext("Cancel"), gettext("Import")]
-    };
-    let default_button = if existing_revision.is_some() { 0 } else { 1 };
-    let dialog = build_alert_dialog(&heading, &detail, &buttons, default_button);
+        gettext("Import")
+    });
+    import_action.add_css_class("suggested-action");
+    actions.append(&import_action);
+    let replace_action = existing_revision.map(|_| {
+        let button = Button::with_label(&gettext("Replace existing"));
+        button.add_css_class("destructive-action");
+        actions.append(&button);
+        button
+    });
+    content.append(&summary);
+    if let Some(failure) = failure {
+        content.append(&failure);
+    }
+    content.append(&instructions);
+    content.append(&archive_heading);
+    content.append(&archive_scroll);
+    content.append(&actions);
+    window.set_child(Some(&content));
+
     let manager = manager.clone();
     let list = list.clone();
     let status = status.clone();
-    let parent_for_refresh = parent.clone();
-    choose_alert(parent, dialog, move |response| {
-        let resolution = match response {
-            Some(1) if existing_revision.is_some() => {
-                let nonce = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos();
-                Some(json!({"type": "keep-both", "new_id": format!("imported-{nonce}")}))
-            }
-            Some(2) if existing_revision.is_some() => existing_revision
-                .map(|revision| json!({"type": "replace-existing", "expected_revision": revision})),
-            Some(1) if existing_revision.is_none() => Some(json!({"type": "use-archive-id"})),
-            _ => None,
+    let manager_for_import = manager.clone();
+    let list_for_import = list.clone();
+    let status_for_import = status.clone();
+    let parent_for_import = parent.clone();
+    let window_for_import = window.clone();
+    let archive_for_import = archive.clone();
+    import_action.connect_clicked(move |_| {
+        let resolution = if existing_revision.is_some() {
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            json!({"type": "keep-both", "new_id": format!("imported-{nonce}")})
+        } else {
+            json!({"type": "use-archive-id"})
         };
-        if let Some(resolution) = resolution {
-            match manager.request(json!({
-                "type": "commit-profile-import",
-                "archive_json": archive,
-                "resolution": resolution
-            })) {
-                Ok(_) => {
-                    status.set_text(&gettext("Profile import completed."));
-                    refresh_profiles(&manager, &list, &status, &parent_for_refresh);
-                }
-                Err(error) => status.set_text(&error),
-            }
+        if commit_profile_import(
+            &parent_for_import,
+            &manager_for_import,
+            &list_for_import,
+            &status_for_import,
+            archive_for_import.clone(),
+            resolution,
+        ) {
+            window_for_import.close();
+        } else {
+            window_for_import.close();
+            show_import_review(
+                &parent_for_import,
+                &manager_for_import,
+                &list_for_import,
+                &status_for_import,
+                archive_for_import.clone(),
+                Some(status_for_import.text().to_string()),
+            );
         }
     });
+    if let (Some(revision), Some(replace_action)) = (existing_revision, replace_action) {
+        let manager_for_replace = manager.clone();
+        let list_for_replace = list.clone();
+        let status_for_replace = status.clone();
+        let parent_for_replace = parent.clone();
+        let archive_for_replace = archive.clone();
+        let profile_name = name.clone();
+        let window_for_replace = window.clone();
+        replace_action.connect_clicked(move |_| {
+            window_for_replace.set_visible(false);
+            let manager = manager_for_replace.clone();
+            let list = list_for_replace.clone();
+            let status = status_for_replace.clone();
+            let archive = archive_for_replace.clone();
+            let confirm_parent = parent_for_replace.clone();
+            let commit_parent = parent_for_replace.clone();
+            let reopen_parent = parent_for_replace.clone();
+            let reopen_manager = manager_for_replace.clone();
+            let reopen_list = list_for_replace.clone();
+            let reopen_status = status_for_replace.clone();
+            let window_for_success = window_for_replace.clone();
+            let window_for_failure = window_for_replace.clone();
+            let window_for_cancel = window_for_replace.clone();
+            let cancel_parent = parent_for_replace.clone();
+            let cancel_manager = manager_for_replace.clone();
+            let cancel_list = list_for_replace.clone();
+            let cancel_status = status_for_replace.clone();
+            let cancel_archive = archive_for_replace.clone();
+            let revision_text = revision.to_string();
+            let confirmation = interpolate(
+                gettext("Replace the existing profile at revision {revision} with this inspected archive?"),
+                &[("revision", &revision_text)],
+            );
+            confirm_action_with_cancel(
+                &confirm_parent,
+                &interpolate(gettext("Replace {name}?"), &[("name", &profile_name)]),
+                &confirmation,
+                &gettext("Replace existing"),
+                move || {
+                    if commit_profile_import(
+                        &commit_parent,
+                        &manager,
+                        &list,
+                        &status,
+                        archive,
+                        json!({"type": "replace-existing", "expected_revision": revision}),
+                    ) {
+                        window_for_success.close();
+                    } else {
+                        show_import_review(
+                            &reopen_parent,
+                            &reopen_manager,
+                            &reopen_list,
+                            &reopen_status,
+                            archive_for_replace.clone(),
+                            Some(reopen_status.text().to_string()),
+                        );
+                        window_for_failure.close();
+                    }
+                },
+                move || {
+                    window_for_cancel.close();
+                    show_import_review(
+                        &cancel_parent,
+                        &cancel_manager,
+                        &cancel_list,
+                        &cancel_status,
+                        cancel_archive,
+                        None,
+                    );
+                },
+            );
+        });
+    }
+    let window_for_cancel = window.clone();
+    cancel.connect_clicked(move |_| window_for_cancel.close());
+    window.present();
+}
+
+fn read_profile_archive(path: &std::path::Path) -> Result<String, String> {
+    let metadata = fs::metadata(path)
+        .map_err(|_| gettext("Could not read the selected profile file."))?;
+    if !metadata.is_file() || metadata.len() > MAX_PROFILE_ARCHIVE_BYTES {
+        return Err(gettext(
+            "Choose a regular profile archive no larger than 8 MiB.",
+        ));
+    }
+    let file = fs::File::open(path)
+        .map_err(|_| gettext("Could not read the selected profile file."))?;
+    let mut bytes = Vec::with_capacity(MAX_PROFILE_ARCHIVE_BYTES as usize + 1);
+    file.take(MAX_PROFILE_ARCHIVE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| gettext("Could not read the selected profile file."))?;
+    if bytes.len() as u64 > MAX_PROFILE_ARCHIVE_BYTES {
+        return Err(gettext(
+            "Choose a regular profile archive no larger than 8 MiB.",
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| gettext("Could not read the selected profile file."))
+}
+
+fn commit_profile_import(
+    parent: &ApplicationWindow,
+    manager: &ManagerClient,
+    list: &GtkBox,
+    status: &Label,
+    archive: String,
+    resolution: Value,
+) -> bool {
+    match manager.request(json!({
+        "type": "commit-profile-import",
+        "archive_json": archive,
+        "resolution": resolution
+    })) {
+        Ok(_) => {
+            status.set_text(&gettext("Profile import completed."));
+            refresh_profiles(manager, list, status, parent);
+            true
+        }
+        Err(error) => {
+            status.set_text(&error);
+            false
+        }
+    }
 }
 
 fn show_profile_history(
@@ -1008,137 +1160,106 @@ fn add_settings_page(stack: &Stack, manager: Result<ManagerClient, String>) {
     let content = page_content(
         gettext("Settings"),
         gettext(
-            "Set appearance, accessibility, and update preferences for this manager installation.",
+            "Waypoint follows the appearance and accessibility preferences of your desktop environment.",
         ),
     );
-    let appearance_labels = [gettext("System"), gettext("Light"), gettext("Dark")];
-    let appearance = localized_dropdown(&appearance_labels);
-    let scale = SpinButton::with_range(75.0, 200.0, 5.0);
-    let high_contrast = CheckButton::with_label(&gettext("High contrast"));
-    let reduced_motion = CheckButton::with_label(&gettext("Reduce motion"));
-    let channel_labels = [gettext("Stable"), gettext("Nightly")];
-    let update_channel = localized_dropdown(&channel_labels);
-    let check_updates = CheckButton::with_label(&gettext("Check for updates at startup"));
-    let automatic_download = CheckButton::with_label(&gettext("Download updates automatically"));
+    let appearance_heading = Label::new(Some(&gettext("Appearance")));
+    appearance_heading.add_css_class("heading");
+    content.append(&appearance_heading);
+    let choices = [gettext("System"), gettext("Light"), gettext("Dark")];
+    let choice_labels = choices.iter().map(String::as_str).collect::<Vec<_>>();
+    let appearance = DropDown::from_strings(&choice_labels);
+    appearance.update_property(&[gtk::accessible::Property::Label(&gettext("Color scheme"))]);
+    let appearance_row = GtkBox::new(Orientation::Horizontal, 12);
+    appearance_row.append(&Label::new(Some(&gettext("Color scheme"))));
+    appearance_row.append(&appearance);
+    content.append(&appearance_row);
+    let note = Label::builder()
+        .label(gettext(
+            "Automatic update controls are not available in this release. Accessibility and text scaling follow your desktop settings.",
+        ))
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    note.add_css_class("card");
+    content.append(&note);
     let save = Button::with_label(&gettext("Save settings"));
-    save.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Save manager settings",
-    ))]);
+    save.add_css_class("suggested-action");
     let status = Label::builder().wrap(true).xalign(0.0).build();
-
     match manager {
-        Ok(manager) => match manager.request(json!({"type": "get-settings"})) {
-            Ok(settings) => {
-                set_dropdown_value(
-                    &appearance,
-                    &APPEARANCE_VALUES,
-                    settings.get("appearance").and_then(Value::as_str),
-                );
-                scale.set_value(
-                    settings
-                        .get("ui_scale_percent")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(100) as f64,
-                );
-                high_contrast.set_active(
-                    settings
-                        .get("high_contrast")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                );
-                reduced_motion.set_active(
-                    settings
-                        .get("reduced_motion")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                );
-                set_dropdown_value(
-                    &update_channel,
-                    &UPDATE_CHANNEL_VALUES,
-                    settings.get("update_channel").and_then(Value::as_str),
-                );
-                check_updates.set_active(
-                    settings
-                        .get("check_for_updates_on_start")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
-                );
-                automatic_download.set_active(
-                    settings
-                        .get("download_updates_automatically")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                );
-                let shortcuts = settings
-                    .get("shortcuts")
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
-                let locale = settings
-                    .get("locale")
-                    .and_then(Value::as_str)
-                    .unwrap_or("system")
-                    .to_owned();
-                let appearance_for_save = appearance.clone();
-                let scale_for_save = scale.clone();
-                let contrast_for_save = high_contrast.clone();
-                let motion_for_save = reduced_motion.clone();
-                let channel_for_save = update_channel.clone();
-                let check_for_save = check_updates.clone();
-                let download_for_save = automatic_download.clone();
-                let status_for_save = status.clone();
-                save.connect_clicked(move |_| {
-                    let settings = json!({
-                        "schema_version": 1,
-                        "appearance": dropdown_value(&appearance_for_save, &APPEARANCE_VALUES, "system"),
-                        "ui_scale_percent": scale_for_save.value_as_int(),
-                        "locale": locale,
-                        "high_contrast": contrast_for_save.is_active(),
-                        "reduced_motion": motion_for_save.is_active(),
-                        "update_channel": dropdown_value(&channel_for_save, &UPDATE_CHANNEL_VALUES, "stable"),
-                        "check_for_updates_on_start": check_for_save.is_active(),
-                        "download_updates_automatically": download_for_save.is_active(),
-                        "shortcuts": shortcuts
-                    });
-                    match manager.request(json!({"type": "save-settings", "settings": settings})) {
-                        Ok(_) => status_for_save.set_text(&gettext("Settings saved.")),
-                        Err(error) => status_for_save.set_text(&error),
+        Ok(manager) => {
+            match manager.request(json!({"type": "get-settings"})) {
+                Ok(settings) => {
+                    let selected = match settings.get("appearance").and_then(Value::as_str) {
+                        Some("light") => 1,
+                        Some("dark") => 2,
+                        _ => 0,
+                    };
+                    appearance.set_selected(selected);
+                    apply_appearance(selected);
+                }
+                Err(error) => status.set_text(&interpolate(
+                    gettext("Could not read settings: {detail}"),
+                    &[("detail", &error)],
+                )),
+            }
+            let appearance_for_save = appearance.clone();
+            let manager_for_save = manager.clone();
+            let status_for_save = status.clone();
+            save.connect_clicked(move |_| {
+                let Some(mut settings) = manager_for_save
+                    .request(json!({"type": "get-settings"}))
+                    .ok()
+                else {
+                    status_for_save.set_text(&gettext("Could not read settings."));
+                    return;
+                };
+                let value = match appearance_for_save.selected() {
+                    1 => "light",
+                    2 => "dark",
+                    _ => "system",
+                };
+                let Some(settings) = settings.as_object_mut() else {
+                    status_for_save.set_text(&gettext("Manager returned invalid settings."));
+                    return;
+                };
+                settings.insert("appearance".to_owned(), Value::String(value.to_owned()));
+                match manager_for_save.request(json!({
+                    "type": "save-settings",
+                    "settings": settings
+                })) {
+                    Ok(_) => {
+                        apply_appearance(appearance_for_save.selected());
+                        status_for_save.set_text(&gettext("Settings saved."));
                     }
-                });
-            }
-            Err(error) => {
-                status.set_text(&error);
-                save.set_sensitive(false);
-            }
-        },
+                    Err(error) => status_for_save.set_text(&interpolate(
+                        gettext("Could not save settings: {detail}"),
+                        &[("detail", &error)],
+                    )),
+                }
+            });
+        }
         Err(error) => {
-            status.set_text(&error);
+            appearance.set_sensitive(false);
             save.set_sensitive(false);
+            status.set_text(&interpolate(
+                gettext("Could not read settings: {detail}"),
+                &[("detail", &error)],
+            ));
         }
-    }
-
-    for (title, widget) in [
-        (gettext("Color scheme"), appearance.upcast::<gtk::Widget>()),
-        (gettext("UI scale (75–200%)"), scale.upcast::<gtk::Widget>()),
-        (
-            gettext("Accessibility"),
-            high_contrast.upcast::<gtk::Widget>(),
-        ),
-        (String::new(), reduced_motion.upcast::<gtk::Widget>()),
-        (
-            gettext("Update channel"),
-            update_channel.upcast::<gtk::Widget>(),
-        ),
-        (String::new(), check_updates.upcast::<gtk::Widget>()),
-        (String::new(), automatic_download.upcast::<gtk::Widget>()),
-    ] {
-        if !title.is_empty() {
-            content.append(&Label::builder().label(title).xalign(0.0).build());
-        }
-        content.append(&widget);
     }
     content.append(&save);
     content.append(&status);
     stack.add_titled(&content, Some("settings"), &gettext("Settings"));
+}
+
+fn apply_appearance(selected: u32) {
+    let scheme = match selected {
+        1 => ColorScheme::ForceLight,
+        2 => ColorScheme::ForceDark,
+        _ => ColorScheme::PreferLight,
+    };
+    StyleManager::default().set_color_scheme(scheme);
 }
 
 fn add_activity_page(
@@ -1148,9 +1269,7 @@ fn add_activity_page(
 ) {
     let content = page_content(
         gettext("Activity & diagnostics"),
-        gettext(
-            "Review recent manager activity and preview redacted support data before saving it.",
-        ),
+        gettext("The support preview is a snapshot. Preview again after an operation you want included."),
     );
     let preview_button = Button::with_label(&gettext("Preview support bundle"));
     let save_button = Button::with_label(&gettext("Save preview"));
@@ -1168,17 +1287,23 @@ fn add_activity_page(
         .build();
     let status = Label::builder().wrap(true).xalign(0.0).build();
     let bundle = Rc::new(RefCell::new(None::<String>));
+    save_button.set_sensitive(false);
     match manager {
         Ok(manager) => {
             let text_for_preview = text.clone();
             let status_for_preview = status.clone();
             let bundle_for_preview = Rc::clone(&bundle);
+            let save_for_preview = save_button.clone();
             preview_button.connect_clicked(move |_| {
+                text_for_preview.buffer().set_text("");
+                *bundle_for_preview.borrow_mut() = None;
+                save_for_preview.set_sensitive(false);
                 match manager.request(json!({"type": "preview-diagnostics"})) {
                     Ok(bundle) => match serde_json::to_string_pretty(&bundle) {
                         Ok(bundle) => {
                             text_for_preview.buffer().set_text(&bundle);
                             *bundle_for_preview.borrow_mut() = Some(bundle);
+                            save_for_preview.set_sensitive(true);
                             status_for_preview.set_text(&gettext(
                                 "Preview is redacted. Review it before saving.",
                             ));
@@ -1241,7 +1366,7 @@ fn add_activity_page(
     content.append(&scrolled);
     content.append(&status);
     content.append(&Label::builder()
-        .label(gettext("Launch tracking, package operation history, and recovery actions are not connected yet."))
+        .label(gettext("Launch and package operation history are unavailable in this release."))
         .wrap(true)
         .xalign(0.0)
         .build());
@@ -1299,26 +1424,4 @@ fn interpolate(template: String, values: &[(&str, &str)]) -> String {
     }
     output.push_str(remaining);
     output
-}
-
-fn localized_onboarding_status(value: &str) -> String {
-    match value {
-        "not-started" => gettext("Not started"),
-        "in-progress" => gettext("In progress"),
-        "skipped" => gettext("Skipped"),
-        "complete" => gettext("Complete"),
-        _ => gettext("Unknown"),
-    }
-}
-
-fn localized_onboarding_step(value: &str) -> String {
-    match value {
-        "welcome" => gettext("Welcome"),
-        "game-selection" => gettext("Game selection"),
-        "compatibility" => gettext("Compatibility"),
-        "profile-selection" => gettext("Profile selection"),
-        "review" => gettext("Review"),
-        "ready" => gettext("Ready"),
-        _ => gettext("Unknown"),
-    }
 }
