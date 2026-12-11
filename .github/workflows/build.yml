@@ -467,6 +467,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.packages.outputs.ready }}
+      attestation_available: ${{ steps.attestation.outputs.available }}
     steps:
       - uses: actions/checkout@v7
       - name: Download installable packages for the release gate
@@ -486,6 +487,21 @@ jobs:
           fi
           python3 "${readiness_args[@]}"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Check GitHub artifact attestation availability
+        id: attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if ! visibility="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.visibility' 2>/dev/null)"; then
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            echo 'Skipping GitHub artifact attestation because repository visibility could not be verified. Release publication continues with SHA256SUMS and the linked workflow.'
+          elif [[ "$visibility" == "public" ]]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            echo "Skipping GitHub artifact attestation for $visibility repository; GitHub requires an eligible Enterprise Cloud plan for private repository attestations. Release publication continues with SHA256SUMS and the linked workflow."
+          fi
 
   publish-nightly:
     needs: [build, release-preflight, release-gate]
@@ -510,6 +526,7 @@ jobs:
       - name: Assemble platform assets
         run: bash .github/scripts/assemble_release_assets.sh artifacts dist/release
       - name: Attest release assets
+        if: needs.release-gate.outputs.attestation_available == 'true'
         uses: actions/attest@v4
         with:
           subject-path: dist/release/*
@@ -519,7 +536,7 @@ jobs:
           RELEASE_TAG: nightly-${{ github.run_number }}-${{ github.sha }}
           RELEASE_TITLE: Waypoint nightly ${{ github.run_number }}
           RELEASE_NOTES: >-
-            Unsigned manager preview for commit ${{ github.sha }}; verify SHA256SUMS and the GitHub build-provenance attestation before use. Windows and macOS may show security warnings. Manager workflows remain in development. Modded launch is available only for exact runtime-verified cells in support/compatibility.json; other game integrations remain disabled.
+            Unsigned manager preview for commit ${{ github.sha }}; verify asset integrity against SHA256SUMS. A GitHub build-provenance attestation is included when repository visibility and plan support it. Windows and macOS may show security warnings. Manager workflows remain in development. Modded launch is available only for exact runtime-verified cells in support/compatibility.json; other game integrations remain disabled.
         run: bash .github/scripts/publish_release.sh "$RELEASE_TAG" "$GITHUB_SHA" true "$RELEASE_TITLE" "$RELEASE_NOTES"
 
   publish-stable:
@@ -545,6 +562,7 @@ jobs:
       - name: Assemble platform assets
         run: bash .github/scripts/assemble_release_assets.sh artifacts dist/release
       - name: Attest release assets
+        if: needs.release-gate.outputs.attestation_available == 'true'
         uses: actions/attest@v4
         with:
           subject-path: dist/release/*
