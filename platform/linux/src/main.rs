@@ -928,6 +928,7 @@ fn show_import_review(
             let cancel_list = list_for_replace.clone();
             let cancel_status = status_for_replace.clone();
             let cancel_archive = archive_for_replace.clone();
+            let retry_archive = archive_for_replace.clone();
             let revision_text = revision.to_string();
             let confirmation = interpolate(
                 gettext("Replace the existing profile at revision {revision} with this inspected archive?"),
@@ -954,7 +955,7 @@ fn show_import_review(
                             &reopen_manager,
                             &reopen_list,
                             &reopen_status,
-                            archive_for_replace.clone(),
+                            retry_archive.clone(),
                             Some(reopen_status.text().to_string()),
                         );
                         window_for_failure.close();
