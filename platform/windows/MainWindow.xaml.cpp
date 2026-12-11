@@ -2,6 +2,7 @@
 #include "MainWindow.xaml.h"
 #include "NativeFileDialogs.h"
 #include <cwctype>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
