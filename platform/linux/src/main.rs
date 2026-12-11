@@ -11,8 +11,7 @@ use adw::{ColorScheme, StyleManager};
 use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, ngettext, textdomain};
 use gtk::{
     AlertDialog, ApplicationWindow, Box as GtkBox, Button, DropDown, Entry, FileDialog, Label,
-    Orientation, ScrolledWindow, Stack, StackSidebar,
-    TextView, prelude::*,
+    Orientation, ScrolledWindow, Stack, StackSidebar, TextView, prelude::*,
 };
 use serde_json::{Value, json};
 use waypoint_desktop_ffi::ManagerClient;
@@ -102,11 +101,7 @@ fn add_library_page(stack: &Stack, manager: Result<ManagerClient, String>) {
         gettext("Library"),
         gettext("Check game support and manage your profiles."),
     );
-    let state = Label::builder()
-        .label("")
-        .wrap(true)
-        .xalign(0.0)
-        .build();
+    let state = Label::builder().label("").wrap(true).xalign(0.0).build();
     state.add_css_class("card");
     content.append(&state);
 
@@ -154,9 +149,7 @@ fn add_library_page(stack: &Stack, manager: Result<ManagerClient, String>) {
     }
 
     let profiles = Button::with_label(&gettext("Manage profiles"));
-    profiles.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Open profiles",
-    ))]);
+    profiles.update_property(&[gtk::accessible::Property::Label(&gettext("Open profiles"))]);
     let stack_for_profiles = stack.clone();
     profiles.connect_clicked(move |_| stack_for_profiles.set_visible_child_name("profiles"));
     content.append(&profiles);
@@ -370,24 +363,20 @@ fn refresh_profiles(
                 )]);
                 let rename_accessible_name =
                     interpolate(gettext("Rename profile: {name}"), &[("name", &name)]);
-                rename.update_property(&[gtk::accessible::Property::Label(
-                    &rename_accessible_name,
-                )]);
+                rename
+                    .update_property(&[gtk::accessible::Property::Label(&rename_accessible_name)]);
                 let export_accessible_name =
                     interpolate(gettext("Export profile: {name}"), &[("name", &name)]);
-                export.update_property(&[gtk::accessible::Property::Label(
-                    &export_accessible_name,
-                )]);
+                export
+                    .update_property(&[gtk::accessible::Property::Label(&export_accessible_name)]);
                 let history_accessible_name =
                     interpolate(gettext("View profile history: {name}"), &[("name", &name)]);
-                history.update_property(&[gtk::accessible::Property::Label(
-                    &history_accessible_name,
-                )]);
+                history
+                    .update_property(&[gtk::accessible::Property::Label(&history_accessible_name)]);
                 let delete_accessible_name =
                     interpolate(gettext("Delete profile: {name}"), &[("name", &name)]);
-                delete.update_property(&[gtk::accessible::Property::Label(
-                    &delete_accessible_name,
-                )]);
+                delete
+                    .update_property(&[gtk::accessible::Property::Label(&delete_accessible_name)]);
 
                 let profile_id = id.clone();
                 let profile_name = name.clone();
@@ -713,7 +702,14 @@ fn import_profile(
                     return;
                 }
             };
-            show_import_review(&parent_for_callback, &manager, &list, &status, archive, None);
+            show_import_review(
+                &parent_for_callback,
+                &manager,
+                &list,
+                &status,
+                archive,
+                None,
+            );
         },
     );
 }
@@ -984,15 +980,15 @@ fn show_import_review(
 }
 
 fn read_profile_archive(path: &std::path::Path) -> Result<String, String> {
-    let metadata = fs::metadata(path)
-        .map_err(|_| gettext("Could not read the selected profile file."))?;
+    let metadata =
+        fs::metadata(path).map_err(|_| gettext("Could not read the selected profile file."))?;
     if !metadata.is_file() || metadata.len() > MAX_PROFILE_ARCHIVE_BYTES {
         return Err(gettext(
             "Choose a regular profile archive no larger than 8 MiB.",
         ));
     }
-    let file = fs::File::open(path)
-        .map_err(|_| gettext("Could not read the selected profile file."))?;
+    let file =
+        fs::File::open(path).map_err(|_| gettext("Could not read the selected profile file."))?;
     let mut bytes = Vec::with_capacity(MAX_PROFILE_ARCHIVE_BYTES as usize + 1);
     file.take(MAX_PROFILE_ARCHIVE_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -1269,7 +1265,9 @@ fn add_activity_page(
 ) {
     let content = page_content(
         gettext("Activity & diagnostics"),
-        gettext("The support preview is a snapshot. Preview again after an operation you want included."),
+        gettext(
+            "The support preview is a snapshot. Preview again after an operation you want included.",
+        ),
     );
     let preview_button = Button::with_label(&gettext("Preview support bundle"));
     let save_button = Button::with_label(&gettext("Save preview"));
@@ -1365,11 +1363,15 @@ fn add_activity_page(
     content.append(&actions);
     content.append(&scrolled);
     content.append(&status);
-    content.append(&Label::builder()
-        .label(gettext("Launch and package operation history are unavailable in this release."))
-        .wrap(true)
-        .xalign(0.0)
-        .build());
+    content.append(
+        &Label::builder()
+            .label(gettext(
+                "Launch and package operation history are unavailable in this release.",
+            ))
+            .wrap(true)
+            .xalign(0.0)
+            .build(),
+    );
     stack.add_titled(&content, Some("activity"), &gettext("Activity"));
 }
 
