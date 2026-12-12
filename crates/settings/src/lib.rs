@@ -338,13 +338,17 @@ fn migrate_navigation_shortcuts(
         if shortcuts.contains_key(&action) {
             continue;
         }
-        let available = (1..=9).find_map(|key| {
-            let candidate = Shortcut {
-                key: key.to_string(),
-                modifiers: default.modifiers.clone(),
-            };
-            (!assigned.contains(&candidate)).then_some(candidate)
-        });
+        let available = if assigned.contains(&default) {
+            (1..=9).find_map(|key| {
+                let candidate = Shortcut {
+                    key: key.to_string(),
+                    modifiers: default.modifiers.clone(),
+                };
+                (!assigned.contains(&candidate)).then_some(candidate)
+            })
+        } else {
+            Some(default)
+        };
         if let Some(shortcut) = available {
             assigned.insert(shortcut.clone());
             shortcuts.insert(action, shortcut);

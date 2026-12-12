@@ -1,5 +1,4 @@
 use std::{
-    cell::RefCell,
     collections::BTreeSet,
     sync::mpsc::{self, TryRecvError},
     thread,
@@ -267,7 +266,7 @@ fn parse_installations(response: &Value) -> Result<Vec<InstallationRow>, ()> {
     Ok(rows)
 }
 
-fn valid_game_id(value: &str) -> bool {
+pub(super) fn valid_game_id(value: &str) -> bool {
     let Some(first) = value.as_bytes().first() else {
         return false;
     };
@@ -793,6 +792,7 @@ fn render_installations(
                 let status_for_render = status_for_select.clone();
                 let rows_for_render = rows_for_select.clone();
                 let refresh_for_render = button_for_select.clone();
+                let installation_id = installation_id.clone();
                 submit_command(
                     &manager_for_select,
                     json!({

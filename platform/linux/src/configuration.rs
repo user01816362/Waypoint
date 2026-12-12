@@ -1,3 +1,4 @@
+use adw::ApplicationWindow;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -8,8 +9,8 @@ use std::{
 
 use gettextrs::gettext;
 use gtk::{
-    AlertDialog, ApplicationWindow, Box as GtkBox, Button, Label, Orientation, ScrolledWindow,
-    TextView, Window, prelude::*,
+    AlertDialog, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, TextView, Window,
+    prelude::*,
 };
 use serde_json::{Value, json};
 use waypoint_desktop_ffi::ManagerClient;
@@ -457,7 +458,7 @@ fn open_editor(
             let parent = window.clone();
             let allow_close = Rc::clone(&allow_close);
             gtk::glib::MainContext::default().spawn_local(async move {
-                if dialog.choose_future(Some(&parent)).await.ok().as_deref() == Some("discard") {
+                if dialog.choose_future(Some(&parent)).await.ok() == Some(1) {
                     allow_close.set(true);
                     parent.close();
                 }
@@ -521,7 +522,7 @@ fn open_editor(
                 let save_button = save_button.clone();
                 let reload_button = reload_button.clone();
                 gtk::glib::MainContext::default().spawn_local(async move {
-                    if dialog.choose_future(Some(&parent)).await.ok().as_deref() == Some("reload") {
+                    if dialog.choose_future(Some(&parent)).await.ok() == Some(1) {
                         reload_profile_configuration(
                             manager,
                             profile_id,
@@ -596,7 +597,9 @@ fn open_editor(
             saving.set(true);
             button.set_sensitive(false);
             if let Some(reset) = reset.upgrade() {
-                reset.set_sensitive(false);
+                if let Some(button) = reset.upgrade() {
+                    button.set_sensitive(false);
+                }
             }
             status.set_text(&gettext("Saving profile configuration…"));
             let expected_revision = revision.get();
@@ -755,11 +758,11 @@ fn open_editor(
             let window = window.clone();
             let on_saved = Rc::clone(&on_saved);
             gtk::glib::MainContext::default().spawn_local(async move {
-                if dialog.choose_future(Some(&parent_window)).await.ok().as_deref() != Some("clear") {
+                if dialog.choose_future(Some(&parent_window)).await.ok() != Some(1) {
                     return;
                 }
                 saving.set(true);
-                reset.set_sensitive(false);
+                if let Some(button) = reset.upgrade() { button.set_sensitive(false); }
                 status.set_text(&gettext("Clearing profile override…"));
                 let expected_revision = revision.get();
                 let command = json!({
@@ -981,17 +984,18 @@ fn confirmation_dialog(
     close_response: &str,
     responses: &[(&str, String)],
 ) -> AlertDialog {
+    let cancel = responses
+        .iter()
+        .position(|(id, _)| *id == close_response)
+        .unwrap_or(0) as i32;
+    let labels: Vec<&str> = responses.iter().map(|(_, label)| label.as_str()).collect();
     let dialog = AlertDialog::builder()
         .message(title)
         .detail(detail)
-        .close_response(close_response)
-        .default_response(close_response)
+        .cancel_button(cancel)
+        .default_button(cancel)
         .build();
-    let response_refs = responses
-        .iter()
-        .map(|(id, label)| (*id, label.as_str()))
-        .collect::<Vec<_>>();
-    dialog.add_responses(&response_refs);
+    dialog.set_buttons(&labels);
     dialog
 }
 

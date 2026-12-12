@@ -480,8 +480,17 @@ mod tests {
         let config = root.join("heroic");
         let metadata_dir = config.join("legendaryConfig/legendary");
         fs::create_dir_all(&metadata_dir).expect("create metadata directory");
-        fs::write(metadata_dir.join("installed.json"), b"not-json")
-            .expect("write malformed metadata");
+        let metadata = metadata_dir.join("installed.json");
+        fs::write(&metadata, b"not-json").expect("write invalid JSON");
+        let unreadable = scan_heroic_files(std::slice::from_ref(&config));
+        assert!(unreadable.observations.is_empty());
+        assert!(
+            unreadable
+                .warnings
+                .iter()
+                .any(|warning| warning == "heroic_epic_metadata_unreadable")
+        );
+        fs::write(&metadata, b"[]").expect("write malformed metadata");
         let outcome = scan_heroic_files(std::slice::from_ref(&config));
         assert!(outcome.observations.is_empty());
         assert!(

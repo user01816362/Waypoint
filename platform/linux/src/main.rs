@@ -19,7 +19,7 @@ use adw::{
 use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, ngettext, textdomain};
 use gtk::{
     AlertDialog, Box as GtkBox, Button, DropDown, Entry, FileDialog, Label, Orientation,
-    ProgressBar, ScrolledWindow, Switch, TextView, prelude::*,
+    ProgressBar, ScrolledWindow, Switch, TextView,
 };
 use serde_json::{Value, json};
 use waypoint_desktop_ffi::ManagerClient;
@@ -310,7 +310,7 @@ fn navigation_shortcuts_with_choices(settings: &Value, choices: &[(String, DropD
         let key = shortcut_key(dropdown.selected());
         if let Some(key) = key {
             let mut shortcut = shortcuts
-                .get(*action)
+                .get(action)
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_else(|| {
@@ -322,7 +322,7 @@ fn navigation_shortcuts_with_choices(settings: &Value, choices: &[(String, DropD
             shortcut.insert("key".to_owned(), Value::String(key.to_owned()));
             shortcuts.insert(action.to_string(), Value::Object(shortcut));
         } else {
-            shortcuts.remove(*action);
+            shortcuts.remove(action);
         }
     }
     Value::Object(shortcuts)
@@ -366,7 +366,7 @@ fn synchronize_navigation_state(
     }
 }
 
-pub(super) fn responsive_row() -> adw::WrapBox {
+fn responsive_row() -> adw::WrapBox {
     adw::WrapBox::builder()
         .orientation(Orientation::Horizontal)
         .child_spacing(8)
@@ -429,7 +429,7 @@ fn refresh_onboarding(
     status.set_text(&gettext("Loading setup…"));
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let loaded = (|| {
+        let loaded: Result<_, String> = (|| {
             let record = manager.request(json!({"type": "get-onboarding"}))?;
             let status_code = record
                 .get("status")
@@ -1155,7 +1155,7 @@ impl ProfileTargetUi {
             Some("game") => value
                 .get("game_id")
                 .and_then(Value::as_str)
-                .filter(|id| valid_game_id(id))
+                .filter(|id| library::valid_game_id(id))
                 .map(|game_id| Self::Game {
                     game_id: game_id.to_owned(),
                 })
@@ -1209,7 +1209,7 @@ fn onboarding_target_for_installation(
             if let Some(game_id) = row
                 .get("game_id")
                 .and_then(Value::as_str)
-                .filter(|game_id| valid_game_id(game_id))
+                .filter(|game_id| library::valid_game_id(game_id))
             {
                 return ProfileTargetUi::Game {
                     game_id: game_id.to_owned(),
@@ -1355,7 +1355,7 @@ fn refresh_profiles(
     library::submit_command(
         &manager,
         json!({"type": "list-profiles"}),
-        &status,
+        &status.clone(),
         gettext("Loading profiles…"),
         move |result| {
             set_profiles_page_busy(&list, false);
@@ -1897,7 +1897,7 @@ fn change_profile_scope(
                         installation
                             .get("game_id")
                             .and_then(Value::as_str)
-                            .filter(|game_id| valid_game_id(game_id))
+                            .filter(|game_id| library::valid_game_id(game_id))
                             .map(|game_id| ProfileTargetUi::Game {
                                 game_id: game_id.to_owned(),
                             })
@@ -2128,8 +2128,8 @@ fn start_profile_sync_request(
                 show_profile_sync_result(
                     &manager,
                     &response,
-                    profile_id,
-                    folder_path,
+                    profile_id.clone(),
+                    folder_path.clone(),
                     &button,
                     &list,
                     &status,
@@ -2280,7 +2280,7 @@ fn show_profile_sync_conflict(
     let status = status.clone();
     let window = window.clone();
     let folder_path_for_resolution = folder_path.clone();
-    choose_alert(&window, dialog, move |choice| match choice {
+    choose_alert(&window.clone(), dialog, move |choice| match choice {
         Some(1) | Some(2) => {
             let resolution = if choice == Some(1) {
                 "use-local"
@@ -2638,7 +2638,7 @@ fn import_profile(
         Some(&parent_for_dialog),
         None::<&gtk::gio::Cancellable>,
         move |result| {
-            let archive = match result {
+            match result {
                 Ok(file) => match file.path() {
                     Some(path) => {
                         if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip")) {
@@ -2694,12 +2694,10 @@ fn import_profile(
                                 }
                             }
                         });
-                        return;
                     }
                     None => {
                         set_profiles_page_busy(&list, false);
                         status.set_text(&gettext("The selected profile file is not a local file."));
-                        return;
                     }
                 },
                 Err(error) => {
@@ -2708,16 +2706,9 @@ fn import_profile(
                         gettext("Profile import canceled or failed: {detail}"),
                         &[("detail", &error.to_string())],
                     ));
-                    return;
                 }
             };
-            show_import_review(
-                &parent_for_callback,
-                &manager,
-                &list,
-                &status,
-                archive,
-            );
+
         },
     );
 }
@@ -3055,7 +3046,7 @@ fn commit_profile_import(
     list: &GtkBox,
     status: &Label,
     review_window: &gtk::Window,
-    actions: &GtkBox,
+    actions: &adw::WrapBox,
     result_status: &Label,
     mut archive: Value,
     target: Value,
@@ -4639,6 +4630,10 @@ fn add_activity_page(
                 *bundle_for_preview.borrow_mut() = None;
                 save_for_preview.set_sensitive(false);
                 let status_for_completion = status_for_preview.clone();
+                let text_for_preview = text_for_preview.clone();
+                let bundle_for_preview = bundle_for_preview.clone();
+                let save_for_preview = save_for_preview.clone();
+
                 library::submit_command(
                     &manager_for_preview,
                     json!({"type": "preview-diagnostics"}),

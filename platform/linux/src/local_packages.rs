@@ -1,3 +1,4 @@
+use adw::ApplicationWindow;
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
@@ -9,8 +10,8 @@ use std::{
 
 use gettextrs::ngettext;
 use gtk::{
-    ApplicationWindow, Box as GtkBox, Button, CheckButton, Entry, FileDialog, Label, Orientation,
-    ScrolledWindow, TextView, prelude::*,
+    Box as GtkBox, Button, CheckButton, Entry, FileDialog, Label, Orientation, ScrolledWindow,
+    TextView, prelude::*,
 };
 use serde_json::{Value, json};
 
@@ -64,6 +65,7 @@ struct ReviewedCatalogUpdate {
 
 #[derive(Clone)]
 struct UpdateControls {
+    stack: gtk::glib::WeakRef<adw::ViewStack>,
     button: Button,
     summary: Label,
     eligible: Rc<RefCell<Vec<CatalogUpdateCandidate>>>,
@@ -1125,6 +1127,7 @@ pub(super) fn add_local_packages_section(
 
     let active_profile: Rc<RefCell<Option<ActiveProfile>>> = Rc::new(RefCell::new(None));
     let updates = UpdateControls {
+        stack: stack.downgrade(),
         button: update_all.clone(),
         summary: updates_summary,
         eligible: Rc::new(RefCell::new(Vec::new())),
@@ -1338,7 +1341,7 @@ fn load_active_profile(
         gettext("Loading profiles…"),
         move |response| {
             let profiles = match response {
-                Ok(value) => match value.as_array() {
+                Ok(ref value) => match value.as_array() {
                     Some(profiles) => profiles,
                     None => {
                         profile_label
@@ -1494,9 +1497,12 @@ fn load_profile_mods(
                 rows.append(&empty);
                 updates.set_candidates(Vec::new());
             } else {
+                let Some(stack) = updates.stack.upgrade() else {
+                    return;
+                };
                 let page = PackagePage {
                     manager: manager.clone(),
-                    stack: stack.clone(),
+                    stack,
                     active_profile: active_profile.clone(),
                     profile_label: profile_label.clone(),
                     rows: rows.clone(),
@@ -1507,7 +1513,7 @@ fn load_profile_mods(
                 };
                 let mut candidates = Vec::new();
                 for item in mods {
-                    if let Some(candidate) = append_profile_mod_row(rows, &current, item, &page) {
+                    if let Some(candidate) = append_profile_mod_row(&rows, &current, item, &page) {
                         candidates.push(candidate);
                     }
                 }
@@ -1632,7 +1638,7 @@ fn update_candidate_display(
         Ok(reason) => reason,
         Err(_) => return (gettext("Catalog update information is invalid."), None),
     };
-    let details = match status {
+    let (details, plan) = match status {
         "available" => {
             let Some(candidate_version) = candidate
                 .get("candidate_version")
@@ -2105,9 +2111,10 @@ fn choose_local_package(
     let import_button = import.clone();
     let refresh = refresh.clone();
     let updates = updates.clone();
+    let dialog_parent = parent.clone();
     let parent = parent.clone();
     dialog.open(
-        Some(&parent),
+        Some(&dialog_parent),
         None::<&gtk::gio::Cancellable>,
         move |result| {
             let path = match result {

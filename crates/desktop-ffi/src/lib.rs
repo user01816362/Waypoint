@@ -5790,14 +5790,15 @@ mod tests {
                 "expected_revision":7
             }))
             .unwrap();
-        assert_eq!(ordered["revision"], 8);
+        // Reapplying the existing order does not create a new revision.
+        assert_eq!(ordered["revision"], 7);
         assert!(
             manager
                 .request(json!({
                     "type":"set-profile-load-order",
                     "profile_id":"primary",
                     "order":[],
-                    "expected_revision":8
+                    "expected_revision":7
                 }))
                 .is_err()
         );
@@ -5807,11 +5808,11 @@ mod tests {
                 "type":"remove-profile-mod",
                 "profile_id":"primary",
                 "package_id":"sample-mod",
-                "expected_revision":8,
+                "expected_revision":7,
                 "confirmed":true
             }))
             .unwrap();
-        assert_eq!(removed["revision"], 9);
+        assert_eq!(removed["revision"], 8);
         assert_eq!(removed["store_cleanup_status"], "retained-profile-history");
 
         let restored = manager
@@ -5819,11 +5820,11 @@ mod tests {
                 "type":"restore-profile",
                 "profile_id":"primary",
                 "source_revision":2,
-                "expected_current_revision":9,
+                "expected_current_revision":8,
                 "confirmed":true
             }))
             .unwrap();
-        assert_eq!(restored["revision"], 10);
+        assert_eq!(restored["revision"], 9);
         let store_package_directory = data_root.join("packages/sample-mod");
         let version_directory = fs::read_dir(&store_package_directory)
             .unwrap()

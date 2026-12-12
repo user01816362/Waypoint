@@ -1,3 +1,4 @@
+use adw::ApplicationWindow;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -7,8 +8,8 @@ use std::{
 };
 
 use gtk::{
-    ApplicationWindow, Box as GtkBox, Button, DropDown, Entry, Label, Orientation, ScrolledWindow,
-    StringList, TextView, prelude::*,
+    Box as GtkBox, Button, DropDown, Entry, Label, Orientation, ScrolledWindow, StringList,
+    TextView, prelude::*,
 };
 use serde_json::{Value, json};
 
@@ -1242,7 +1243,18 @@ fn append_catalog_result(
     let expected_catalog_id = catalog_id.clone();
     let expected_package_id = package_id.clone();
     let release_details_expander = release_details_expander.clone();
+    let search_generation = Rc::clone(search_generation);
     button.connect_clicked(move |button| {
+        let details = details.clone();
+        let status = status.clone();
+        let expected_catalog_id = expected_catalog_id.clone();
+        let expected_package_id = expected_package_id.clone();
+        let catalog_name = catalog_name.clone();
+        let manager = manager.clone();
+        let parent = parent.clone();
+        let release_actions = release_actions.clone();
+        let release_details_expander = release_details_expander.clone();
+
         let generation = search_generation.get().wrapping_add(1);
         search_generation.set(generation);
         let generation_for_request = Rc::clone(&search_generation);
@@ -1666,7 +1678,7 @@ fn append_catalog_release_action(
                                     ("version", version),
                                     ("action", action),
                                     ("previous", if previous.is_empty() { "—" } else { previous }),
-                                    ("enabled", if package.get("enabled").and_then(Value::as_bool) == Some(true) { gettext("Yes") } else { gettext("No") }),
+                                    ("enabled", &if package.get("enabled").and_then(Value::as_bool) == Some(true) { gettext("Yes") } else { gettext("No") }),
                                     ("dependencies", &dependencies),
                                     ("filename", filename),
                                     ("size", &size.to_string()),
