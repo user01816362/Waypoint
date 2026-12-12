@@ -37,7 +37,7 @@ use waypoint_domain::{
     CatalogId, GameId, MAX_MOD_CONFIG_BYTES, ModEntry, PackageId, PackageSource, Profile,
     ProfileId, ProfileTarget, Version,
 };
-use waypoint_packages::{ArchivePreview, PackageStore, StagedPackage};
+use waypoint_packages::{PackageStore, StagedPackage};
 use waypoint_profiles::{
     FileProfileStore, FolderSyncOutcome, FolderSyncResolution, ImportResolution,
 };
@@ -782,7 +782,8 @@ impl CatalogStore {
                 .ok_or_else(|| {
                     format!(
                         "package {} version {} is no longer available in its catalog cache",
-                        planned.package_id, planned.version
+                        planned.package_id,
+                        planned.version.as_str()
                     )
                 })?;
             let artifact = release
@@ -796,7 +797,8 @@ impl CatalogStore {
                 .ok_or_else(|| {
                     format!(
                         "package {} version {} has no artifact for this operating system and CPU",
-                        planned.package_id, planned.version
+                        planned.package_id,
+                        planned.version.as_str()
                     )
                 })?;
 
@@ -805,14 +807,16 @@ impl CatalogStore {
                     if pinned != &planned.version {
                         return Err(format!(
                             "package {} is pinned to version {}; clear its pin before selecting another version",
-                            planned.package_id, pinned
+                            planned.package_id,
+                            pinned.as_str()
                         ));
                     }
                 }
                 if existing.ignored_version.as_ref() == Some(&planned.version) {
                     return Err(format!(
                         "package {} version {} is ignored in this profile",
-                        planned.package_id, planned.version
+                        planned.package_id,
+                        planned.version.as_str()
                     ));
                 }
             }
@@ -1137,6 +1141,7 @@ impl CatalogStore {
     fn preview_profile_mod_updates(
         &self,
         profile: &Profile,
+        revision: u64,
         requests: Vec<ProfileModUpdateRequest>,
         now_unix_seconds: u64,
     ) -> Result<Value, String> {
@@ -1343,7 +1348,7 @@ impl CatalogStore {
             previews.push(candidate);
         }
 
-        Ok(json!({"profile_id": profile.id, "revision": profile.revision, "updates": previews}))
+        Ok(json!({"profile_id": profile.id, "revision": revision, "updates": previews}))
     }
 
     fn display_freshness(&self, id: &CatalogId, age: CacheFreshness) -> &'static str {
@@ -2093,7 +2098,8 @@ fn validate_local_archive_path(value: &str) -> Result<(PathBuf, String), String>
     {
         return Err("select a ZIP archive".to_owned());
     }
-    Ok((path, file_name.to_owned()))
+    let file_name = file_name.to_owned();
+    Ok((path, file_name))
 }
 
 fn read_bounded_regular_file(
@@ -2619,8 +2625,12 @@ impl CoreState {
                         "profile changed since update candidates were loaded (expected revision {expected_revision}, current revision {current_revision})"
                     ));
                 }
-                self.catalogs
-                    .preview_profile_mod_updates(&profile, updates, now_unix_seconds())
+                self.catalogs.preview_profile_mod_updates(
+                    &profile,
+                    current_revision,
+                    updates,
+                    now_unix_seconds(),
+                )
             }
             Command::SetProfileModConfig {
                 profile_id,
@@ -3412,7 +3422,7 @@ impl CoreState {
                         "name": profile.name,
                         "target": profile.target,
                         "target_display_name": target_display_name,
-                        "revision": profile.revision,
+                        "revision": revision,
                         "installed_package_count": profile.installed_package_count,
                         "enabled_package_count": profile.enabled_package_count,
                         "is_active": profile.is_active
@@ -5236,11 +5246,12 @@ mod tests {
 
     #[test]
     fn profile_names_generate_safe_ids() {
-        assert_eq!(
-            profile_id_from_name("My Profile").unwrap().as_str(),
-            "my-profile"
-        );
-        assert!(profile_id_from_name("---").is_err());
+        let root = test_root("profile-name");
+        let store = FileProfileStore::open(&root).unwrap();
+        let parse = |name| profile_id_from_name(name, &ProfileTarget::Unassigned, &store);
+        assert_eq!(parse("My Profile").unwrap().as_str(), "my-profile");
+        assert!(parse("---").is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
