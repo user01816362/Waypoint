@@ -114,10 +114,11 @@ struct SearchState<'a> {
     pending: BTreeSet<PackageId>,
 }
 
+#[cfg(test)]
 /// Resolve a chosen release against all supplied enabled catalog indexes.
 /// The function does not download packages or inspect profile conflicts; it
 /// returns only the release closure and conflicts inside that closure.
-pub fn resolve_package(
+fn resolve_package(
     catalogs: &[&CatalogIndex],
     root_catalog_id: &CatalogId,
     root_package_id: &PackageId,
@@ -374,10 +375,10 @@ fn requirements_match(requirements: Option<&Vec<VersionReq>>, version: &Semantic
     })
 }
 
-fn selected_conflict<'a>(
+fn selected_conflict(
     package_id: &PackageId,
     candidate: &SnapshotRelease,
-    selected: &BTreeMap<PackageId, &'a SnapshotRelease>,
+    selected: &BTreeMap<PackageId, &SnapshotRelease>,
 ) -> Option<ResolutionError> {
     for (selected_id, selected_candidate) in selected {
         if candidate.conflicts.contains(selected_id)
