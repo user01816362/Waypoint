@@ -95,8 +95,12 @@ identifier_type!(GameId, "game");
 pub enum ProfileTarget {
     #[default]
     Unassigned,
-    Installation { installation_id: String },
-    Game { game_id: GameId },
+    Installation {
+        installation_id: String,
+    },
+    Game {
+        game_id: GameId,
+    },
 }
 
 impl ProfileTarget {
