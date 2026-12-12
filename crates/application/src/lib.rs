@@ -4,9 +4,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use waypoint_compatibility::{SupportDecision, UnsupportedReason};
-use waypoint_domain::{GameId, ProfileId};
+use waypoint_domain::ProfileId;
 
-pub const ONBOARDING_SCHEMA_VERSION: u32 = 1;
+pub const ONBOARDING_SCHEMA_VERSION: u32 = 2;
 pub const OPERATION_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -37,7 +37,7 @@ pub struct OnboardingRecord {
     pub schema_version: u32,
     pub status: OnboardingStatus,
     pub step: OnboardingStep,
-    pub selected_game: Option<GameId>,
+    pub selected_installation_id: Option<String>,
     pub selected_profile: Option<ProfileId>,
     pub setup_reviewed: bool,
 }
@@ -51,7 +51,16 @@ impl OnboardingRecord {
         if self.schema_version != ONBOARDING_SCHEMA_VERSION {
             return Err(ApplicationError::InvalidOnboarding);
         }
-        if self.status == OnboardingStatus::Complete && self.step != OnboardingStep::Ready {
+        if self.status == OnboardingStatus::Complete
+            && (self.step != OnboardingStep::Ready || self.selected_installation_id.is_none())
+        {
+            return Err(ApplicationError::InvalidOnboarding);
+        }
+        if self
+            .selected_installation_id
+            .as_deref()
+            .is_some_and(|id| !valid_installation_id(id))
+        {
             return Err(ApplicationError::InvalidOnboarding);
         }
         Ok(())
@@ -66,9 +75,18 @@ impl OnboardingRecord {
         Ok(self.step)
     }
 
-    pub fn choose_game(&mut self, game: Option<GameId>) -> Result<(), ApplicationError> {
+    pub fn choose_installation(
+        &mut self,
+        installation_id: Option<String>,
+    ) -> Result<(), ApplicationError> {
         self.require_in_progress(OnboardingStep::GameSelection)?;
-        self.selected_game = game;
+        if installation_id
+            .as_deref()
+            .is_some_and(|id| !valid_installation_id(id))
+        {
+            return Err(ApplicationError::InvalidOnboarding);
+        }
+        self.selected_installation_id = installation_id;
         self.selected_profile = None;
         self.setup_reviewed = false;
         Ok(())
@@ -98,8 +116,8 @@ impl OnboardingRecord {
         self.step = match self.step {
             OnboardingStep::Welcome => OnboardingStep::GameSelection,
             OnboardingStep::GameSelection => {
-                if self.selected_game.is_none() {
-                    return Err(ApplicationError::SelectionRequired("game"));
+                if self.selected_installation_id.is_none() {
+                    return Err(ApplicationError::SelectionRequired("installation"));
                 }
                 OnboardingStep::Compatibility
             }
@@ -151,11 +169,20 @@ impl Default for OnboardingRecord {
             schema_version: ONBOARDING_SCHEMA_VERSION,
             status: OnboardingStatus::NotStarted,
             step: OnboardingStep::Welcome,
-            selected_game: None,
+            selected_installation_id: None,
             selected_profile: None,
             setup_reviewed: false,
         }
     }
+}
+
+fn valid_installation_id(value: &str) -> bool {
+    value.strip_prefix("install-").is_some_and(|suffix| {
+        suffix.len() == 24
+            && suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -582,8 +609,8 @@ mod tests {
         ProfileId::new("default").expect("valid profile ID")
     }
 
-    fn game_id() -> GameId {
-        GameId::new("example-game").expect("valid game ID")
+    fn installation_id() -> String {
+        "install-0123456789abcdef01234567".to_owned()
     }
 
     #[test]
@@ -597,8 +624,8 @@ mod tests {
         );
         onboarding.advance().expect("welcome to game selection");
         onboarding
-            .choose_game(Some(game_id()))
-            .expect("choose game");
+            .choose_installation(Some(installation_id()))
+            .expect("choose installation");
         onboarding.advance().expect("verify screen");
         onboarding.advance().expect("profile screen");
         onboarding
@@ -620,11 +647,11 @@ mod tests {
         onboarding.advance().expect("start onboarding");
         assert_eq!(
             onboarding.advance(),
-            Err(ApplicationError::SelectionRequired("game"))
+            Err(ApplicationError::SelectionRequired("installation"))
         );
         onboarding
-            .choose_game(Some(game_id()))
-            .expect("select game");
+            .choose_installation(Some(installation_id()))
+            .expect("select installation");
         onboarding.advance().expect("show compatibility");
         onboarding.advance().expect("show profiles");
         assert_eq!(
@@ -636,6 +663,22 @@ mod tests {
             .expect("select profile");
         onboarding.advance().expect("show review");
         assert_eq!(onboarding.advance(), Err(ApplicationError::ReviewRequired));
+    }
+
+    #[test]
+    fn onboarding_rejects_malformed_installation_ids() {
+        let mut onboarding = OnboardingRecord::new();
+        onboarding
+            .advance()
+            .expect("welcome to installation selection");
+        assert_eq!(
+            onboarding.choose_installation(Some("steam-12345".to_owned())),
+            Err(ApplicationError::InvalidOnboarding)
+        );
+        onboarding
+            .choose_installation(Some(installation_id()))
+            .expect("select a valid registry ID");
+        onboarding.validate().expect("valid selected installation");
     }
 
     #[test]

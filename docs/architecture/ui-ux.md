@@ -6,23 +6,23 @@
 
 | Surface | Implementation | Responsibility |
 |---|---|---|
-| Desktop manager | WinUI 3/C++/WinRT, SwiftUI/AppKit, GTK 4; native OS controls | Library, profiles, catalogs, packages, configuration, launch, updates, recovery, diagnostics |
+| Desktop manager | WinUI 3/C++/WinRT, SwiftUI/AppKit, GTK 4.24/libadwaita 1.10; native OS controls | Library, profiles, catalogs, packages, configuration, launch, updates, recovery, diagnostics |
 | In-game menu | Rust state and view rendered through a verified game integration | Game-specific settings and controls while the game is running |
 
-The desktop UI calls Rust use cases through the shared C ABI. Platform shells own native navigation, window lifecycle, dialogs, menu bars, shortcuts, accessibility integration, and platform appearance. They do not duplicate package or compatibility rules. The in-game surface does not use desktop OS controls and must not own downloads, profile files, or manager operations.
+All desktop shells use the same versioned command contract and shared Rust use cases. Windows and macOS cross the shared C ABI; the Rust GTK shell uses the safe in-process Rust client. Platform shells own native navigation, window lifecycle, dialogs, menu bars, shortcuts, accessibility integration, and platform appearance. They do not duplicate package or compatibility rules. The in-game surface does not use desktop OS controls and must not own downloads, profile files, or manager operations.
 
 ## Information architecture
 
 Use task-based navigation with these primary areas:
 
 1. **Library:** game installations, detected evidence, compatibility, selected profile, and primary Launch action.
-2. **Profiles:** create/select/clone/rename, enabled package set, import/export, restore, and delete with a clear impact preview.
+2. **Profiles:** search by name; create/select/clone/rename; review the enabled package set; import/export; restore; and delete with a clear impact preview.
 3. **Mods:** catalog and installed views, search/filter/sort, package provenance, compatibility, dependencies, conflicts, versions, and lifecycle actions.
 4. **Configuration:** typed editor for supported schemas, text-editor fallback, unsaved state, restore defaults, and profile context.
 5. **Activity and diagnostics:** operation progress/history, actionable errors, relevant manager/loader logs, and previewable support export.
 6. **Settings and help:** appearance, scale, shortcuts, onboarding resume/reset, supported-platform details, and user help.
 
-Keep the selected game and profile visible in the shell. Keep the active launch route visible when it changes game launch behavior. Show compatibility summary first; expose detailed executable/runtime evidence and full logs in a detail view.
+Keep the selected installation and profile visible in the shell. Keep the active launch route visible when it changes game launch behavior. Show compatibility summary first; expose detailed executable/runtime evidence and full logs in a detail view. A selected path is an installation observation, not a verified game identity.
 
 ## Core journeys and states
 
@@ -39,7 +39,8 @@ Always design explicit empty and failure states: no detected game; game found bu
 ## Visual and interaction rules
 
 - Follow each OS's conventions for window chrome, navigation, dialogs, context menus, shortcuts, and focus traversal.
-- Provide system/light/dark appearance, adjustable UI scale, searchable lists, configurable shortcuts with collision checks, and visible shortcut hints.
+- Provide system/light/dark appearance, honor operating-system text scaling, contrast, and reduced-motion preferences, and use searchable lists. Configurable section shortcuts are persisted in shared settings, checked for collisions, and dispatched through each platform's native keyboard model. Shells expose the current shortcut hint and offer an Off choice.
+- Do not persist app-level high-contrast, reduced-motion, or scale values that the native frameworks cannot apply consistently. The settings store migrates schema version 1 to version 2 and preserves appearance, locale, update preferences, and shortcut assignments while dropping those ineffective overrides.
 - Make status understandable without color; include text/icon or accessible state labels.
 - Keep keyboard navigation, visible focus, accessible names/roles, large text, high contrast, reduced motion, IME/text entry, and RTL layout in scope.
 - Externalize strings and allow text expansion. Avoid fixed-width text layouts and unlabeled icon-only actions.
@@ -52,7 +53,7 @@ Always design explicit empty and failure states: no detected game; game found bu
 |---|---|
 | Windows | WinUI 3 navigation/controls, native file dialogs, keyboard/accessibility integration, Windows packaging and unsigned-install guidance, stable Windows App SDK baseline |
 | macOS | SwiftUI controls, AppKit desktop integration where needed, native file panels, VoiceOver/keyboard behavior, unsigned-package Gatekeeper guidance, deployment baseline |
-| Linux | GTK 4 controls/dialogs, accessibility/keyboard behavior, optional GNOME libadwaita styling, declared distro/Flatpak baseline |
+| Linux | GTK 4.24 controls/dialogs and libadwaita 1.10 integration on Ubuntu 26.10, accessibility/keyboard behavior, declared distro/package baseline |
 
 Linux support must name its packaging/runtime combinations; it does not imply identical behavior across all desktop environments.
 

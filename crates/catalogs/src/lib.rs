@@ -1,6 +1,9 @@
 //! Catalog source management, bounded metadata validation, cached offline search.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write,
+};
 
 use semver::{Version as SemverVersion, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -8,7 +11,12 @@ use url::Url;
 use waypoint_domain::{CatalogId, DomainError, GameId, PackageId, Version, validate_sha256};
 use waypoint_network::{HttpsClient, NetworkError};
 
+mod resolution;
+
+pub use resolution::{PlannedRelease, ResolutionError, ResolutionPlan, ResolutionSnapshot};
+
 pub const CATALOG_SCHEMA_VERSION: u32 = 1;
+pub const MAX_CATALOG_SOURCE_BYTES: usize = 1024 * 1024;
 pub const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_CATALOG_SOURCES: usize = 1_000;
 pub const MAX_CATALOG_PACKAGES: usize = 50_000;
@@ -137,6 +145,32 @@ pub struct PackageRelease {
     pub conflicts: Vec<PackageId>,
     pub targets: Vec<GameTarget>,
     pub artifacts: Vec<DownloadArtifact>,
+}
+
+/// Return the newest release versions using semantic version precedence.
+/// Catalog indexes are validated before being made available to the manager.
+pub fn latest_release_versions(
+    releases: &[PackageRelease],
+    limit: usize,
+) -> Result<Vec<Version>, CatalogError> {
+    let mut versions = releases
+        .iter()
+        .map(|release| {
+            SemverVersion::parse(release.version.as_str())
+                .map(|semantic| (semantic, release.version.clone()))
+                .map_err(|_| {
+                    CatalogError::InvalidIndex("release version is not semantic versioning")
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    versions.sort_by(|left, right| {
+        SemverVersion::cmp_precedence(&right.0, &left.0).then_with(|| right.1.cmp(&left.1))
+    });
+    Ok(versions
+        .into_iter()
+        .take(limit)
+        .map(|(_, version)| version)
+        .collect())
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -373,6 +407,7 @@ pub enum CatalogError {
 pub enum CatalogFetchError {
     Catalog(CatalogError),
     Network(NetworkError),
+    Artifact(NetworkError),
 }
 
 impl std::fmt::Display for CatalogFetchError {
@@ -380,6 +415,7 @@ impl std::fmt::Display for CatalogFetchError {
         match self {
             Self::Catalog(error) => write!(formatter, "catalog could not be refreshed: {error}"),
             Self::Network(error) => write!(formatter, "catalog could not be refreshed: {error}"),
+            Self::Artifact(error) => write!(formatter, "catalog artifact download failed: {error}"),
         }
     }
 }
@@ -426,6 +462,29 @@ impl CatalogFetcher {
             .into());
         }
         Ok(index)
+    }
+
+    /// Stream one validated catalog artifact directly to a bounded destination.
+    /// Redirects are not followed: catalog metadata must name the final HTTPS
+    /// download URL so the user-approved source cannot redirect the manager to
+    /// an unrelated host.
+    pub fn stream_artifact<W: Write>(
+        &self,
+        artifact: &DownloadArtifact,
+        output: &mut W,
+    ) -> Result<u64, CatalogFetchError> {
+        validate_https_url(&artifact.download_url)?;
+        validate_sha256(&artifact.sha256)?;
+        if artifact.size_bytes == 0 || artifact.size_bytes > MAX_CATALOG_ARTIFACT_BYTES {
+            return Err(
+                CatalogError::InvalidIndex("artifact size is outside the download limit").into(),
+            );
+        }
+        let url = Url::parse(&artifact.download_url)
+            .map_err(|_| CatalogError::InvalidIndex("artifact URL is invalid"))?;
+        self.client
+            .get_bounded_to(&url, artifact.size_bytes, &[], output)
+            .map_err(CatalogFetchError::Artifact)
     }
 }
 
@@ -488,10 +547,10 @@ pub struct CatalogManager {
 
 impl CatalogManager {
     pub fn sources_from_json(bytes: &[u8]) -> Result<Self, CatalogError> {
-        if bytes.len() > 1024 * 1024 {
+        if bytes.len() > MAX_CATALOG_SOURCE_BYTES {
             return Err(CatalogError::TooLarge {
                 actual: bytes.len(),
-                limit: 1024 * 1024,
+                limit: MAX_CATALOG_SOURCE_BYTES,
             });
         }
         let document: CatalogSourcesDocument = serde_json::from_slice(bytes)?;
@@ -518,10 +577,10 @@ impl CatalogManager {
             sources: self.sources.values().cloned().collect(),
         };
         let bytes = serde_json::to_vec_pretty(&document)?;
-        if bytes.len() > 1024 * 1024 {
+        if bytes.len() > MAX_CATALOG_SOURCE_BYTES {
             return Err(CatalogError::TooLarge {
                 actual: bytes.len(),
-                limit: 1024 * 1024,
+                limit: MAX_CATALOG_SOURCE_BYTES,
             });
         }
         Ok(bytes)
@@ -655,18 +714,68 @@ impl CatalogManager {
         self.cache.get(id)
     }
 
+    /// Plan a selected release against enabled cached catalogs without writing
+    /// profile or game files.
+    pub fn resolve_package(
+        &self,
+        catalog_id: &CatalogId,
+        package_id: &PackageId,
+        version: &Version,
+    ) -> Result<ResolutionPlan, ResolutionError> {
+        let source = self
+            .sources
+            .get(catalog_id)
+            .ok_or(ResolutionError::RootCatalogUnavailable)?;
+        if !source.enabled {
+            return Err(ResolutionError::RootCatalogUnavailable);
+        }
+        self.resolution_snapshot()?
+            .resolve_package(catalog_id, package_id, version)
+    }
+
+    /// Copy compact dependency metadata from enabled cached catalogs. Callers
+    /// can resolve the returned snapshot after releasing manager-state locks.
+    pub fn resolution_snapshot(&self) -> Result<ResolutionSnapshot, ResolutionError> {
+        let indexes = self
+            .cache
+            .iter()
+            .filter_map(|(id, cached)| {
+                self.sources
+                    .get(id)
+                    .filter(|source| source.enabled)
+                    .map(|_| &cached.index)
+            })
+            .collect::<Vec<_>>();
+        ResolutionSnapshot::from_validated_catalogs(&indexes)
+    }
+
     pub fn search(
         &self,
         query: &PackageSearch,
         now_unix_seconds: u64,
         ttl_seconds: u64,
     ) -> Vec<PackageSearchHit<'_>> {
+        self.search_limited(query, now_unix_seconds, ttl_seconds, usize::MAX)
+            .0
+    }
+
+    /// Search cached indexes while keeping both result memory and serialization
+    /// bounded. The returned flag is true only when at least one additional hit
+    /// exists beyond `limit`.
+    pub fn search_limited(
+        &self,
+        query: &PackageSearch,
+        now_unix_seconds: u64,
+        ttl_seconds: u64,
+        limit: usize,
+    ) -> (Vec<PackageSearchHit<'_>>, bool) {
         if query.text.len() > MAX_SEARCH_QUERY_BYTES {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         let needle = query.text.trim().to_lowercase();
-        let mut hits = Vec::new();
-        for (catalog_id, cached) in &self.cache {
+        let mut hits = Vec::with_capacity(limit.min(MAX_CATALOG_PACKAGES));
+        let mut truncated = false;
+        'catalogs: for (catalog_id, cached) in &self.cache {
             let Some(source) = self.sources.get(catalog_id) else {
                 continue;
             };
@@ -693,6 +802,10 @@ impl CatalogManager {
                 {
                     continue;
                 }
+                if hits.len() == limit {
+                    truncated = true;
+                    break 'catalogs;
+                }
                 hits.push(PackageSearchHit {
                     catalog: catalog_id,
                     origin: source.origin,
@@ -702,7 +815,7 @@ impl CatalogManager {
             }
         }
         hits.sort_by_cached_key(|hit| (hit.package.name.to_lowercase(), hit.package.id.clone()));
-        hits
+        (hits, truncated)
     }
 
     fn insert_source(&mut self, source: CatalogSource) -> Result<(), CatalogError> {
@@ -876,6 +989,23 @@ mod tests {
     }
 
     #[test]
+    fn release_previews_use_semantic_precedence_and_are_independent_of_catalog_order() {
+        let release_template = index("custom").packages.remove(0).releases.remove(0);
+        let mut releases = Vec::new();
+        for version in ["1.0.0+alpha", "1.0.1-rc.1", "2.0.0", "1.0.0+zeta", "1.0.0"] {
+            let mut release = release_template.clone();
+            release.version = Version::new(version).expect("valid semantic version");
+            releases.push(release);
+        }
+
+        let newest = latest_release_versions(&releases, 3).expect("valid release versions");
+        assert_eq!(
+            newest.iter().map(Version::as_str).collect::<Vec<_>>(),
+            vec!["2.0.0", "1.0.1-rc.1", "1.0.0+zeta"]
+        );
+    }
+
+    #[test]
     fn custom_catalog_requires_explicit_user_confirmation() {
         assert!(matches!(
             CatalogSource::user_added(
@@ -955,6 +1085,28 @@ mod tests {
             CacheFreshness::Fresh { age_seconds: 10 }
         );
         assert_eq!(results[0].origin, CatalogOrigin::UserAdded);
+    }
+
+    #[test]
+    fn limited_search_stops_at_the_requested_hit_cap_and_reports_more_results() {
+        let mut manager = CatalogManager::default();
+        let source = source("custom", "https://example.org/index.json");
+        let catalog_id = source.id.clone();
+        manager.add_custom_source(source).expect("add source");
+        let mut catalog_index = index("custom");
+        let mut second_package = catalog_index.packages[0].clone();
+        second_package.id = id("another-mod");
+        second_package.name = "Another Mod".to_owned();
+        catalog_index.packages.push(second_package);
+        manager
+            .replace_cache(&catalog_id, catalog_index, 100)
+            .expect("cache index");
+
+        let (hits, truncated) =
+            manager.search_limited(&PackageSearch::default(), 100, DEFAULT_CACHE_TTL_SECONDS, 1);
+
+        assert_eq!(hits.len(), 1);
+        assert!(truncated);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Contributing
 
-**Status:** contribution workflow for the planning scaffold. Implementation conventions may be extended when the Rust workspace is created.
+**Status:** contribution workflow for the current Rust workspace and native Windows, macOS, and Linux shells. Follow the repository rules before making changes; the current first-release implementation is still incomplete and runtime support is unverified.
 
 ## Before work
 
@@ -24,4 +24,4 @@ Include changed files, the feature IDs addressed, evidence sources/revisions, as
 
 ## Licensing
 
-No software license has been selected yet. Do not copy or redistribute code from the research checkouts until its license and compatibility with the chosen distribution are reviewed.
+The Cargo workspace currently declares `UNLICENSED`, and the repository has no license file. Do not copy or redistribute code from research checkouts until their licenses and compatibility with Waypoint's eventual distribution license are reviewed. Do not present Waypoint itself as open source until its owner selects and publishes a license.

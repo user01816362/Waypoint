@@ -1,0 +1,19 @@
+[package]
+name = "waypoint-discovery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Read-only game installation discovery and local installation registry"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+semver.workspace = true
+steamlocate.workspace = true
+fs4.workspace = true
+waypoint-domain = { path = "../domain" }
+
+[lints]
+workspace = true

@@ -31,6 +31,31 @@
             </NavigationViewItem>
         </NavigationView.FooterMenuItems>
         <Grid x:Name="MainRoot" Padding="28" RowSpacing="20">
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="ActionRowWidthStates">
+                    <VisualState x:Name="WideActionRows">
+                        <VisualState.StateTriggers>
+                            <AdaptiveTrigger MinWindowWidth="1100" />
+                        </VisualState.StateTriggers>
+                        <VisualState.Setters>
+                            <Setter Target="SetupActions.Orientation" Value="Horizontal" />
+                            <Setter Target="ProfilePrimaryActions.Orientation" Value="Horizontal" />
+                            <Setter Target="ProfileActions.Orientation" Value="Horizontal" />
+                            <Setter Target="ProfileFolderSyncActions.Orientation" Value="Horizontal" />
+                            <Setter Target="ProfileFolderSyncResolutionPanel.Orientation" Value="Horizontal" />
+                            <Setter Target="ProfileModImportActions.Orientation" Value="Horizontal" />
+                            <Setter Target="ProfileModsContextActions.Orientation" Value="Horizontal" />
+                            <Setter Target="ProfileModActions.Orientation" Value="Horizontal" />
+                            <Setter Target="CatalogSourceActions.Orientation" Value="Horizontal" />
+                            <Setter Target="CatalogOperationStatusRow.Orientation" Value="Horizontal" />
+                            <Setter Target="CatalogSearchControls.Orientation" Value="Horizontal" />
+                            <Setter Target="ConfigurationActions.Orientation" Value="Horizontal" />
+                            <Setter Target="ActivityHeaderActions.Orientation" Value="Horizontal" />
+                            <Setter Target="AppUpdateActions.Orientation" Value="Horizontal" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -38,7 +63,7 @@
             </Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Spacing="6">
                 <TextBlock x:Name="PageTitle" x:Uid="LibraryHeadingControl" Text="Library" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock x:Name="PageSummary" x:Uid="LibrarySummaryControl" Text="Review game support and manage profiles." TextWrapping="Wrap" />
+                <TextBlock x:Name="PageSummary" x:Uid="LibrarySummaryControl" Text="Add and inspect game installations, review support, and choose an available launch route." TextWrapping="Wrap" />
                 <TextBlock x:Name="ActiveProfileSummary" x:Uid="ActiveProfileSummaryControl" Text="No active profile selected." TextWrapping="Wrap" />
             </StackPanel>
             <TextBlock x:Name="StatusText" Grid.Row="1" x:Uid="ReadyStatusControl" Text="Ready" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -46,10 +71,76 @@
                 <ScrollViewer x:Name="LibraryPanel" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="20" MaxWidth="960" HorizontalAlignment="Left">
                         <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="12">
+                                <TextBlock x:Uid="GameInstallationsHeadingControl" Text="Game installations" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Uid="GameInstallationsDescriptionControl" Text="Discover available installed-game metadata or choose a folder. Store records and selected folders do not verify game identity or mod support." TextWrapping="Wrap" />
+                                <Grid ColumnSpacing="8" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Button x:Name="DiscoverGamesButton" x:Uid="DiscoverGamesButton" Content="Discover installed games" Click="DiscoverGames_Click" />
+                                    <Button x:Name="ChooseGameFolderButton" x:Uid="ChooseGameFolderButton" Grid.Column="1" Content="Choose game folder" Click="ChooseGameFolder_Click" />
+                                    <Button x:Name="RefreshGameInstallationsButton" x:Uid="RefreshGameInstallationsButton" Grid.Row="1" Content="Refresh installations" Click="RefreshGameInstallations_Click" />
+                                    <ProgressRing x:Name="GameInstallationsProgressRing" x:Uid="GameInstallationsProgressRing" Grid.Row="1" Grid.Column="1" IsActive="False" Visibility="Collapsed" Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock x:Name="GameInstallationsStatusText" x:Uid="GameInstallationsStatusControl" Text="Loading game installations…" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="GameInstallationsEmptyText" x:Uid="GameInstallationsEmptyControl" Text="No game installations have been added." TextWrapping="Wrap" />
+                                <ListView x:Name="GameInstallationsList" x:Uid="GameInstallationsList" SelectionMode="Single" SelectionChanged="GameInstallationsList_SelectionChanged" MinHeight="120" MaxHeight="320" />
+                                <Grid ColumnSpacing="8" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Button x:Name="SelectGameInstallationButton" x:Uid="SelectGameInstallationButton" Content="Set active installation" Click="SelectGameInstallation_Click" />
+                                    <Button x:Name="LaunchStandardGameButton" x:Uid="LaunchStandardGameButton" Grid.Column="1" Content="Standard launch" Click="LaunchStandardGame_Click" />
+                                    <Button x:Name="RemoveGameInstallationButton" x:Uid="RemoveGameInstallationButton" Grid.Row="1" Grid.ColumnSpan="2" Content="Remove from Waypoint" Click="RemoveGameInstallation_Click" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                             <StackPanel Spacing="8">
                                 <TextBlock x:Uid="GameSupportHeadingControl" Text="Game support" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBlock x:Name="SupportSummary" x:Uid="NoVerifiedGameSupportControl" Text="No game integration is verified for this release." TextWrapping="Wrap" />
                                 <TextBlock x:Name="CompatibilitySummary" x:Uid="ModdedLaunchStatusControl" Text="Modded launch is unavailable." TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Uid="SetupHeadingControl" Text="Setup" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="SetupStatusText" x:Uid="SetupStatusControl" Text="Not started · Welcome" TextWrapping="Wrap" />
+                                <TextBlock x:Uid="SetupBlockedDescriptionControl" Text="You can add and inspect game installations in the Library. Modded launch remains unavailable until a game integration passes runtime verification." TextWrapping="Wrap" />
+                                <TextBlock x:Name="SetupStepDescription" TextWrapping="Wrap" />
+                                <StackPanel x:Name="SetupGameSelectionPanel" Spacing="8" Visibility="Collapsed">
+                                    <TextBlock x:Name="SetupNoPresentGameText" x:Uid="SetupNoPresentGameTextControl" Text="Add a present installation in the Library before continuing." TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <ComboBox x:Name="SetupGamePicker" x:Uid="SetupGamePickerControl" HorizontalAlignment="Stretch" />
+                                    <Button x:Name="ChooseSetupGameButton" x:Uid="ChooseSetupGameButtonControl" Click="ChooseSetupInstallation_Click" HorizontalAlignment="Left" />
+                                </StackPanel>
+                                <StackPanel x:Name="SetupProfileSelectionPanel" Spacing="8" Visibility="Collapsed">
+                                    <TextBlock x:Uid="SetupProfileScopeHintControl" Text="Choose a profile assigned to the installation selected above. Profile scope does not prove game support." TextWrapping="Wrap" />
+                                    <ComboBox x:Name="SetupProfilePicker" x:Uid="SetupProfilePickerControl" HorizontalAlignment="Stretch" />
+                                    <Button x:Name="ChooseSetupProfileButton" x:Uid="ChooseSetupProfileButtonControl" Click="ChooseSetupProfile_Click" HorizontalAlignment="Left" />
+                                    <Button x:Name="SetupManageProfilesButton" x:Uid="SetupManageProfilesButtonControl" Click="ManageProfiles_Click" HorizontalAlignment="Left" />
+                                </StackPanel>
+                                <StackPanel x:Name="SetupReviewPanel" Spacing="8" Visibility="Collapsed">
+                                    <TextBlock x:Uid="SetupNoChangesControl" Text="No loader or game files will be changed because no game route is runtime verified." TextWrapping="Wrap" />
+                                    <Button x:Name="ConfirmSetupReviewButton" x:Uid="ConfirmSetupReviewButtonControl" Click="ConfirmSetupReview_Click" HorizontalAlignment="Left" />
+                                    <TextBlock x:Name="SetupReviewConfirmedText" x:Uid="SetupReviewConfirmedControl" Text="Review confirmed. No game files were changed." TextWrapping="Wrap" Visibility="Collapsed" />
+                                </StackPanel>
+                                <Button x:Name="StartSetupButton" x:Uid="StartSetupButton" Content="Start or Resume" Click="BeginSetup_Click" HorizontalAlignment="Left" />
+                                <StackPanel x:Name="SetupActions" Orientation="Vertical" Spacing="8">
+                                    <Button x:Name="AdvanceSetupButton" x:Uid="AdvanceSetupButton" Content="Continue" Click="AdvanceSetup_Click" />
+                                    <Button x:Name="SkipSetupButton" x:Uid="SkipSetupButton" Content="Skip for Now" Click="SkipSetup_Click" />
+                                    <Button x:Uid="ResetSetupButton" Content="Reset Setup" Click="ResetSetup_Click" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Button x:Uid="ManageProfilesButton" Content="Manage profiles" Click="ManageProfiles_Click" HorizontalAlignment="Left" />
@@ -58,33 +149,160 @@
                 <ScrollViewer x:Name="ProfilesPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="14" MaxWidth="960" HorizontalAlignment="Left">
                         <TextBlock x:Uid="ProfilesDescriptionControl" Text="Profiles keep each mod setup separate." TextWrapping="Wrap" />
-                        <ListView x:Name="ProfilesList" x:Uid="ProfilesList" SelectionMode="Single" SelectionChanged="ProfilesList_SelectionChanged" MinHeight="180" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Uid="CreateProfileButtonControl" Content="Create profile" Click="ProfileAction_Click" Tag="create" />
+                        <StackPanel x:Name="ProfilePrimaryActions" Orientation="Vertical" Spacing="8">
+                            <Button x:Name="CreateProfileButton" x:Uid="CreateProfileButtonControl" Content="Create profile" Click="ProfileAction_Click" Tag="create" />
+                            <Button x:Name="ImportProfileButton" x:Uid="ImportProfileButton" Content="Import" Click="ProfileAction_Click" Tag="import" />
+                        </StackPanel>
+                        <TextBox x:Name="ProfilesSearchBox" x:Uid="ProfilesSearchControl" PlaceholderText="Search profiles" TextChanged="ProfilesSearch_TextChanged" />
+                        <TextBlock x:Name="ProfilesNoSearchResultsText" x:Uid="ProfilesNoSearchResultsControl" Text="No profiles match this search." TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="ProfilesEmptyText" x:Uid="ProfilesEmptyControl" Text="No profiles yet. Create or import a profile to get started." TextWrapping="Wrap" Visibility="Collapsed" />
+                        <ListView x:Name="ProfilesList" x:Uid="ProfilesList" SelectionMode="Single" SelectionChanged="ProfilesList_SelectionChanged" MaxHeight="380" />
+                        <StackPanel x:Name="ProfileActions" Orientation="Vertical" Spacing="8">
                             <Button x:Name="CloneProfileButton" x:Uid="CloneProfileButtonControl" Content="Clone" Click="ProfileAction_Click" Tag="clone" />
                             <Button x:Name="RenameProfileButton" x:Uid="RenameProfileButtonControl" Content="Rename" Click="ProfileAction_Click" Tag="rename" />
                             <Button x:Name="DeleteProfileButton" x:Uid="DeleteProfileButtonControl" Content="Delete" Click="ProfileAction_Click" Tag="delete" />
+                            <Button x:Name="ChangeProfileTargetButton" x:Uid="ChangeProfileTargetButton" Content="Change profile scope" Click="ProfileAction_Click" Tag="change-scope" IsEnabled="False" />
+                            <Button x:Name="MoveProfileToUnassignedButton" x:Uid="MoveProfileToUnassignedButton" Content="Move to unassigned" Click="ProfileAction_Click" Tag="unassign-scope" IsEnabled="False" />
+                            <Button x:Name="ExportBundleButton" x:Uid="ExportBundleButton" Content="Export portable ZIP" Click="ProfileAction_Click" Tag="export-bundle" />
                             <Button x:Name="ExportProfileButton" x:Uid="ExportProfileButton" Content="Export" Click="ProfileAction_Click" Tag="export" />
                             <Button x:Name="RestoreProfileButton" x:Uid="RestoreProfileButtonControl" Content="Restore" Click="ProfileAction_Click" Tag="restore" />
-                            <Button x:Name="ImportProfileButton" x:Uid="ImportProfileButton" Content="Import" Click="ProfileAction_Click" Tag="import" />
+                        </StackPanel>
+                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Uid="ProfileFolderSyncHeadingControl" Text="Sync profile with a folder" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Uid="ProfileFolderSyncDescriptionControl" Text="Choose a folder each time. Waypoint tracks shared revisions and preserves conflict copies; it never silently replaces a conflicting profile." TextWrapping="Wrap" />
+                                <StackPanel x:Name="ProfileFolderSyncActions" Orientation="Vertical" Spacing="8" VerticalAlignment="Center">
+                                    <Button x:Name="SyncProfileFolderButton" x:Uid="SyncProfileFolderButton" Content="Choose folder and sync" Click="SyncProfileFolder_Click" IsEnabled="False" />
+                                    <ProgressRing x:Name="ProfileFolderSyncProgressRing" x:Uid="ProfileFolderSyncProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
+                                </StackPanel>
+                                <TextBlock x:Name="ProfileFolderSyncStatusText" x:Uid="ProfileFolderSyncStatusControl" Text="Select a profile to sync it with a folder." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="ProfileFolderSyncConflictText" x:Uid="ProfileFolderSyncConflictControl" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+                                <StackPanel x:Name="ProfileFolderSyncResolutionPanel" Orientation="Vertical" Spacing="8" Visibility="Collapsed">
+                                    <Button x:Name="UseLocalProfileCopyButton" x:Uid="UseLocalProfileCopyButton" Content="Use local profile" Click="ResolveProfileFolderSync_Click" Tag="use-local" IsEnabled="False" />
+                                    <Button x:Name="UseSharedProfileCopyButton" x:Uid="UseSharedProfileCopyButton" Content="Use shared profile" Click="ResolveProfileFolderSync_Click" Tag="use-shared" IsEnabled="False" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer x:Name="ModsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16" MaxWidth="1120" HorizontalAlignment="Left">
+                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Uid="ProfileModsHeadingControl" Text="Current profile mods" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Uid="ProfileModsDescriptionControl" Text="Review packages stored in the active profile. Local ZIP files are validated before import." TextWrapping="Wrap" />
+                                <StackPanel x:Name="ProfileModsContextActions" Orientation="Vertical" Spacing="8">
+                                    <TextBlock x:Name="ProfileModsContextText" x:Uid="ProfileModsContextControl" Text="No active profile" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                    <Button x:Name="ManageProfilesFromModsButton" x:Uid="ManageProfilesFromModsButton" Content="Manage profiles" Click="ManageProfilesFromMods_Click" />
+                                </StackPanel>
+                                <StackPanel x:Name="ProfileModImportActions" Orientation="Vertical" Spacing="8">
+                                    <Button x:Name="ImportLocalPackageButton" x:Uid="ImportLocalPackageButton" Content="Import local ZIP" Click="ImportLocalPackage_Click" IsEnabled="False" />
+                                    <Button x:Name="RefreshProfileModsButton" x:Uid="RefreshProfileModsButton" Content="Refresh profile mods" Click="RefreshProfileMods_Click" IsEnabled="False" />
+                                    <Button x:Name="UpdateAllProfileModsButton" x:Uid="UpdateAllProfileModsButton" Content="Update all" Click="UpdateAllProfileMods_Click" IsEnabled="False" />
+                                    <ProgressRing x:Name="ProfileModsProgressRing" x:Uid="ProfileModsProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock x:Name="ProfileModsStatusText" x:Uid="ProfileModsStatusControl" Text="Select a profile to review its mods." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBox x:Name="ProfileModsSearchBox" x:Uid="ProfileModsSearchControl" PlaceholderText="Search installed packages" TextChanged="ProfileModsSearch_TextChanged" />
+                                <ListView x:Name="ProfileModsList" x:Uid="ProfileModsList" SelectionMode="Single" SelectionChanged="ProfileModsList_SelectionChanged" MinHeight="130" MaxHeight="300" />
+                                <TextBlock x:Name="ProfileModsNoSearchResultsText" x:Uid="ProfileModsNoSearchResultsControl" Text="No installed packages match this search." TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="ProfileModDetailsText" x:Uid="ProfileModDetailsControl" Text="Select a profile mod to review its source, dependency, pin, ignore, and order state." TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                <TextBox x:Name="ProfileModVersionBox" x:Uid="ProfileModVersionBox" Header="Version for pin or ignore" PlaceholderText="Leave empty to use the installed version" />
+                                <StackPanel x:Name="ProfileModActions" Orientation="Vertical" Spacing="8">
+                                    <Button x:Name="ToggleProfileModButton" x:Uid="ToggleProfileModButton" Content="Enable" Click="ProfileModAction_Click" Tag="toggle" IsEnabled="False" />
+                                    <Button x:Name="PinProfileModButton" x:Uid="PinProfileModButton" Content="Pin version" Click="ProfileModAction_Click" Tag="pin" IsEnabled="False" />
+                                    <Button x:Name="ClearProfileModPinButton" x:Uid="ClearProfileModPinButton" Content="Clear pin" Click="ProfileModAction_Click" Tag="clear-pin" IsEnabled="False" />
+                                    <Button x:Name="IgnoreProfileModButton" x:Uid="IgnoreProfileModButton" Content="Ignore version" Click="ProfileModAction_Click" Tag="ignore" IsEnabled="False" />
+                                    <Button x:Name="ClearProfileModIgnoreButton" x:Uid="ClearProfileModIgnoreButton" Content="Clear ignored version" Click="ProfileModAction_Click" Tag="clear-ignore" IsEnabled="False" />
+                                    <Button x:Name="RemoveProfileModButton" x:Uid="RemoveProfileModButton" Content="Remove from profile" Click="ProfileModAction_Click" Tag="remove" IsEnabled="False" />
+                                </StackPanel>
+                                <TextBlock x:Uid="ProfileModLoadOrderNoticeControl" Text="Load order is shown for reference. Editing is unavailable because no game adapter has verified load-order enforcement." TextWrapping="Wrap" />
+                                <TextBlock x:Uid="ProfileModLaunchBoundaryControl" Text="Imported packages remain in Waypoint’s private store and profile. This does not install game files, enable a payload, or make modded launch available." TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Uid="CatalogsHeadingControl" Text="Catalogs" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Uid="CatalogsDescriptionControl" Text="Browse enabled catalog sources. Custom catalog metadata is untrusted and never runs from this screen." TextWrapping="Wrap" />
+                                <StackPanel x:Name="CatalogSourceActions" Orientation="Vertical" Spacing="8">
+                                    <Button x:Name="AddCustomCatalogButton" x:Uid="AddCustomCatalogButton" Content="Add custom catalog" Click="AddCustomCatalog_Click" />
+                                    <Button x:Name="RefreshCatalogButton" x:Uid="RefreshCatalogButton" Content="Refresh catalog" Click="RefreshCatalog_Click" IsEnabled="False" />
+                                    <Button x:Name="SetCatalogEnabledButton" x:Uid="SetCatalogEnabledButton" Content="Disable catalog" Click="SetCatalogEnabled_Click" IsEnabled="False" />
+                                    <Button x:Name="RemoveCustomCatalogButton" x:Uid="RemoveCustomCatalogButton" Content="Remove custom catalog" Click="RemoveCustomCatalog_Click" IsEnabled="False" />
+                                </StackPanel>
+                                <ListView x:Name="CatalogSourcesList" x:Uid="CatalogSourcesList" SelectionMode="Single" SelectionChanged="CatalogSourcesList_SelectionChanged" MinHeight="112" />
+                                <TextBlock x:Name="CatalogSourceDetailsText" x:Uid="CatalogSourceDetailsControl" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                <StackPanel x:Name="CatalogOperationStatusRow" Orientation="Vertical" Spacing="8" VerticalAlignment="Center">
+                                    <ProgressRing x:Name="CatalogProgressRing" x:Uid="CatalogProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
+                                    <TextBlock x:Name="CatalogOperationStatusText" x:Uid="CatalogOperationStatusControl" Text="Catalogs have not been loaded." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Uid="CatalogBrowseHeadingControl" Text="Browse packages" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBox x:Name="CatalogSearchBox" x:Uid="CatalogSearchBox" Header="Search" PlaceholderText="Name, ID, author, or description" Text="" />
+                                <StackPanel x:Name="CatalogSearchControls" Orientation="Vertical" Spacing="8">
+                                    <ComboBox x:Name="CatalogSearchSourceCombo" x:Uid="CatalogSearchSourceCombo" MinWidth="200" SelectedIndex="0">
+                                        <ComboBoxItem x:Uid="AllCatalogsOption" Content="All enabled catalogs" Tag="" />
+                                    </ComboBox>
+                                    <ComboBox x:Name="CatalogProfileFilterCombo" x:Uid="CatalogProfileFilterCombo" MinWidth="160" SelectedIndex="0">
+                                        <ComboBoxItem x:Uid="AllPackagesOption" Content="All packages" Tag="all" />
+                                        <ComboBoxItem x:Uid="ProfileMemberPackagesOption" Content="In active profile" Tag="installed" />
+                                        <ComboBoxItem x:Uid="PackagesNotInProfileOption" Content="Not in active profile" Tag="available" />
+                                    </ComboBox>
+                                    <Button x:Name="SearchCatalogsButton" x:Uid="SearchCatalogsButton" Content="Search" Click="SearchCatalogs_Click" />
+                                </StackPanel>
+                                <TextBlock x:Name="CatalogSearchStatusText" x:Uid="CatalogSearchStatusControl" Text="Search cached catalog metadata." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <ListView x:Name="CatalogResultsList" x:Uid="CatalogResultsList" SelectionMode="Single" SelectionChanged="CatalogResultsList_SelectionChanged" MinHeight="200" />
+                                <TextBox x:Name="CatalogPackageDetailsText" x:Uid="CatalogPackageDetailsText" Text="Select a package to review its metadata." IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="250" MaxHeight="480" IsTextSelectionEnabled="True" />
+                                <ComboBox x:Name="CatalogPackageVersionCombo" x:Uid="CatalogPackageVersionCombo" SelectionChanged="CatalogPackageVersion_SelectionChanged" IsEnabled="False" />
+                                <Button x:Name="DownloadCatalogPackageButton" x:Uid="DownloadCatalogPackageButton" Content="Download to profile" Click="DownloadCatalogPackage_Click" IsEnabled="False" HorizontalAlignment="Left" />
+                                <ProgressRing x:Name="CatalogPackageProgressRing" x:Uid="CatalogPackageProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
+                                <TextBlock x:Name="CatalogPackageOperationStatusText" x:Uid="CatalogPackageOperationStatusControl" Text="Choose a release to review its platform package and dependency plan." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Uid="CatalogInstallUnavailableControl" Text="Applying packages to a game and modded launch remain unavailable until a game adapter passes runtime verification." TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer x:Name="ConfigurationPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="14" MaxWidth="960" HorizontalAlignment="Left">
+                        <TextBlock x:Uid="ConfigurationEditorHeadingControl" Text="Profile configuration" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock x:Uid="ConfigurationEditorDescriptionControl" Text="Edit JSON stored with one package in the active profile." TextWrapping="Wrap" />
+                        <TextBlock x:Name="ConfigurationProfileContextText" x:Uid="ConfigurationProfileContextControl" Text="Select an active profile to review package configuration." TextWrapping="Wrap" />
+                        <TextBlock x:Uid="ConfigurationRuntimeBoundaryControl" Text="Configuration is stored in this profile only. No runtime-verified game adapter currently applies it in-game." TextWrapping="Wrap" />
+                        <ListView x:Name="ConfigurationModsList" x:Uid="ConfigurationModsList" SelectionMode="Single" SelectionChanged="ConfigurationModsList_SelectionChanged" MinHeight="100" MaxHeight="220" />
+                        <TextBlock x:Name="ConfigurationSelectionStatusText" x:Uid="ConfigurationSelectionStatusControl" Text="Select a package to edit its profile JSON." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="EditConfigFields" x:Uid="ConfigFieldsControl" Content="Edit fields" Click="EditConfigFields_Click" IsEnabled="False" />
+                        <TextBox x:Name="ConfigurationJsonEditor" x:Uid="ConfigurationJsonEditor" Header="Profile JSON" PlaceholderText="Enter JSON" Text="" AcceptsReturn="True" TextWrapping="NoWrap" ScrollViewer.VerticalScrollBarVisibility="Auto" FontFamily="Consolas" MinHeight="320" MaxHeight="620" MaxLength="1048576" TextChanged="ConfigurationJsonEditor_TextChanged" />
+                        <TextBlock x:Name="ConfigurationEditorStatusText" x:Uid="ConfigurationEditorStatusControl" Text="Select a package to edit its profile JSON." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <StackPanel x:Name="ConfigurationActions" Orientation="Vertical" Spacing="8">
+                            <Button x:Name="SaveProfileConfigButton" x:Uid="SaveProfileConfigButton" Content="Save profile override" Click="SaveProfileConfig_Click" IsEnabled="False" />
+                            <Button x:Name="ClearProfileConfigButton" x:Uid="ClearProfileConfigButton" Content="Clear saved override" Click="ClearProfileConfig_Click" IsEnabled="False" />
+                            <Button x:Name="ReloadProfileConfigButton" x:Uid="ReloadProfileConfigButton" Content="Reload from profile" Click="ReloadProfileConfig_Click" IsEnabled="False" />
+                            <ProgressRing x:Name="ConfigurationProgressRing" x:Uid="ConfigurationProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
-                <StackPanel x:Name="ModsPanel" Visibility="Collapsed" Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
-                    <TextBlock x:Uid="ModsUnavailableHeadingControl" Text="Mod catalog unavailable" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBlock x:Uid="ModsUnavailableDescriptionControl" Text="This release does not include catalog browsing or package installation." TextWrapping="Wrap" />
-                </StackPanel>
-                <StackPanel x:Name="ConfigurationPanel" Visibility="Collapsed" Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
-                    <TextBlock x:Uid="ConfigurationUnavailableHeadingControl" Text="Configuration unavailable" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBlock x:Uid="ConfigurationUnavailableDescriptionControl" Text="This release does not include a configuration editor." TextWrapping="Wrap" />
-                </StackPanel>
                 <ScrollViewer x:Name="ActivityPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="12" MaxWidth="960" HorizontalAlignment="Left">
                         <TextBlock x:Uid="DiagnosticsHeadingControl" Text="Diagnostics" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock x:Uid="DiagnosticsPrivacyDescriptionControl" Text="Preview contains redacted diagnostic data. Review it before saving or sharing." TextWrapping="Wrap" />
+                        <Border Padding="16" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Uid="PackageRecoveryHeadingControl" Text="Package store recovery" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Uid="PackageRecoveryDescriptionControl" Text="Review interrupted operations confined to Waypoint’s private package store. No game files are changed here." TextWrapping="Wrap" />
+                                <Button x:Uid="RefreshPackageRecoveryButton" Content="Refresh recovery" Click="RefreshPackageRecovery_Click" HorizontalAlignment="Left" />
+                                <TextBlock x:Name="PackageRecoveryStatusText" x:Uid="PackageRecoveryStatusControl" Text="Recovery has not been checked." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <StackPanel x:Name="PackageRecoveryEvents" Spacing="8" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel x:Name="ActivityHeaderActions" Orientation="Vertical" Spacing="10" VerticalAlignment="Center">
+                            <TextBlock x:Uid="RecentActivityHeadingControl" Text="Recent activity" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                            <Button x:Uid="RefreshActivityButton" Content="Refresh" Click="RefreshActivity_Click" />
+                        </StackPanel>
+                        <StackPanel x:Name="ActivityEvents" x:Uid="ActivityEvents" Spacing="8" />
                         <Button x:Uid="RefreshDiagnosticsButton" Content="Preview diagnostics" Click="RefreshDiagnostics_Click" HorizontalAlignment="Left" />
                         <Button x:Name="SaveDiagnosticsButton" x:Uid="SaveDiagnosticsButton" Content="Save support bundle" Click="SaveDiagnostics_Click" HorizontalAlignment="Left" IsEnabled="False" />
-                        <TextBlock x:Uid="ActivityHistoryUnavailableControl" Text="Launch and package operation history are unavailable in this release." TextWrapping="Wrap" />
                         <TextBox x:Name="DiagnosticsPreview" x:Uid="DiagnosticsPreview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="220" />
                     </StackPanel>
                 </ScrollViewer>
@@ -98,7 +316,61 @@
                                 <ComboBoxItem x:Uid="DarkAppearance" Content="Dark" Tag="dark" />
                             </ComboBox>
                         </StackPanel>
-                        <TextBlock x:Uid="SettingsAvailabilityControl" Text="Windows manages accessibility and text scaling. Automatic updates and per-app accessibility overrides are not available in this release." TextWrapping="Wrap" />
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Uid="UpdateChannelLabel" Text="Update channel" />
+                            <ComboBox x:Name="UpdateChannelCombo" x:Uid="UpdateChannelCombo" SelectedIndex="0" MinWidth="220">
+                                <ComboBoxItem x:Uid="StableUpdateChannel" Content="Stable" Tag="stable" />
+                                <ComboBoxItem x:Uid="NightlyUpdateChannel" Content="Nightly preview" Tag="nightly" />
+                            </ComboBox>
+                            <TextBlock x:Uid="UpdateChannelDescription" Text="Nightly previews may contain unfinished features and are intended for testing." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Uid="NavigationShortcutsHeading" Text="Navigation shortcuts" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock x:Uid="NavigationShortcutsDescription" Text="Choose a number for each section. The shortcut uses Control+Alt; duplicate assignments are blocked." TextWrapping="Wrap" />
+                            <Grid ColumnSpacing="16" RowSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="220" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock x:Uid="LibraryShortcutLabel" Text="Library" VerticalAlignment="Center" />
+                                <ComboBox x:Name="LibraryShortcutCombo" x:Uid="LibraryShortcutCombo" Grid.Column="1" SelectionChanged="NavigationShortcut_SelectionChanged" />
+                                <TextBlock x:Uid="ProfilesShortcutLabel" Text="Profiles" Grid.Row="1" VerticalAlignment="Center" />
+                                <ComboBox x:Name="ProfilesShortcutCombo" x:Uid="ProfilesShortcutCombo" Grid.Row="1" Grid.Column="1" SelectionChanged="NavigationShortcut_SelectionChanged" />
+                                <TextBlock x:Uid="ModsShortcutLabel" Text="Mods" Grid.Row="2" VerticalAlignment="Center" />
+                                <ComboBox x:Name="ModsShortcutCombo" x:Uid="ModsShortcutCombo" Grid.Row="2" Grid.Column="1" SelectionChanged="NavigationShortcut_SelectionChanged" />
+                                <TextBlock x:Uid="ConfigurationShortcutLabel" Text="Configuration" Grid.Row="3" VerticalAlignment="Center" />
+                                <ComboBox x:Name="ConfigurationShortcutCombo" x:Uid="ConfigurationShortcutCombo" Grid.Row="3" Grid.Column="1" SelectionChanged="NavigationShortcut_SelectionChanged" />
+                                <TextBlock x:Uid="ActivityShortcutLabel" Text="Activity" Grid.Row="4" VerticalAlignment="Center" />
+                                <ComboBox x:Name="ActivityShortcutCombo" x:Uid="ActivityShortcutCombo" Grid.Row="4" Grid.Column="1" SelectionChanged="NavigationShortcut_SelectionChanged" />
+                                <TextBlock x:Uid="SettingsShortcutLabel" Text="Settings" Grid.Row="5" VerticalAlignment="Center" />
+                                <ComboBox x:Name="SettingsShortcutCombo" x:Uid="SettingsShortcutCombo" Grid.Row="5" Grid.Column="1" SelectionChanged="NavigationShortcut_SelectionChanged" />
+                            </Grid>
+                            <TextBlock x:Name="NavigationShortcutStatusText" x:Uid="NavigationShortcutStatusControl" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="CheckForUpdatesToggle" x:Uid="CheckForUpdatesToggle" IsOn="True" />
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Uid="AppUpdateHeadingControl" Text="Waypoint updates" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <TextBlock x:Uid="AppUpdateDescriptionControl" Text="Waypoint can check on start when enabled or when you select Check now. A saved opt-in can stage updates found at startup; manual downloads require confirmation. Packages are never installed or launched." TextWrapping="Wrap" />
+                            <StackPanel x:Name="AppUpdateActions" Orientation="Vertical" Spacing="8" VerticalAlignment="Center">
+                                <Button x:Name="CheckForUpdatesButton" x:Uid="CheckForUpdatesButton" Content="Check now" Click="CheckForUpdates_Click" />
+                                <Button x:Name="StageAppUpdateButton" x:Uid="StageAppUpdateButton" Content="Stage update" Click="StageAppUpdate_Click" IsEnabled="False" />
+                                <ProgressRing x:Name="AppUpdateProgressRing" x:Uid="AppUpdateProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="DownloadUpdatesAutomaticallyToggle" x:Uid="DownloadUpdatesAutomaticallyToggle" IsOn="False" />
+                            <TextBlock x:Uid="DownloadUpdatesAutomaticallyDescriptionControl" Text="When enabled with startup checks, updates found at startup are staged and verified. Manual downloads always require confirmation. Waypoint never installs or launches packages." TextWrapping="Wrap" />
+                            <TextBlock x:Name="AppUpdateStatusText" x:Uid="AppUpdateStatusControl" Text="No update check has run yet." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="AppUpdateDetailsText" x:Uid="AppUpdateDetailsControl" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+                            <TextBlock x:Uid="AppUpdateUnsignedNoticeControl" Text="Update packages are unsigned. Staging verifies SHA-256 only; Waypoint does not install or run them." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock x:Uid="SettingsAvailabilityControl" Text="Windows manages accessibility and text scaling." TextWrapping="Wrap" />
                         <Button x:Uid="SaveSettingsButton" Content="Save settings" Click="SaveSettings_Click" HorizontalAlignment="Left" />
                     </StackPanel>
                 </ScrollViewer>

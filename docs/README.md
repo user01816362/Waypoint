@@ -11,6 +11,7 @@
 - [System overview](architecture/overview.md)
 - [Desktop and in-game UI/UX](architecture/ui-ux.md)
 - [Game loading and injection boundary](architecture/loading-and-injection.md)
+- [Profile ownership and installation scope](architecture/profile-scope.md)
 - [Waypoint app updates](architecture/app-updates.md)
 - [Game adapter contract](architecture/game-adapter-contract.md)
 - [Package transactions and recovery](architecture/package-transactions.md)
@@ -35,3 +36,4 @@
 - [ADR-0001: native desktop UI](decisions/ADR-0001-native-ui.md)
 - [ADR-0002: game runtime and payload loading](decisions/ADR-0002-runtime-loading.md)
 - [ADR-0003: profile portability and sync](decisions/ADR-0003-profile-portability.md)
+- [ADR-0004: installation-scoped profiles](decisions/ADR-0004-profile-scope.md)

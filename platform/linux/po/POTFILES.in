@@ -1,1 +1,5 @@
 src/main.rs
+src/configuration.rs
+src/library.rs
+src/catalogs.rs
+src/local_packages.rs

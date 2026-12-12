@@ -9,6 +9,7 @@ matrix = {
     "include": [
         {
             "runner": target["runner"],
+            "container_image": target.get("container_image"),
             "target": target["rust_target"],
             "host_target": target["host_target"],
             "release_platform": target["release_platform"],

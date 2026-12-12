@@ -1,7 +1,7 @@
 //! Validated preferences shared by native desktop shells.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     fs::{self, OpenOptions},
     io::{self, Write},
@@ -14,9 +14,17 @@ use serde::{Deserialize, Serialize};
 #[cfg(unix)]
 use std::fs::File;
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+const NAVIGATION_SHORTCUT_ACTIONS: [(&str, &str); 6] = [
+    ("open-library", "1"),
+    ("open-profiles", "2"),
+    ("open-mods", "3"),
+    ("open-configuration", "4"),
+    ("open-activity", "5"),
+    ("open-settings", "6"),
+];
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -53,9 +61,8 @@ pub struct Shortcut {
 
 impl Shortcut {
     pub fn validate(&self) -> Result<(), SettingsError> {
-        if self.key.trim().is_empty()
-            || self.key.len() > 32
-            || self.key.chars().any(char::is_control)
+        if !valid_navigation_key(&self.key)
+            || self.modifiers.is_empty()
             || self.modifiers.windows(2).any(|pair| pair[0] >= pair[1])
         {
             return Err(SettingsError::Invalid(
@@ -66,15 +73,36 @@ impl Shortcut {
     }
 }
 
+fn default_shortcuts() -> BTreeMap<String, Shortcut> {
+    #[cfg(target_os = "macos")]
+    let modifiers = vec![Modifier::Super];
+    #[cfg(target_os = "windows")]
+    let modifiers = vec![Modifier::Control, Modifier::Alt];
+    #[cfg(target_os = "linux")]
+    let modifiers = vec![Modifier::Control, Modifier::Shift];
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    let modifiers = vec![Modifier::Control, Modifier::Alt];
+
+    NAVIGATION_SHORTCUT_ACTIONS
+        .into_iter()
+        .map(|(action, key)| {
+            (
+                action.to_owned(),
+                Shortcut {
+                    key: key.to_owned(),
+                    modifiers: modifiers.clone(),
+                },
+            )
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UserSettings {
     pub schema_version: u32,
     pub appearance: Appearance,
-    pub ui_scale_percent: u16,
     pub locale: String,
-    pub high_contrast: bool,
-    pub reduced_motion: bool,
     pub update_channel: UpdateChannel,
     pub check_for_updates_on_start: bool,
     pub download_updates_automatically: bool,
@@ -86,14 +114,11 @@ impl Default for UserSettings {
         Self {
             schema_version: SETTINGS_SCHEMA_VERSION,
             appearance: Appearance::System,
-            ui_scale_percent: 100,
             locale: "system".to_owned(),
-            high_contrast: false,
-            reduced_motion: false,
             update_channel: UpdateChannel::Stable,
             check_for_updates_on_start: true,
             download_updates_automatically: false,
-            shortcuts: BTreeMap::new(),
+            shortcuts: default_shortcuts(),
         }
     }
 }
@@ -102,11 +127,6 @@ impl UserSettings {
     pub fn validate(&self) -> Result<(), SettingsError> {
         if self.schema_version != SETTINGS_SCHEMA_VERSION {
             return Err(SettingsError::Invalid("unsupported settings schema"));
-        }
-        if !(75..=200).contains(&self.ui_scale_percent) {
-            return Err(SettingsError::Invalid(
-                "UI scale must be between 75% and 200%",
-            ));
         }
         if self.locale != "system" && !valid_locale(&self.locale) {
             return Err(SettingsError::Invalid(
@@ -119,7 +139,11 @@ impl UserSettings {
                 return Err(SettingsError::Invalid("shortcut action ID is invalid"));
             }
             shortcut.validate()?;
-            if let Some(previous) = assigned.insert(shortcut.clone(), action) {
+            let normalized = Shortcut {
+                key: shortcut.key.to_ascii_lowercase(),
+                modifiers: shortcut.modifiers.clone(),
+            };
+            if let Some(previous) = assigned.insert(normalized, action) {
                 return Err(SettingsError::ShortcutConflict {
                     first: previous.to_owned(),
                     second: action.clone(),
@@ -201,9 +225,26 @@ impl SettingsStore {
                 limit: MAX_SETTINGS_BYTES,
             }),
             Ok(_) => {
-                let settings: UserSettings = serde_json::from_slice(&fs::read(&self.file)?)?;
-                settings.validate()?;
-                Ok(settings)
+                let value: serde_json::Value = serde_json::from_slice(&fs::read(&self.file)?)?;
+                let schema_version = value
+                    .get("schema_version")
+                    .and_then(serde_json::Value::as_u64)
+                    .ok_or(SettingsError::Invalid("settings schema version is missing"))?;
+                match schema_version {
+                    1 => {
+                        let previous: UserSettingsV1 = serde_json::from_value(value)?;
+                        let settings = UserSettings::from(previous);
+                        settings.validate()?;
+                        self.save(&settings)?;
+                        Ok(settings)
+                    }
+                    version if version == u64::from(SETTINGS_SCHEMA_VERSION) => {
+                        let settings: UserSettings = serde_json::from_value(value)?;
+                        settings.validate()?;
+                        Ok(settings)
+                    }
+                    _ => Err(SettingsError::Invalid("unsupported settings schema")),
+                }
             }
         }
     }
@@ -244,6 +285,74 @@ impl SettingsStore {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UserSettingsV1 {
+    schema_version: u32,
+    appearance: Appearance,
+    ui_scale_percent: u16,
+    locale: String,
+    high_contrast: bool,
+    reduced_motion: bool,
+    update_channel: UpdateChannel,
+    check_for_updates_on_start: bool,
+    download_updates_automatically: bool,
+    shortcuts: BTreeMap<String, Shortcut>,
+}
+
+impl From<UserSettingsV1> for UserSettings {
+    fn from(previous: UserSettingsV1) -> Self {
+        let shortcuts = migrate_navigation_shortcuts(previous.shortcuts);
+        let _removed_preferences = (
+            previous.schema_version,
+            previous.ui_scale_percent,
+            previous.high_contrast,
+            previous.reduced_motion,
+        );
+        Self {
+            schema_version: SETTINGS_SCHEMA_VERSION,
+            appearance: previous.appearance,
+            locale: previous.locale,
+            update_channel: previous.update_channel,
+            check_for_updates_on_start: previous.check_for_updates_on_start,
+            download_updates_automatically: previous.download_updates_automatically,
+            shortcuts,
+        }
+    }
+}
+
+fn migrate_navigation_shortcuts(
+    previous: BTreeMap<String, Shortcut>,
+) -> BTreeMap<String, Shortcut> {
+    let mut shortcuts = previous
+        .into_iter()
+        .filter(|(action, shortcut)| {
+            valid_action_id(action)
+                && valid_navigation_key(&shortcut.key)
+                && shortcut.validate().is_ok()
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut assigned = shortcuts.values().cloned().collect::<BTreeSet<_>>();
+
+    for (action, default) in default_shortcuts() {
+        if shortcuts.contains_key(&action) {
+            continue;
+        }
+        let available = (1..=9).find_map(|key| {
+            let candidate = Shortcut {
+                key: key.to_string(),
+                modifiers: default.modifiers.clone(),
+            };
+            (!assigned.contains(&candidate)).then_some(candidate)
+        });
+        if let Some(shortcut) = available {
+            assigned.insert(shortcut.clone());
+            shortcuts.insert(action, shortcut);
+        }
+    }
+    shortcuts
+}
+
 fn ensure_directory(path: &Path) -> Result<(), SettingsError> {
     let metadata = fs::symlink_metadata(path)?;
     if metadata.is_dir() && !metadata.file_type().is_symlink() {
@@ -254,11 +363,13 @@ fn ensure_directory(path: &Path) -> Result<(), SettingsError> {
 }
 
 fn valid_action_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 64
-        && value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
-        })
+    NAVIGATION_SHORTCUT_ACTIONS
+        .iter()
+        .any(|(action, _)| *action == value)
+}
+
+fn valid_navigation_key(value: &str) -> bool {
+    matches!(value, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
 }
 
 fn valid_locale(value: &str) -> bool {
@@ -299,33 +410,148 @@ mod tests {
         let store = SettingsStore::open(&root).expect("open settings store");
         let mut settings = store.load().expect("load defaults");
         settings.appearance = Appearance::Dark;
-        settings.ui_scale_percent = 125;
         store.save(&settings).expect("save settings");
         assert_eq!(store.load().expect("reload settings"), settings);
         fs::remove_dir_all(root).expect("clean temp data");
     }
 
     #[test]
-    fn validation_rejects_scale_and_duplicate_shortcuts() {
-        let mut settings = UserSettings {
-            ui_scale_percent: 201,
-            ..UserSettings::default()
-        };
-        assert!(settings.validate().is_err());
-        settings.ui_scale_percent = 100;
+    fn validation_rejects_duplicate_shortcuts() {
+        let mut settings = UserSettings::default();
         let shortcut = Shortcut {
-            key: "k".to_owned(),
+            key: "1".to_owned(),
             modifiers: vec![Modifier::Control],
         };
         settings
             .shortcuts
-            .insert("open-search".to_owned(), shortcut.clone());
+            .insert("open-library".to_owned(), shortcut.clone());
         settings
             .shortcuts
-            .insert("show-activity".to_owned(), shortcut);
+            .insert("open-profiles".to_owned(), shortcut);
         assert!(matches!(
             settings.validate(),
             Err(SettingsError::ShortcutConflict { .. })
         ));
+    }
+
+    #[test]
+    fn validation_rejects_shortcuts_without_a_modifier() {
+        let mut settings = UserSettings::default();
+        settings
+            .shortcuts
+            .get_mut("open-library")
+            .unwrap()
+            .modifiers
+            .clear();
+        assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn defaults_cover_each_navigation_section_with_distinct_shortcuts() {
+        let settings = UserSettings::default();
+
+        assert_eq!(settings.shortcuts.len(), NAVIGATION_SHORTCUT_ACTIONS.len());
+        assert!(settings.validate().is_ok());
+        for (action, _) in NAVIGATION_SHORTCUT_ACTIONS {
+            assert!(settings.shortcuts.contains_key(action));
+        }
+    }
+
+    #[test]
+    fn v1_migration_fills_missing_actions_without_duplicate_bindings() {
+        let modifiers = default_shortcuts()["open-library"].modifiers.clone();
+        let legacy = BTreeMap::from([(
+            "open-library".to_owned(),
+            Shortcut {
+                key: "2".to_owned(),
+                modifiers,
+            },
+        )]);
+
+        let migrated = migrate_navigation_shortcuts(legacy);
+
+        assert_eq!(migrated.len(), NAVIGATION_SHORTCUT_ACTIONS.len());
+        assert!(
+            UserSettings {
+                schema_version: SETTINGS_SCHEMA_VERSION,
+                appearance: Appearance::System,
+                locale: "system".to_owned(),
+                update_channel: UpdateChannel::Stable,
+                check_for_updates_on_start: true,
+                download_updates_automatically: false,
+                shortcuts: migrated.clone(),
+            }
+            .validate()
+            .is_ok()
+        );
+        assert_eq!(migrated["open-library"].key, "2");
+        assert_ne!(migrated["open-profiles"].key, "2");
+    }
+
+    #[test]
+    fn validation_rejects_unsupported_shortcut_actions_and_keys() {
+        let mut settings = UserSettings::default();
+        settings.shortcuts.insert(
+            "open-search".to_owned(),
+            Shortcut {
+                key: "1".to_owned(),
+                modifiers: vec![Modifier::Control],
+            },
+        );
+        assert!(matches!(
+            settings.validate(),
+            Err(SettingsError::Invalid("shortcut action ID is invalid"))
+        ));
+
+        settings.shortcuts.remove("open-search");
+        settings.shortcuts.get_mut("open-library").unwrap().key = "k".to_owned();
+        assert!(matches!(
+            settings.validate(),
+            Err(SettingsError::Invalid(
+                "shortcut key or modifiers are invalid"
+            ))
+        ));
+    }
+
+    #[test]
+    fn loading_v1_preferences_migrates_and_preserves_supported_values() {
+        let root = temp_dir();
+        let store = SettingsStore::open(&root).expect("open settings store");
+        fs::write(
+            root.join("settings.json"),
+            br#"{
+                "schema_version": 1,
+                "appearance": "dark",
+                "ui_scale_percent": 125,
+                "locale": "ar-SA",
+                "high_contrast": true,
+                "reduced_motion": true,
+                "update_channel": "nightly",
+                "check_for_updates_on_start": false,
+                "download_updates_automatically": true,
+                "shortcuts": {"open-library":{"key":"9","modifiers":["control"]},"open-search":{"key":"k","modifiers":["control"]}}
+            }"#,
+        )
+        .expect("write v1 settings");
+
+        let settings = store.load().expect("migrate saved preferences");
+
+        assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
+        assert_eq!(settings.appearance, Appearance::Dark);
+        assert_eq!(settings.locale, "ar-SA");
+        assert_eq!(settings.update_channel, UpdateChannel::Nightly);
+        assert!(!settings.check_for_updates_on_start);
+        assert!(settings.download_updates_automatically);
+        assert_eq!(settings.shortcuts["open-library"].key, "9");
+        assert_eq!(settings.shortcuts["open-profiles"].key, "2");
+        assert!(!settings.shortcuts.contains_key("open-search"));
+        let migrated: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(migrated["schema_version"], SETTINGS_SCHEMA_VERSION);
+        assert!(migrated.get("ui_scale_percent").is_none());
+        assert!(migrated.get("high_contrast").is_none());
+        assert!(migrated.get("reduced_motion").is_none());
+
+        fs::remove_dir_all(root).expect("clean temp settings directory");
     }
 }

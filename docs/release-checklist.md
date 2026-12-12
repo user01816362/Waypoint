@@ -35,8 +35,8 @@
 
 - [ ] Required Rust and native-shell build jobs pass on GitHub-hosted runners for each advertised OS/architecture.
 - [ ] No release workflow invokes an application build on a developer machine.
-- [ ] [First-release package formats](release-packages.md) are built per OS, marked unsigned, checksummed, integrity-verified, and attested.
-- [ ] Nightly previews are requested on every push to `main`, on the daily schedule, and manually; each gets a unique tag and is published only after all build, package, digest, and attestation gates pass. Unsupported game integrations remain disabled.
+- [ ] [First-release package formats](release-packages.md) are built per OS, marked unsigned, checksummed, integrity-verified, and accompanied by a GitHub provenance attestation when the repository visibility and plan support it. If attestation is unavailable, the release must say so and retain the checksum and workflow links.
+- [ ] Nightly previews are requested on every push to `main`, on the daily schedule, and manually; each gets a unique tag and is published only after all build, package, and digest gates pass. GitHub provenance attestation is attached when available and explicitly reported as unavailable otherwise. Unsupported game integrations remain disabled.
 - [ ] Stable release can be manually requested with a version matching the workspace; after all gates pass, a missing tag is created at the exact built commit.
 - [ ] Existing release tags, assets, prerelease state, and checksum manifests are checked before a rerun can complete as an idempotent no-op.
 - [ ] Dependency/toolchain/API updates use stable releases and reviewed update automation; preview SDKs are not release baselines.

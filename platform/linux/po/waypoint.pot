@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Waypoint\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 12:55+0300\n"
+"POT-Creation-Date: 2026-12-12 23:08+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,269 +18,763 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: src/main.rs:82
-msgid "Mods"
-msgstr ""
-
-#: src/main.rs:83
-msgid "Browse and manage supported mods"
-msgstr ""
-
-#: src/main.rs:84
-msgid "This release does not include catalog browsing or package installation."
-msgstr ""
-
-#: src/main.rs:89
-msgid "Configuration"
-msgstr ""
-
-#: src/main.rs:90
-msgid "Edit settings for the selected game and profile"
-msgstr ""
-
-#: src/main.rs:91
-msgid "This release does not include a configuration editor."
-msgstr ""
-
-#: src/main.rs:102 src/main.rs:163
+#: src/main.rs:105 src/main.rs:247 src/main.rs:360 src/library.rs:312
+#: src/library.rs:381 src/library.rs:565
 msgid "Library"
 msgstr ""
 
-#: src/main.rs:103
-msgid "Check game support and manage your profiles."
-msgstr ""
-
-#: src/main.rs:125
-msgid "available"
-msgstr ""
-
-#: src/main.rs:127
-msgid "unavailable"
-msgstr ""
-
-#: src/main.rs:131
-msgid ""
-"No game integration is runtime verified in this release. Modded launch is "
-"unavailable."
-msgstr ""
-
-#: src/main.rs:136
-#, rust-format
-msgid ""
-"Runtime-verified support combinations: {count}. Modded launch status: "
-"{status}."
-msgstr ""
-
-#: src/main.rs:146 src/main.rs:151
-#, rust-format
-msgid "Could not read game support status: {detail}"
-msgstr ""
-
-#: src/main.rs:156
-msgid "Manage profiles"
-msgstr ""
-
-#: src/main.rs:158
-msgid "Open profiles"
-msgstr ""
-
-#: src/main.rs:172 src/main.rs:236
+#: src/main.rs:248 src/main.rs:355 src/main.rs:1231 src/main.rs:1327
 msgid "Profiles"
 msgstr ""
 
-#: src/main.rs:174
-msgid ""
-"Profiles keep enabled mods, versions, order, and configuration isolated from "
-"one another."
+#: src/main.rs:249 src/main.rs:356 src/main.rs:4830 src/catalogs.rs:23
+#: src/catalogs.rs:684
+msgid "Mods"
 msgstr ""
 
-#: src/main.rs:179 src/main.rs:201
+#: src/main.rs:250 src/main.rs:357 src/configuration.rs:26
+#: src/configuration.rs:86
+msgid "Configuration"
+msgstr ""
+
+#: src/main.rs:251 src/main.rs:358 src/main.rs:4889
+msgid "Activity"
+msgstr ""
+
+#: src/main.rs:252 src/main.rs:359 src/main.rs:3971 src/main.rs:4586
+msgid "Settings"
+msgstr ""
+
+#: src/main.rs:333 src/main.rs:4037
+msgid "Off"
+msgstr ""
+
+#: src/main.rs:338
+msgid "Ctrl"
+msgstr ""
+
+#: src/main.rs:339
+msgid "Alt"
+msgstr ""
+
+#: src/main.rs:340
+msgid "Shift"
+msgstr ""
+
+#: src/main.rs:341
+msgid "Super"
+msgstr ""
+
+#: src/main.rs:354 src/main.rs:384 src/main.rs:407
+msgid "Setup"
+msgstr ""
+
+#: src/main.rs:385
+msgid "Review setup status and resume when game support becomes available."
+msgstr ""
+
+#: src/main.rs:389
+msgid ""
+"Waypoint does not have a runtime-verified game integration in this release. "
+"Setup will not install files or claim a game is ready."
+msgstr ""
+
+#: src/main.rs:429
+msgid "Loading setup…"
+msgstr ""
+
+#: src/main.rs:477
+#, rust-format
+msgid "Could not load setup information: {detail}"
+msgstr ""
+
+#: src/main.rs:486
+msgid "Setup information stopped before returning a result."
+msgstr ""
+
+#: src/main.rs:506
+msgid "The manager returned invalid setup status."
+msgstr ""
+
+#: src/main.rs:534
+#, rust-format
+msgid "Status: {status} · Current step: {step}"
+msgstr ""
+
+#: src/main.rs:565
+#, rust-format
+msgid ""
+"Selected installation: {installation}. Game identity and mod support are not "
+"verified."
+msgstr ""
+
+#: src/main.rs:581
+#, rust-format
+msgid "Selected profile: {profile}"
+msgstr ""
+
+#: src/main.rs:593
+msgid "Start setup"
+msgstr ""
+
+#: src/main.rs:595
+msgid "Resume setup"
+msgstr ""
+
+#: src/main.rs:613
+msgid "Skip for now"
+msgstr ""
+
+#: src/main.rs:622 src/main.rs:1094
+msgid "Choose a profile"
+msgstr ""
+
+#: src/main.rs:644
+#, rust-format
+msgid "Profiles must match setup target: {target}"
+msgstr ""
+
+#: src/main.rs:668
+#, rust-format
+msgid "{name} · {scope}"
+msgstr ""
+
+#: src/main.rs:679
+msgid "Create a profile before continuing setup."
+msgstr ""
+
+#: src/main.rs:681
+msgid ""
+"No profiles match this setup target. Create a profile for this installation "
+"or change an existing profile's scope."
+msgstr ""
+
+#: src/main.rs:692
+msgid ""
+"Profiles assigned to other installations are hidden here. Change a profile's "
+"scope in Profiles first."
+msgstr ""
+
+#: src/main.rs:703
+msgid "Setup profile"
+msgstr ""
+
+#: src/main.rs:706
+msgid "Use selected profile"
+msgstr ""
+
+#: src/main.rs:719
+msgid "Choose a profile first."
+msgstr ""
+
+#: src/main.rs:737
+msgid "Saving setup profile…"
+msgstr ""
+
+#: src/main.rs:749
+#, rust-format
+msgid "Could not select setup profile: {detail}"
+msgstr ""
+
+#: src/main.rs:761 src/main.rs:779
+msgid "Reset setup"
+msgstr ""
+
+#: src/main.rs:775
+msgid "Reset setup?"
+msgstr ""
+
+#: src/main.rs:777
+msgid ""
+"This resets setup progress only. Profiles and game files are left untouched."
+msgstr ""
+
+#: src/main.rs:788
+msgid "Resetting setup…"
+msgstr ""
+
+#: src/main.rs:798
+#, rust-format
+msgid "Could not reset setup: {detail}"
+msgstr ""
+
+#: src/main.rs:835
+msgid ""
+"No present installations are available. Add a folder or scan an available "
+"source in the Library. Compatibility remains unverified."
+msgstr ""
+
+#: src/main.rs:840
+msgid "Open Library"
+msgstr ""
+
+#: src/main.rs:847 src/main.rs:1092
+msgid "Choose an installation"
+msgstr ""
+
+#: src/main.rs:861
+msgid "Setup installation"
+msgstr ""
+
+#: src/main.rs:864
+msgid "Use selected installation"
+msgstr ""
+
+#: src/main.rs:877 src/main.rs:1915
+msgid "Choose an installation first."
+msgstr ""
+
+#: src/main.rs:895
+msgid "Saving setup installation…"
+msgstr ""
+
+#: src/main.rs:907
+#, rust-format
+msgid "Could not select setup installation: {detail}"
+msgstr ""
+
+#: src/main.rs:923
+msgid "Manage profiles"
+msgstr ""
+
+#: src/main.rs:935
+msgid ""
+"No loader or game files will be changed. This release has no runtime-"
+"verified game route, so modded launch remains unavailable."
+msgstr ""
+
+#: src/main.rs:948
+msgid "Confirm review"
+msgstr ""
+
+#: src/main.rs:955
+msgid "Review confirmed. No game files were changed."
+msgstr ""
+
+#: src/main.rs:967
+msgid ""
+"Manager setup is complete. Game launch support is still unavailable until an "
+"exact game route passes runtime verification."
+msgstr ""
+
+#: src/main.rs:979
+msgid ""
+"Manager setup is complete. Modded launch remains unavailable because no game "
+"route has passed runtime verification."
+msgstr ""
+
+#: src/main.rs:995 src/main.rs:1096
+msgid "Finish setup"
+msgstr ""
+
+#: src/main.rs:997
+msgid "Continue"
+msgstr ""
+
+#: src/main.rs:1010
+msgid "Refresh setup"
+msgstr ""
+
+#: src/main.rs:1059
+msgid "Updating setup…"
+msgstr ""
+
+#: src/main.rs:1071
+#, rust-format
+msgid "Could not update setup: {detail}"
+msgstr ""
+
+#: src/main.rs:1083
+msgid "In progress"
+msgstr ""
+
+#: src/main.rs:1084
+msgid "Skipped for now"
+msgstr ""
+
+#: src/main.rs:1085
+msgid "Manager setup complete"
+msgstr ""
+
+#: src/main.rs:1086
+msgid "Not started"
+msgstr ""
+
+#: src/main.rs:1093
+msgid "Verify game support"
+msgstr ""
+
+#: src/main.rs:1095
+msgid "Review changes"
+msgstr ""
+
+#: src/main.rs:1097
+msgid "Welcome"
+msgstr ""
+
+#: src/main.rs:1104
+msgid ""
+"Choose a present installation from the Library. This records a location; "
+"game identity and mod support remain unverified."
+msgstr ""
+
+#: src/main.rs:1107
+msgid ""
+"No exact game, operating system, runtime, and loader combination has passed "
+"runtime verification. Modded launch remains unavailable, but you can still "
+"finish manager setup."
+msgstr ""
+
+#: src/main.rs:1110
+msgid ""
+"Choose a profile assigned to the installation selected in setup. Legacy "
+"profiles stay unassigned until you assign them explicitly."
+msgstr ""
+
+#: src/main.rs:1113
+msgid ""
+"Review the current setup. No loader or game-file changes are available "
+"because no game route is runtime verified."
+msgstr ""
+
+#: src/main.rs:1116
+msgid ""
+"Manager setup is complete. This does not mean game launch is ready; no game "
+"route has passed runtime verification."
+msgstr ""
+
+#: src/main.rs:1119
+msgid ""
+"Waypoint keeps setup progress separate from profiles and game files. You can "
+"skip now and resume later."
+msgstr ""
+
+#: src/main.rs:1180
+msgid "Unassigned"
+msgstr ""
+
+#: src/main.rs:1183
+#, rust-format
+msgid "Installation: {name}"
+msgstr ""
+
+#: src/main.rs:1187
+#, rust-format
+msgid "Game: {name}"
+msgstr ""
+
+#: src/main.rs:1233
+msgid ""
+"Profiles keep enabled mods, versions, order, and configuration isolated. "
+"Each profile can be assigned to an installation or left unassigned."
+msgstr ""
+
+#: src/main.rs:1239 src/main.rs:1242
+msgid "Search profiles"
+msgstr ""
+
+#: src/main.rs:1246 src/main.rs:1274
 msgid "Create profile"
 msgstr ""
 
-#: src/main.rs:181
+#: src/main.rs:1248
 msgid "Create a new profile"
 msgstr ""
 
-#: src/main.rs:183 src/main.rs:683
+#: src/main.rs:1250 src/main.rs:2630
 msgid "Import profile"
 msgstr ""
 
-#: src/main.rs:203
+#: src/main.rs:1262 src/main.rs:1296 src/main.rs:1346 src/main.rs:1834
+#: src/main.rs:1949 src/main.rs:2002 src/main.rs:2625
+msgid "A profile request is already in progress."
+msgstr ""
+
+#: src/main.rs:1276
 msgid "Create"
 msgstr ""
 
-#: src/main.rs:254 src/main.rs:276
+#: src/main.rs:1284
+msgid "Creating profile…"
+msgstr ""
+
+#: src/main.rs:1359 src/local_packages.rs:1338
+msgid "Loading profiles…"
+msgstr ""
+
+#: src/main.rs:1372 src/main.rs:1383 src/main.rs:4828
 msgid "Waypoint"
 msgstr ""
 
-#: src/main.rs:255
+#: src/main.rs:1373
 msgid "No profiles yet. Create one to begin."
 msgstr ""
 
-#: src/main.rs:259
+#: src/main.rs:1377 src/catalogs.rs:1569 src/local_packages.rs:1345
 msgid "Manager returned an invalid profile list."
 msgstr ""
 
-#: src/main.rs:272
-#, rust-format
-msgid "Waypoint · active profile: {name}"
-msgstr ""
-
-#: src/main.rs:280
+#: src/main.rs:1386
 #, rust-format
 msgid "{count} profile"
 msgid_plural "{count} profiles"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:296 src/main.rs:748
+#: src/main.rs:1402 src/main.rs:2782
 msgid "Unnamed profile"
 msgstr ""
 
-#: src/main.rs:314
+#: src/main.rs:1424
 msgid "active"
 msgstr ""
 
-#: src/main.rs:322
+#: src/main.rs:1432
 #, rust-format
 msgid ""
-"{name} {active} · {enabled} enabled of {installed} mod · revision {revision}"
+"{name} {active} · {target} · {enabled} enabled of {installed} mod · revision "
+"{revision}"
 msgid_plural ""
-"{name} {active} · {enabled} enabled of {installed} mods · revision {revision}"
+"{name} {active} · {target} · {enabled} enabled of {installed} mods · "
+"revision {revision}"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:339
-msgid "Use profile"
-msgstr ""
-
-#: src/main.rs:341
+#: src/main.rs:1455
 #, rust-format
 msgid "Use profile: {name}"
 msgstr ""
 
-#: src/main.rs:361 src/main.rs:404
+#: src/main.rs:1471
+msgid "Selecting profile…"
+msgstr ""
+
+#: src/main.rs:1479 src/main.rs:1551
 msgid "Duplicate"
 msgstr ""
 
-#: src/main.rs:362
+#: src/main.rs:1481
+msgid "Move to selected installation…"
+msgstr ""
+
+#: src/main.rs:1482
+msgid "Move to Unassigned…"
+msgstr ""
+
+#: src/main.rs:1483
 msgid "Rename"
 msgstr ""
 
-#: src/main.rs:363
+#: src/main.rs:1484 src/main.rs:2497
 msgid "Export"
 msgstr ""
 
-#: src/main.rs:364
+#: src/main.rs:1485
 msgid "History"
 msgstr ""
 
-#: src/main.rs:365
+#: src/main.rs:1486
+msgid "Sync with folder…"
+msgstr ""
+
+#: src/main.rs:1487
 msgid "Delete"
 msgstr ""
 
-#: src/main.rs:367
+#: src/main.rs:1489
 #, rust-format
 msgid "Duplicate profile: {name}"
 msgstr ""
 
-#: src/main.rs:372
+#: src/main.rs:1494
+#, rust-format
+msgid "Move profile to the selected installation: {name}"
+msgstr ""
+
+#: src/main.rs:1501
+#, rust-format
+msgid "Move profile to Unassigned: {name}"
+msgstr ""
+
+#: src/main.rs:1508
 #, rust-format
 msgid "Rename profile: {name}"
 msgstr ""
 
-#: src/main.rs:377
+#: src/main.rs:1513
 #, rust-format
 msgid "Export profile: {name}"
 msgstr ""
 
-#: src/main.rs:382
+#: src/main.rs:1518
 #, rust-format
 msgid "View profile history: {name}"
 msgstr ""
 
-#: src/main.rs:387
+#: src/main.rs:1525
+#, rust-format
+msgid "Sync profile with folder: {name}"
+msgstr ""
+
+#: src/main.rs:1532
 #, rust-format
 msgid "Delete profile: {name}"
 msgstr ""
 
-#: src/main.rs:404
+#: src/main.rs:1551
 msgid "Duplicate profile"
 msgstr ""
 
-#: src/main.rs:404
+#: src/main.rs:1551
 #, rust-format
 msgid "{name} Copy"
 msgstr ""
 
-#: src/main.rs:424
+#: src/main.rs:1558
+msgid "Duplicating profile…"
+msgstr ""
+
+#: src/main.rs:1630
 msgid "Rename profile"
 msgstr ""
 
-#: src/main.rs:424
+#: src/main.rs:1630
 msgid "Save"
 msgstr ""
 
-#: src/main.rs:475
+#: src/main.rs:1637
+msgid "Saving profile name…"
+msgstr ""
+
+#: src/main.rs:1644 src/main.rs:2474
+msgid "Export portable ZIP…"
+msgstr ""
+
+#: src/main.rs:1728
 #, rust-format
 msgid "Delete {name}?"
 msgstr ""
 
-#: src/main.rs:476
+#: src/main.rs:1729
 msgid ""
 "This removes the profile from Waypoint. Export it first if you may need it "
 "later."
 msgstr ""
 
-#: src/main.rs:476
+#: src/main.rs:1729
 msgid "Delete profile"
 msgstr ""
 
-#: src/main.rs:506 src/main.rs:508
-msgid "Profile name"
+#: src/main.rs:1736
+msgid "Deleting profile…"
 msgstr ""
 
-#: src/main.rs:522 src/main.rs:577 src/main.rs:842
+#: src/main.rs:1756
+#, rust-format
+msgid "Actions for {name}"
+msgstr ""
+
+#: src/main.rs:1771
+msgid "No profiles match this search. Clear the search to see all profiles."
+msgstr ""
+
+#: src/main.rs:1851
+msgid "Checking the selected installation…"
+msgstr ""
+
+#: src/main.rs:1863 src/main.rs:1882 src/main.rs:1887 src/main.rs:1891
+msgid "Manager returned invalid installation data."
+msgstr ""
+
+#: src/main.rs:1877
+msgid ""
+"The selected installation is missing or ambiguous; choose one in Library "
+"first."
+msgstr ""
+
+#: src/main.rs:1953
+msgid "This profile already has the selected scope."
+msgstr ""
+
+#: src/main.rs:1960
+#, rust-format
+msgid "Move {name} to {target}?"
+msgstr ""
+
+#: src/main.rs:1965
+#, rust-format
+msgid ""
+"This changes which installation owns the profile. Its data stays intact, and "
+"it is not copied. Move from {old_scope} to {new_scope}?"
+msgstr ""
+
+#: src/main.rs:1969
+msgid "Move profile"
+msgstr ""
+
+#: src/main.rs:1988
+msgid "Changing profile scope…"
+msgstr ""
+
+#: src/main.rs:2042
+msgid "Select a profile sync folder"
+msgstr ""
+
+#: src/main.rs:2060
+msgid "The selected sync location is not a local folder."
+msgstr ""
+
+#: src/main.rs:2067
+#, rust-format
+msgid "Profile sync folder selection canceled or failed: {detail}"
+msgstr ""
+
+#: src/main.rs:2144
+#, rust-format
+msgid "Profile sync failed: {detail}"
+msgstr ""
+
+#: src/main.rs:2153
+msgid "Profile sync stopped before returning a result."
+msgstr ""
+
+#: src/main.rs:2171 src/main.rs:2175
+msgid "Manager returned an invalid profile sync result."
+msgstr ""
+
+#: src/main.rs:2197 src/main.rs:2209 src/main.rs:2248 src/main.rs:2253
+#: src/main.rs:2258 src/main.rs:3546 src/main.rs:3578 src/catalogs.rs:1363
+msgid "Unavailable"
+msgstr ""
+
+#: src/main.rs:2201
+#, rust-format
+msgid "Profile sent to {folder} at revision {revision}."
+msgstr ""
+
+#: src/main.rs:2212
+#, rust-format
+msgid ""
+"Profile updated from {folder} revision {revision}; local revision is "
+"{local_revision}."
+msgstr ""
+
+#: src/main.rs:2222
+#, rust-format
+msgid "Profile and {folder} already match at revision {revision}."
+msgstr ""
+
+#: src/main.rs:2226
+#, rust-format
+msgid "Profile sync returned an unknown status: {status}"
+msgstr ""
+
+#: src/main.rs:2262
+#, rust-format
+msgid ""
+"The device profile and selected sync-folder copy at {folder} have diverged "
+"at shared revision {revision}. Waypoint saved both choices before resolving "
+"the conflict.\n"
+"Device copy: {local_copy}\n"
+"Sync-folder copy: {shared_copy}\n"
+"Choose which profile contents to keep. The device retains its own "
+"installation scope; installation IDs are not transferred between devices."
+msgstr ""
+
+#: src/main.rs:2272 src/main.rs:2338 src/main.rs:2393 src/main.rs:2908
+#: src/main.rs:3885 src/configuration.rs:394 src/configuration.rs:741
+#: src/configuration.rs:1062 src/library.rs:927 src/local_packages.rs:2327
 msgid "Cancel"
 msgstr ""
 
-#: src/main.rs:641
+#: src/main.rs:2273
+msgid "Use this device's profile"
+msgstr ""
+
+#: src/main.rs:2274
+msgid "Use the sync-folder profile"
+msgstr ""
+
+#: src/main.rs:2276
+msgid "Profile sync conflict"
+msgstr ""
+
+#: src/main.rs:2309
+msgid "Conflict left unresolved. Both profile copies remain saved."
+msgstr ""
+
+#: src/main.rs:2323 src/main.rs:2325
+msgid "Profile name"
+msgstr ""
+
+#: src/main.rs:2453 src/main.rs:2543
+msgid "Preparing profile export…"
+msgstr ""
+
+#: src/main.rs:2468 src/main.rs:2557
 msgid "Manager returned an invalid profile archive."
 msgstr ""
 
-#: src/main.rs:645
+#: src/main.rs:2483
+msgid "Select local packages to include. Save to a new ZIP file."
+msgstr ""
+
+#: src/main.rs:2516 src/main.rs:2574
+msgid "Saving profile archive…"
+msgstr ""
+
+#: src/main.rs:2517
+msgid "Portable profile saved."
+msgstr ""
+
+#: src/main.rs:2561
 msgid "Export profile"
 msgstr ""
 
-#: src/main.rs:658
+#: src/main.rs:2584
 msgid "Profile exported."
 msgstr ""
 
-#: src/main.rs:660
+#: src/main.rs:2589
 #, rust-format
 msgid "Could not save profile: {detail}"
 msgstr ""
 
-#: src/main.rs:665
+#: src/main.rs:2597
+msgid "Profile archive writing stopped before completion."
+msgstr ""
+
+#: src/main.rs:2605
 msgid "The selected export location is not a local file."
 msgstr ""
 
-#: src/main.rs:669
+#: src/main.rs:2609
 #, rust-format
 msgid "Profile export canceled or failed: {detail}"
 msgstr ""
 
-#: src/main.rs:704
+#: src/main.rs:2648 src/main.rs:2746
+msgid "Validating profile archive…"
+msgstr ""
+
+#: src/main.rs:2665
+msgid "Reading profile archive…"
+msgstr ""
+
+#: src/main.rs:2691
+msgid "Profile archive reading stopped before returning a result."
+msgstr ""
+
+#: src/main.rs:2701
 msgid "The selected profile file is not a local file."
 msgstr ""
 
-#: src/main.rs:710
+#: src/main.rs:2708
 #, rust-format
 msgid "Profile import canceled or failed: {detail}"
 msgstr ""
 
-#: src/main.rs:757
+#: src/main.rs:2806
 #, rust-format
 msgid ""
 "{name} · {count} mod entry. Profile ID {id} already exists at revision "
@@ -291,7 +785,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:771
+#: src/main.rs:2820
 #, rust-format
 msgid ""
 "{name} · {count} mod entry. Review the archive contents before importing."
@@ -300,227 +794,2803 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:778
+#: src/main.rs:2827
 msgid "Review profile import"
 msgstr ""
 
-#: src/main.rs:801
+#: src/main.rs:2844
 #, rust-format
-msgid "The import did not complete: {detail}"
+msgid "Archive scope: {source}. Import destination: {target}."
 msgstr ""
 
-#: src/main.rs:812
+#: src/main.rs:2852
+#, rust-format
+msgid "Import destination scope: {target}."
+msgstr ""
+
+#: src/main.rs:2865
 msgid ""
 "Inspect the validated archive below: package versions, enabled state, load "
 "order, configuration, and asset metadata."
 msgstr ""
 
-#: src/main.rs:818
+#: src/main.rs:2871
 msgid "Validated profile archive"
 msgstr ""
 
-#: src/main.rs:827
+#: src/main.rs:2880
 msgid "Validated profile archive contents"
 msgstr ""
 
-#: src/main.rs:845
+#: src/main.rs:2895
+msgid "Only import packages from a source you trust."
+msgstr ""
+
+#: src/main.rs:2911
 msgid "Keep both"
 msgstr ""
 
-#: src/main.rs:847
+#: src/main.rs:2913
 msgid "Import"
 msgstr ""
 
-#: src/main.rs:852 src/main.rs:944
+#: src/main.rs:2918 src/main.rs:3002
 msgid "Replace existing"
 msgstr ""
 
-#: src/main.rs:937
+#: src/main.rs:2995
 #, rust-format
 msgid ""
 "Replace the existing profile at revision {revision} with this inspected "
 "archive?"
 msgstr ""
 
-#: src/main.rs:942
+#: src/main.rs:3000
 #, rust-format
 msgid "Replace {name}?"
 msgstr ""
 
-#: src/main.rs:988 src/main.rs:995 src/main.rs:999 src/main.rs:1005
+#: src/main.rs:3032 src/main.rs:3039 src/main.rs:3043 src/main.rs:3049
 msgid "Could not read the selected profile file."
 msgstr ""
 
-#: src/main.rs:991 src/main.rs:1002
+#: src/main.rs:3035 src/main.rs:3046
 msgid "Choose a regular profile archive no larger than 8 MiB."
 msgstr ""
 
-#: src/main.rs:1022
+#: src/main.rs:3081
+msgid "Importing profile…"
+msgstr ""
+
+#: src/main.rs:3084
 msgid "Profile import completed."
 msgstr ""
 
-#: src/main.rs:1049
+#: src/main.rs:3098
+#, rust-format
+msgid "Profile import failed: {detail}"
+msgstr ""
+
+#: src/main.rs:3130
+msgid "Loading profile history…"
+msgstr ""
+
+#: src/main.rs:3157
 #, rust-format
 msgid "{name} history"
 msgstr ""
 
-#: src/main.rs:1076
+#: src/main.rs:3184
 #, rust-format
 msgid "Revision {revision} · deleted"
 msgstr ""
 
-#: src/main.rs:1081
+#: src/main.rs:3189
 #, rust-format
 msgid "Revision {revision}"
 msgstr ""
 
-#: src/main.rs:1090 src/main.rs:1106
+#: src/main.rs:3198 src/main.rs:3219
 msgid "Restore"
 msgstr ""
 
-#: src/main.rs:1104
+#: src/main.rs:3217
 msgid "Restore this revision?"
 msgstr ""
 
-#: src/main.rs:1105
+#: src/main.rs:3218
 msgid "Waypoint saves the restored state as a new revision."
 msgstr ""
 
-#: src/main.rs:1115
+#: src/main.rs:3240
+msgid "Restoring profile revision…"
+msgstr ""
+
+#: src/main.rs:3243
 msgid "Profile restored."
 msgstr ""
 
-#: src/main.rs:1132
+#: src/main.rs:3273 src/main.rs:5125
 msgid "Close"
 msgstr ""
 
-#: src/main.rs:1161 src/main.rs:1253
-msgid "Settings"
+#: src/main.rs:3384
+#, rust-format
+msgid "Could not stage the app update: {detail}. Check for updates or retry."
 msgstr ""
 
-#: src/main.rs:1163
+#: src/main.rs:3386
+#, rust-format
 msgid ""
-"Waypoint follows the appearance and accessibility preferences of your "
-"desktop environment."
+"Could not check for app updates: {detail}. Check your connection or retry."
 msgstr ""
 
-#: src/main.rs:1166
+#: src/main.rs:3402
+msgid "The app update operation stopped before returning a result."
+msgstr ""
+
+#: src/main.rs:3430 src/main.rs:3439 src/main.rs:3539
+msgid ""
+"The update service returned an unrecognized response. Check again or review "
+"diagnostics."
+msgstr ""
+
+#: src/main.rs:3447
+#, rust-format
+msgid "Waypoint is up to date on the {channel} channel."
+msgstr ""
+
+#: src/main.rs:3454
+msgid ""
+"The update check returned incomplete release information. Check again before "
+"staging."
+msgstr ""
+
+#: src/main.rs:3464 src/main.rs:3474 src/main.rs:3530
+msgid ""
+"The update details are incomplete. Staging is disabled; check again or "
+"review diagnostics."
+msgstr ""
+
+#: src/main.rs:3499
+msgid ""
+"An update is available. Your saved automatic-download setting is enabled; "
+"Waypoint is staging and verifying the package."
+msgstr ""
+
+#: src/main.rs:3521
+msgid ""
+"An update is available. Automatic staging is limited to startup checks; "
+"confirm to download from this manual check."
+msgstr ""
+
+#: src/main.rs:3525
+msgid ""
+"An update is available. Review its source, signature, and checksum before "
+"staging."
+msgstr ""
+
+#: src/main.rs:3547 src/main.rs:3697 src/catalogs.rs:1364
+msgid "Unknown"
+msgstr ""
+
+#: src/main.rs:3592
+msgid "No release notes were provided."
+msgstr ""
+
+#: src/main.rs:3596
+#, rust-format
+msgid ""
+"Version: {version}\n"
+"Release tag: {tag}\n"
+"Channel: {channel}\n"
+"Published: {published_at}\n"
+"Source: {source}\n"
+"Package: {asset_name}\n"
+"Download URL: {download_url}\n"
+"Package size: {size}\n"
+"Expected SHA-256: {sha256}\n"
+"Publisher signature: {signature}\n"
+"\n"
+"Release notes\n"
+"{release_notes}"
+msgstr ""
+
+#: src/main.rs:3714
+msgid ""
+"The package was staged but the manager returned incomplete verification "
+"details. Do not open it; check again or review diagnostics."
+msgstr ""
+
+#: src/main.rs:3739
+msgid ""
+"The staged package details do not match the checked release or unsigned "
+"Linux target. Do not open it; check again or review diagnostics."
+msgstr ""
+
+#: src/main.rs:3745
+msgid ""
+"The staged package did not report verified SHA-256 integrity. Do not open "
+"it; check again or review diagnostics."
+msgstr ""
+
+#: src/main.rs:3752
+#, rust-format
+msgid ""
+"Staged package: {path}\n"
+"Release tag: {tag}\n"
+"Platform target: {platform_target}\n"
+"Package size: {size}\n"
+"Verified SHA-256: {sha256}\n"
+"Integrity: {integrity}\n"
+"Publisher signature: {signature}\n"
+"\n"
+"Waypoint has not installed this update. Close Waypoint, then open the staged "
+"package manually."
+msgstr ""
+
+#: src/main.rs:3777
+msgid ""
+"Update package staged and SHA-256 verified. The running app was not changed."
+msgstr ""
+
+#: src/main.rs:3798
+msgid "Save the selected update channel before checking for updates."
+msgstr ""
+
+#: src/main.rs:3804
+msgid "Save the automatic download preference before checking for updates."
+msgstr ""
+
+#: src/main.rs:3841
+msgid "Save the selected update channel before staging an update."
+msgstr ""
+
+#: src/main.rs:3846
+msgid "Check for app updates before staging a package."
+msgstr ""
+
+#: src/main.rs:3851
+msgid "The selected update has no release tag. Check again."
+msgstr ""
+
+#: src/main.rs:3861
+msgid "The selected update has no SHA-256 checksum. Check again."
+msgstr ""
+
+#: src/main.rs:3867
+msgid "The selected update has no valid size. Check again."
+msgstr ""
+
+#: src/main.rs:3874
+msgid ""
+"The selected update details are incomplete or not marked unsigned. Check "
+"again before staging."
+msgstr ""
+
+#: src/main.rs:3881
+#, rust-format
+msgid ""
+"Download and verify this Waypoint package?\n"
+"\n"
+"{summary}\n"
+"\n"
+"Waypoint will stage this package only; it will not install it. The release "
+"is unsigned, so the operating system may show a trust warning. A matching "
+"SHA-256 confirms package bytes match release metadata but does not verify "
+"publisher identity."
+msgstr ""
+
+#: src/main.rs:3885
+msgid "Download and stage"
+msgstr ""
+
+#: src/main.rs:3887
+msgid "Stage Waypoint update?"
+msgstr ""
+
+#: src/main.rs:3916
+msgid "App update staging canceled. No package was downloaded."
+msgstr ""
+
+#: src/main.rs:3938
+msgid ""
+"The release selection changed while confirmation was open. Check again "
+"before staging."
+msgstr ""
+
+#: src/main.rs:3972
+msgid "Choose how Waypoint looks and when it checks for app updates."
+msgstr ""
+
+#: src/main.rs:3982
 msgid "Appearance"
 msgstr ""
 
-#: src/main.rs:1169
+#: src/main.rs:3987
 msgid "System"
 msgstr ""
 
-#: src/main.rs:1169
+#: src/main.rs:3987
 msgid "Light"
 msgstr ""
 
-#: src/main.rs:1169
+#: src/main.rs:3987
 msgid "Dark"
 msgstr ""
 
-#: src/main.rs:1172 src/main.rs:1174
+#: src/main.rs:3990 src/main.rs:3993
 msgid "Color scheme"
 msgstr ""
 
-#: src/main.rs:1179
-msgid ""
-"Automatic update controls are not available in this release. Accessibility "
-"and text scaling follow your desktop settings."
+#: src/main.rs:4001
+msgid "System behavior"
 msgstr ""
 
-#: src/main.rs:1186
+#: src/main.rs:4007
+msgid ""
+"Text scaling, contrast, reduced motion, and keyboard accessibility follow "
+"the desktop environment. Waypoint does not override these system "
+"preferences. In-app language selection is not available yet. Waypoint stages "
+"verified update packages but does not install them."
+msgstr ""
+
+#: src/main.rs:4023
+msgid "Navigation shortcuts"
+msgstr ""
+
+#: src/main.rs:4029
+msgid ""
+"Choose a number for each section. The shortcut uses Control+Shift; duplicate "
+"assignments are blocked."
+msgstr ""
+
+#: src/main.rs:4059
+#, rust-format
+msgid "{section} navigation shortcut"
+msgstr ""
+
+#: src/main.rs:4118
+msgid "Two navigation sections cannot share the same shortcut."
+msgstr ""
+
+#: src/main.rs:4135
+msgid "Waypoint app updates"
+msgstr ""
+
+#: src/main.rs:4141
+msgid ""
+"Choose the stable or nightly release channel. A saved opt-in can stage an "
+"update found by the startup check; downloads from manual checks always "
+"require confirmation. Waypoint stages packages and never installs them."
+msgstr ""
+
+#: src/main.rs:4148
+msgid "Stable"
+msgstr ""
+
+#: src/main.rs:4148
+msgid "Nightly"
+msgstr ""
+
+#: src/main.rs:4152
+msgid "App update channel"
+msgstr ""
+
+#: src/main.rs:4155
+msgid "Update channel"
+msgstr ""
+
+#: src/main.rs:4164 src/main.rs:4167
+msgid "Check for app updates on startup"
+msgstr ""
+
+#: src/main.rs:4176 src/main.rs:4180
+msgid "Auto-update · Download and verify at startup"
+msgstr ""
+
+#: src/main.rs:4189
+msgid ""
+"When enabled with startup checks, an update found at startup is staged and "
+"verified. Manual downloads still require confirmation; Waypoint does not "
+"install or relaunch itself."
+msgstr ""
+
+#: src/main.rs:4197
+msgid "Check for updates"
+msgstr ""
+
+#: src/main.rs:4199
+msgid "Check the saved release channel for a newer Waypoint package."
+msgstr ""
+
+#: src/main.rs:4201
+msgid "Download and stage…"
+msgstr ""
+
+#: src/main.rs:4211
+msgid "App update progress"
+msgstr ""
+
+#: src/main.rs:4219
+msgid "App update release and package details"
+msgstr ""
+
+#: src/main.rs:4231
 msgid "Save settings"
 msgstr ""
 
-#: src/main.rs:1202 src/main.rs:1246
+#: src/main.rs:4311 src/main.rs:4566
 #, rust-format
 msgid "Could not read settings: {detail}"
 msgstr ""
 
-#: src/main.rs:1214
-msgid "Could not read settings."
+#: src/main.rs:4315 src/main.rs:4570
+msgid "App update controls are unavailable because settings could not be read."
 msgstr ""
 
-#: src/main.rs:1223
+#: src/main.rs:4410
+msgid "Settings are unavailable. Reload the page before saving."
+msgstr ""
+
+#: src/main.rs:4422
 msgid "Manager returned invalid settings."
 msgstr ""
 
-#: src/main.rs:1233
+#: src/main.rs:4447
+#, rust-format
+msgid "The same shortcut is assigned to {first} and {second}."
+msgstr ""
+
+#: src/main.rs:4491
+msgid "Saving settings…"
+msgstr ""
+
+#: src/main.rs:4517
+msgid "Update channel saved. Check again to load releases for this channel."
+msgstr ""
+
+#: src/main.rs:4520
 msgid "Settings saved."
 msgstr ""
 
-#: src/main.rs:1236
+#: src/main.rs:4523
 #, rust-format
 msgid "Could not save settings: {detail}"
 msgstr ""
 
-#: src/main.rs:1271
+#: src/main.rs:4549
+msgid ""
+"Startup update checks are off. Select Check for updates to check manually."
+msgstr ""
+
+#: src/main.rs:4606
 msgid "Activity & diagnostics"
 msgstr ""
 
-#: src/main.rs:1272
+#: src/main.rs:4608
 msgid ""
 "The support preview is a snapshot. Preview again after an operation you want "
 "included."
 msgstr ""
 
-#: src/main.rs:1274
+#: src/main.rs:4611
 msgid "Preview support bundle"
 msgstr ""
 
-#: src/main.rs:1275
+#: src/main.rs:4612
 msgid "Save preview"
 msgstr ""
 
-#: src/main.rs:1281
+#: src/main.rs:4618
 msgid "Redacted support bundle preview"
 msgstr ""
 
-#: src/main.rs:1308
+#: src/main.rs:4646
+msgid "Preparing redacted support preview…"
+msgstr ""
+
+#: src/main.rs:4654
 msgid "Preview is redacted. Review it before saving."
 msgstr ""
 
-#: src/main.rs:1312
+#: src/main.rs:4658
 #, rust-format
 msgid "Could not format the support preview: {detail}"
 msgstr ""
 
-#: src/main.rs:1324
+#: src/main.rs:4671
 msgid "Create a support preview before saving it."
 msgstr ""
 
-#: src/main.rs:1328
+#: src/main.rs:4675
 msgid "Save support bundle"
 msgstr ""
 
-#: src/main.rs:1338
+#: src/main.rs:4685
+msgid "Saving support bundle…"
+msgstr ""
+
+#: src/main.rs:4697
 msgid "Support bundle saved."
 msgstr ""
 
-#: src/main.rs:1340
+#: src/main.rs:4702
 #, rust-format
 msgid "Could not save support bundle: {detail}"
 msgstr ""
 
-#: src/main.rs:1345
+#: src/main.rs:4712
+msgid "Support bundle writing stopped before completion."
+msgstr ""
+
+#: src/main.rs:4720
 msgid "The selected save location is not a local file."
 msgstr ""
 
-#: src/main.rs:1349
+#: src/main.rs:4724
 #, rust-format
 msgid "Saving support bundle was canceled or failed: {detail}"
 msgstr ""
 
-#: src/main.rs:1369
-msgid "Launch and package operation history are unavailable in this release."
+#: src/main.rs:4742
+msgid "Recent activity"
 msgstr ""
 
-#: src/main.rs:1373
-msgid "Activity"
+#: src/main.rs:4746
+msgid "Refresh activity"
 msgstr ""
 
-#: src/main.rs:1402
+#: src/main.rs:4747
+msgid "Load the latest manager activity."
+msgstr ""
+
+#: src/main.rs:4756
+msgid "Package-store recovery"
+msgstr ""
+
+#: src/main.rs:4761
+msgid ""
+"Review incomplete operations in Waypoint's private package store. No game "
+"files are changed here."
+msgstr ""
+
+#: src/main.rs:4773
+msgid "Refresh recovery items"
+msgstr ""
+
+#: src/main.rs:4812
+msgid "Cancel download"
+msgstr ""
+
+#: src/main.rs:4833
+#, rust-format
+msgid "{title} · {done} of {total} bytes"
+msgstr ""
+
+#: src/main.rs:4901
+msgid "Checking Waypoint's package store…"
+msgstr ""
+
+#: src/main.rs:4912 src/main.rs:4922
+msgid "Manager returned an invalid recovery list."
+msgstr ""
+
+#: src/main.rs:4928
+msgid "No incomplete package-store operations."
+msgstr ""
+
+#: src/main.rs:4933
+msgid "Recovery check complete."
+msgstr ""
+
+#: src/main.rs:4947
+msgid "Interrupted package removal"
+msgstr ""
+
+#: src/main.rs:4949
+msgid "Incomplete package staging"
+msgstr ""
+
+#: src/main.rs:4952
+#, rust-format
+msgid "{kind}: {id}"
+msgstr ""
+
+#: src/main.rs:4965
+msgid "Review"
+msgstr ""
+
+#: src/main.rs:4967
+msgid "Inspect owned files and available recovery actions."
+msgstr ""
+
+#: src/main.rs:4989
+#, rust-format
+msgid ""
+"Found {count} incomplete package-store operation(s). Review before recovery."
+msgstr ""
+
+#: src/main.rs:5010
+msgid "Verifying the selected recovery operation…"
+msgstr ""
+
+#: src/main.rs:5059
+msgid "The operation has no complete ownership record."
+msgstr ""
+
+#: src/main.rs:5062
+msgid "A package with this ID and version already exists."
+msgstr ""
+
+#: src/main.rs:5065
+msgid "The saved package files do not match their ownership record."
+msgstr ""
+
+#: src/main.rs:5068
+msgid "Incomplete staging can only be discarded after review."
+msgstr ""
+
+#: src/main.rs:5071
+msgid "Review to verify these package files before restoring."
+msgstr ""
+
+#: src/main.rs:5075
+#, rust-format
+msgid "Operation: {id}"
+msgstr ""
+
+#: src/main.rs:5076
+#, rust-format
+msgid "Type: {kind}"
+msgstr ""
+
+#: src/main.rs:5079
+#, rust-format
+msgid "Showing {shown} of {total} owned files."
+msgstr ""
+
+#: src/main.rs:5092
+msgid "No owned file list is available."
+msgstr ""
+
+#: src/main.rs:5099
+#, rust-format
+msgid "Package: {package} {version}"
+msgstr ""
+
+#: src/main.rs:5103
+#, rust-format
+msgid "Owned data: {bytes} bytes"
+msgstr ""
+
+#: src/main.rs:5107
+#, rust-format
+msgid "Owned files: {count}"
+msgstr ""
+
+#: src/main.rs:5114
+msgid "Affected files:"
+msgstr ""
+
+#: src/main.rs:5121
+msgid "Restore package"
+msgstr ""
+
+#: src/main.rs:5123
+msgid "Discard incomplete data"
+msgstr ""
+
+#: src/main.rs:5139
+msgid "Review package-store recovery"
+msgstr ""
+
+#: src/main.rs:5146
+msgid "Applying the reviewed recovery action…"
+msgstr ""
+
+#: src/main.rs:5156
+msgid "Recovery action completed."
+msgstr ""
+
+#: src/main.rs:5193
+#, rust-format
+msgid "Recovery request failed: {detail}"
+msgstr ""
+
+#: src/main.rs:5201
+msgid "Recovery request stopped before returning a result."
+msgstr ""
+
+#: src/main.rs:5221
+msgid "Loading recent activity…"
+msgstr ""
+
+#: src/main.rs:5225
+#, rust-format
+msgid "Could not load activity: {detail}"
+msgstr ""
+
+#: src/main.rs:5235
+msgid "The manager returned an invalid activity list."
+msgstr ""
+
+#: src/main.rs:5241
+msgid "No activity has been recorded yet."
+msgstr ""
+
+#: src/main.rs:5253 src/main.rs:5299
+msgid "Unknown time"
+msgstr ""
+
+#: src/main.rs:5262 src/main.rs:5383
+msgid "Manager"
+msgstr ""
+
+#: src/main.rs:5267 src/main.rs:5391
+msgid "Information"
+msgstr ""
+
+#: src/main.rs:5376
+msgid "Catalog"
+msgstr ""
+
+#: src/main.rs:5377
+msgid "Package"
+msgstr ""
+
+#: src/main.rs:5378
+msgid "Profile"
+msgstr ""
+
+#: src/main.rs:5379
+msgid "Loader"
+msgstr ""
+
+#: src/main.rs:5380
+msgid "Game integration"
+msgstr ""
+
+#: src/main.rs:5381 src/local_packages.rs:220 src/local_packages.rs:1887
+msgid "Update"
+msgstr ""
+
+#: src/main.rs:5382
+msgid "Recovery"
+msgstr ""
+
+#: src/main.rs:5389
+msgid "Warning"
+msgstr ""
+
+#: src/main.rs:5390
+msgid "Error"
+msgstr ""
+
+#: src/main.rs:5421
 msgid "Cannot locate the user data directory. Set HOME or XDG_DATA_HOME."
+msgstr ""
+
+#: src/configuration.rs:27
+msgid "Edit JSON overrides stored with the active profile."
+msgstr ""
+
+#: src/configuration.rs:32
+msgid ""
+"Waypoint stores these JSON values in the selected profile. No runtime-"
+"verified game adapter currently applies them to a game."
+msgstr ""
+
+#: src/configuration.rs:54
+msgid "Refresh configuration list"
+msgstr ""
+
+#: src/configuration.rs:74
+msgid "Configuration manager unavailable"
+msgstr ""
+
+#: src/configuration.rs:153
+msgid "The manager returned an invalid profile list."
+msgstr ""
+
+#: src/configuration.rs:158
+msgid "Could not load profiles"
+msgstr ""
+
+#: src/configuration.rs:171
+msgid "Select an active profile before editing configuration."
+msgstr ""
+
+#: src/configuration.rs:176
+msgid "The active profile has an invalid identity."
+msgstr ""
+
+#: src/configuration.rs:180
+msgid "The active profile has an invalid name."
+msgstr ""
+
+#: src/configuration.rs:184 src/configuration.rs:208
+msgid "The active profile has an invalid revision."
+msgstr ""
+
+#: src/configuration.rs:195
+msgid "Could not load profile packages"
+msgstr ""
+
+#: src/configuration.rs:203
+msgid "The manager returned packages for a different profile."
+msgstr ""
+
+#: src/configuration.rs:213
+msgid "The profile changed while loading. Refresh before editing."
+msgstr ""
+
+#: src/configuration.rs:219
+msgid "The manager returned an invalid profile package list."
+msgstr ""
+
+#: src/configuration.rs:224
+msgid "This profile has no packages to configure."
+msgstr ""
+
+#: src/configuration.rs:238
+msgid "The manager returned a package without an identity."
+msgstr ""
+
+#: src/configuration.rs:244
+msgid "The manager returned a package without a version."
+msgstr ""
+
+#: src/configuration.rs:250
+msgid "The manager returned an invalid configuration state."
+msgstr ""
+
+#: src/configuration.rs:256
+msgid "The manager returned invalid package configuration."
+msgstr ""
+
+#: src/configuration.rs:269
+msgid "Version"
+msgstr ""
+
+#: src/configuration.rs:274 src/configuration.rs:647 src/configuration.rs:916
+msgid "Profile override saved"
+msgstr ""
+
+#: src/configuration.rs:276 src/configuration.rs:797 src/configuration.rs:918
+msgid "No profile override"
+msgstr ""
+
+#: src/configuration.rs:283
+msgid "Edit JSON"
+msgstr ""
+
+#: src/configuration.rs:319
+#, rust-format
+msgid "Editing configuration in profile: {name}"
+msgstr ""
+
+#: src/configuration.rs:340
+#, rust-format
+msgid "Configuration: {name}"
+msgstr ""
+
+#: src/configuration.rs:356
+#, rust-format
+msgid ""
+"Editing profile {profile}; these values are stored in Waypoint and are not "
+"applied to the game in this release."
+msgstr ""
+
+#: src/configuration.rs:374
+#, rust-format
+msgid "JSON configuration for {name}"
+msgstr ""
+
+#: src/configuration.rs:388
+msgid "Clear profile override"
+msgstr ""
+
+#: src/configuration.rs:390 src/configuration.rs:507
+msgid "Reload saved JSON"
+msgstr ""
+
+#: src/configuration.rs:392
+msgid "Reload this package's configuration from the current profile"
+msgstr ""
+
+#: src/configuration.rs:395
+msgid "Save to profile"
+msgstr ""
+
+#: src/configuration.rs:409 src/configuration.rs:1032
+msgid "Edit fields"
+msgstr ""
+
+#: src/configuration.rs:449
+msgid "Discard unsaved configuration?"
+msgstr ""
+
+#: src/configuration.rs:450
+msgid "Your edits have not been saved to the profile."
+msgstr ""
+
+#: src/configuration.rs:453 src/configuration.rs:506
+msgid "Keep editing"
+msgstr ""
+
+#: src/configuration.rs:454
+msgid "Discard changes"
+msgstr ""
+
+#: src/configuration.rs:502
+msgid "Discard unsaved configuration and reload?"
+msgstr ""
+
+#: src/configuration.rs:503
+msgid ""
+"This replaces the editor draft with the current saved JSON for this package."
+msgstr ""
+
+#: src/configuration.rs:586
+msgid "Configuration must be no larger than 1 MiB."
+msgstr ""
+
+#: src/configuration.rs:591
+msgid "Invalid JSON"
+msgstr ""
+
+#: src/configuration.rs:601
+msgid "Saving profile configuration…"
+msgstr ""
+
+#: src/configuration.rs:663
+msgid "The manager returned an invalid configuration save result."
+msgstr ""
+
+#: src/configuration.rs:677
+msgid "Could not save configuration"
+msgstr ""
+
+#: src/configuration.rs:692
+msgid "Configuration save worker stopped unexpectedly."
+msgstr ""
+
+#: src/configuration.rs:727
+msgid "Clear the override and discard unsaved edits?"
+msgstr ""
+
+#: src/configuration.rs:728
+msgid ""
+"This removes only this package's saved configuration override from this "
+"profile and discards the editor draft. The runtime does not currently apply "
+"profile configuration."
+msgstr ""
+
+#: src/configuration.rs:732
+msgid "Clear this profile override?"
+msgstr ""
+
+#: src/configuration.rs:733
+msgid ""
+"Waypoint will remove only this package's configuration override from this "
+"profile. The runtime does not currently apply profile configuration."
+msgstr ""
+
+#: src/configuration.rs:742
+msgid "Clear override"
+msgstr ""
+
+#: src/configuration.rs:763
+msgid "Clearing profile override…"
+msgstr ""
+
+#: src/configuration.rs:809
+msgid "The manager returned an invalid configuration reset result."
+msgstr ""
+
+#: src/configuration.rs:818
+msgid "Could not clear configuration"
+msgstr ""
+
+#: src/configuration.rs:827
+msgid "Configuration reset worker stopped unexpectedly."
+msgstr ""
+
+#: src/configuration.rs:866
+msgid "Reloading saved profile JSON…"
+msgstr ""
+
+#: src/configuration.rs:926
+msgid "Saved JSON reloaded from the current profile revision."
+msgstr ""
+
+#: src/configuration.rs:929
+msgid ""
+"The current profile JSON could not be loaded. Your draft is still available."
+msgstr ""
+
+#: src/configuration.rs:954
+msgid "Could not reload profile JSON"
+msgstr ""
+
+#: src/configuration.rs:971
+msgid "Profile JSON reload worker stopped unexpectedly."
+msgstr ""
+
+#: src/configuration.rs:1020
+msgid ""
+"Use a JSON object with simple fields. Check numbers and field sizes, or edit "
+"the JSON directly."
+msgstr ""
+
+#: src/configuration.rs:1060
+msgid "Apply to draft"
+msgstr ""
+
+#: src/library.rs:319
+msgid ""
+"Find game installations, choose the active entry, and open supported games "
+"through their normal launcher."
+msgstr ""
+
+#: src/library.rs:329
+msgid ""
+"Modded launch is unavailable because no game integration has passed runtime "
+"verification. Installation discovery and standard launcher handoff do not "
+"modify game files."
+msgstr ""
+
+#: src/library.rs:340
+msgid "Discover installed games"
+msgstr ""
+
+#: src/library.rs:342
+msgid ""
+"Read available store and launcher metadata. This does not change game files "
+"or verify mod support."
+msgstr ""
+
+#: src/library.rs:344 src/library.rs:478
+msgid "Choose Game Folder"
+msgstr ""
+
+#: src/library.rs:345
+msgid "Refresh"
+msgstr ""
+
+#: src/library.rs:346
+msgid "Manage Profiles"
+msgstr ""
+
+#: src/library.rs:347
+msgid "Open profiles"
+msgstr ""
+
+#: src/library.rs:359 src/library.rs:586
+msgid "Loading saved game installations…"
+msgstr ""
+
+#: src/library.rs:377
+msgid "Could not connect to the Waypoint manager."
+msgstr ""
+
+#: src/library.rs:415
+msgid "Searching available store and launcher records…"
+msgstr ""
+
+#: src/library.rs:444
+msgid "Store discovery completed. Game files were not modified."
+msgstr ""
+
+#: src/library.rs:446
+#, rust-format
+msgid ""
+"Store discovery completed. Some provider metadata could not be read ({count} "
+"warning(s)); other results were kept."
+msgstr ""
+
+#: src/library.rs:459
+msgid ""
+"Store discovery returned an unexpected result; the library was not refreshed."
+msgstr ""
+
+#: src/library.rs:462
+#, rust-format
+msgid "Store discovery failed: {detail}"
+msgstr ""
+
+#: src/library.rs:496
+msgid "Choose a local game folder. Remote locations are not supported."
+msgstr ""
+
+#: src/library.rs:504
+#, rust-format
+msgid "Folder selection canceled or failed: {detail}"
+msgstr ""
+
+#: src/library.rs:521
+msgid "Checking and saving the selected game folder…"
+msgstr ""
+
+#: src/library.rs:530
+#, rust-format
+msgid "Added {detail} to the Waypoint library. Game files were not modified."
+msgstr ""
+
+#: src/library.rs:545
+msgid "The manager returned an invalid game installation; refresh the library."
+msgstr ""
+
+#: src/library.rs:551
+#, rust-format
+msgid "Could not add this game folder: {detail}"
+msgstr ""
+
+#: src/library.rs:607
+#, rust-format
+msgid "Could not load game installations: {detail}"
+msgstr ""
+
+#: src/library.rs:630
+msgid "The manager returned an invalid installation list."
+msgstr ""
+
+#: src/library.rs:646
+msgid "No game installations yet"
+msgstr ""
+
+#: src/library.rs:652
+msgid ""
+"Discover installed-game metadata from available stores or choose a folder. "
+"Store records and selected folders do not verify game identity or mod "
+"support."
+msgstr ""
+
+#: src/library.rs:661
+msgid "No saved game installations."
+msgstr ""
+
+#: src/library.rs:667
+#, rust-format
+msgid "{count} saved game installation. Modded launch is unavailable."
+msgid_plural "{count} saved game installations. Modded launch is unavailable."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/library.rs:678
+msgid "Steam"
+msgstr ""
+
+#: src/library.rs:679
+msgid "Heroic · Epic Games Store"
+msgstr ""
+
+#: src/library.rs:680
+msgid "Heroic · GOG"
+msgstr ""
+
+#: src/library.rs:681
+msgid "Epic Games Launcher"
+msgstr ""
+
+#: src/library.rs:682
+msgid "Manually added installation"
+msgstr ""
+
+#: src/library.rs:683
+msgid "Store or launcher installation"
+msgstr ""
+
+#: src/library.rs:691
+#, rust-format
+msgid "Build {detail}"
+msgstr ""
+
+#: src/library.rs:692
+msgid "Build not detected"
+msgstr ""
+
+#: src/library.rs:696
+#, rust-format
+msgid "Store product ID {detail}"
+msgstr ""
+
+#: src/library.rs:699
+msgid "Store reported; game identity not verified"
+msgstr ""
+
+#: src/library.rs:700
+msgid "Game identity validated"
+msgstr ""
+
+#: src/library.rs:701
+msgid "Folder selected; game identity unknown"
+msgstr ""
+
+#: src/library.rs:707
+msgid "Store product ID evidence"
+msgstr ""
+
+#: src/library.rs:708
+msgid "Store reported name evidence"
+msgstr ""
+
+#: src/library.rs:709
+msgid "User-selected folder; identity not verified"
+msgstr ""
+
+#: src/library.rs:710
+msgid "Matched a Waypoint game identity adapter"
+msgstr ""
+
+#: src/library.rs:716
+msgid "Folder is currently unavailable"
+msgstr ""
+
+#: src/library.rs:718
+msgid "Active installation"
+msgstr ""
+
+#: src/library.rs:720
+msgid "Available installation"
+msgstr ""
+
+#: src/library.rs:753
+#, rust-format
+msgid "Identity evidence: {detail}"
+msgstr ""
+
+#: src/library.rs:779
+msgid "Set Active"
+msgstr ""
+
+#: src/library.rs:781
+msgid "Use this installation as the active library entry."
+msgstr ""
+
+#: src/library.rs:803
+msgid "Selecting the active installation…"
+msgstr ""
+
+#: src/library.rs:814
+msgid ""
+"The manager returned an unexpected selection result; refresh the library."
+msgstr ""
+
+#: src/library.rs:816
+#, rust-format
+msgid "Could not select this installation: {detail}"
+msgstr ""
+
+#: src/library.rs:827
+msgid "Standard Launch"
+msgstr ""
+
+#: src/library.rs:829
+msgid ""
+"Ask the system to open this game through Steam. Waypoint cannot confirm that "
+"the game starts."
+msgstr ""
+
+#: src/library.rs:848
+msgid "Set this installation as active before opening it through Steam."
+msgstr ""
+
+#: src/library.rs:857
+msgid ""
+"Multiple Steam installations are registered. Waypoint cannot choose which "
+"one to open."
+msgstr ""
+
+#: src/library.rs:864
+msgid ""
+"This folder is unavailable. Restore the game installation or remove this "
+"saved entry."
+msgstr ""
+
+#: src/library.rs:873
+msgid ""
+"This folder can be tracked in the library, but Waypoint has no verified "
+"standard launch route for it."
+msgstr ""
+
+#: src/library.rs:880 src/library.rs:927
+msgid "Remove from Library"
+msgstr ""
+
+#: src/library.rs:890
+msgid "Could not open the removal confirmation."
+msgstr ""
+
+#: src/library.rs:922
+msgid "Remove this installation from the library?"
+msgstr ""
+
+#: src/library.rs:924
+msgid ""
+"This removes only Waypoint’s saved library entry. It does not delete or "
+"modify the game files."
+msgstr ""
+
+#: src/library.rs:961
+msgid "Removing the saved library entry…"
+msgstr ""
+
+#: src/library.rs:972
+msgid ""
+"The installation was removed from the library. Game files were not modified."
+msgstr ""
+
+#: src/library.rs:983
+msgid ""
+"The manager returned an unexpected removal result; refresh the library to "
+"verify its state."
+msgstr ""
+
+#: src/library.rs:986
+#, rust-format
+msgid "Could not remove this library entry: {detail}"
+msgstr ""
+
+#: src/library.rs:1014
+msgid "Preparing the standard game launcher handoff…"
+msgstr ""
+
+#: src/library.rs:1021
+#, rust-format
+msgid "Could not prepare the standard launch: {detail}"
+msgstr ""
+
+#: src/library.rs:1046
+msgid ""
+"The manager returned an invalid standard launch route; no application was "
+"opened."
+msgstr ""
+
+#: src/library.rs:1051
+msgid ""
+"Opening the game through Steam. This handoff does not confirm that the game "
+"starts…"
+msgstr ""
+
+#: src/library.rs:1074
+msgid "Recording the launcher handoff result…"
+msgstr ""
+
+#: src/library.rs:1079
+msgid ""
+"The system accepted the Steam launch request. This does not confirm that the "
+"game started."
+msgstr ""
+
+#: src/library.rs:1083
+#, rust-format
+msgid "The system could not open the Steam launch request: {detail}"
+msgstr ""
+
+#: src/library.rs:1099
+#, rust-format
+msgid "{result} Waypoint returned an invalid handoff recording result."
+msgstr ""
+
+#: src/library.rs:1107
+#, rust-format
+msgid "{result} Waypoint could not record this handoff result: {detail}"
+msgstr ""
+
+#: src/library.rs:1163
+msgid "The Waypoint manager stopped before returning a result."
+msgstr ""
+
+#: src/catalogs.rs:24
+msgid "Browse package catalogs and review mod information."
+msgstr ""
+
+#: src/catalogs.rs:28
+msgid ""
+"Catalogs are added by you. Waypoint does not assume or enable a catalog "
+"source."
+msgstr ""
+
+#: src/catalogs.rs:41
+msgid "Catalog sources"
+msgstr ""
+
+#: src/catalogs.rs:48 src/catalogs.rs:921
+msgid "All catalogs"
+msgstr ""
+
+#: src/catalogs.rs:52
+msgid "Catalog source"
+msgstr ""
+
+#: src/catalogs.rs:56
+msgid "No catalog sources have been added."
+msgstr ""
+
+#: src/catalogs.rs:63
+msgid "Enable catalog"
+msgstr ""
+
+#: src/catalogs.rs:65
+msgid "Refresh catalog"
+msgstr ""
+
+#: src/catalogs.rs:67
+msgid "Remove catalog"
+msgstr ""
+
+#: src/catalogs.rs:75
+msgid "Add a catalog source"
+msgstr ""
+
+#: src/catalogs.rs:81
+msgid "Source ID"
+msgstr ""
+
+#: src/catalogs.rs:85
+msgid "Catalog source ID"
+msgstr ""
+
+#: src/catalogs.rs:88
+msgid "Source name"
+msgstr ""
+
+#: src/catalogs.rs:92
+msgid "Catalog source name"
+msgstr ""
+
+#: src/catalogs.rs:95
+msgid "HTTPS index URL"
+msgstr ""
+
+#: src/catalogs.rs:99
+msgid "Catalog index HTTPS URL"
+msgstr ""
+
+#: src/catalogs.rs:106
+msgid "Add source"
+msgstr ""
+
+#: src/catalogs.rs:114
+msgid "Browse packages"
+msgstr ""
+
+#: src/catalogs.rs:121
+msgid "Search names, authors, descriptions, or IDs"
+msgstr ""
+
+#: src/catalogs.rs:125
+msgid "Search catalog packages"
+msgstr ""
+
+#: src/catalogs.rs:129
+msgid "All packages"
+msgstr ""
+
+#: src/catalogs.rs:130
+msgid "In active profile"
+msgstr ""
+
+#: src/catalogs.rs:131
+msgid "Not in active profile"
+msgstr ""
+
+#: src/catalogs.rs:136
+msgid "Package filter"
+msgstr ""
+
+#: src/catalogs.rs:138
+msgid "Search"
+msgstr ""
+
+#: src/catalogs.rs:143
+msgid "Search cached catalog information or refresh a source first."
+msgstr ""
+
+#: src/catalogs.rs:164
+msgid "Selected package details"
+msgstr ""
+
+#: src/catalogs.rs:171
+msgid "Available versions and package details"
+msgstr ""
+
+#: src/catalogs.rs:179
+msgid ""
+"Catalog packages can be verified and added to a profile. Waypoint stores "
+"them privately; no game files are changed and modded launch remains "
+"unavailable."
+msgstr ""
+
+#: src/catalogs.rs:211
+msgid "Enter a source ID, name, and HTTPS index URL."
+msgstr ""
+
+#: src/catalogs.rs:236
+msgid "Add this catalog source?"
+msgstr ""
+
+#: src/catalogs.rs:237
+msgid ""
+"Waypoint will request package metadata from this HTTPS source. Review the "
+"source owner and contents before using it."
+msgstr ""
+
+#: src/catalogs.rs:238
+msgid "Add catalog"
+msgstr ""
+
+#: src/catalogs.rs:246
+msgid "Adding catalog source…"
+msgstr ""
+
+#: src/catalogs.rs:249 src/catalogs.rs:255 src/catalogs.rs:336
+#: src/catalogs.rs:344
+msgid "Manager returned an invalid catalog source result."
+msgstr ""
+
+#: src/catalogs.rs:332
+msgid "Updating catalog source…"
+msgstr ""
+
+#: src/catalogs.rs:348
+msgid "Catalog source updated."
+msgstr ""
+
+#: src/catalogs.rs:412
+msgid "Refreshing catalog metadata…"
+msgstr ""
+
+#: src/catalogs.rs:423
+msgid "Catalog refresh failed. Existing cached data was preserved."
+msgstr ""
+
+#: src/catalogs.rs:429 src/catalogs.rs:435 src/catalogs.rs:447
+msgid "Manager returned an invalid catalog refresh result."
+msgstr ""
+
+#: src/catalogs.rs:452
+#, rust-format
+msgid "Catalog refreshed: {count} packages."
+msgstr ""
+
+#: src/catalogs.rs:490
+msgid "Only user-added catalog sources can be removed."
+msgstr ""
+
+#: src/catalogs.rs:516
+msgid "Remove catalog source?"
+msgstr ""
+
+#: src/catalogs.rs:517
+msgid "This removes the source and its cached package metadata from Waypoint."
+msgstr ""
+
+#: src/catalogs.rs:518
+msgid "Remove"
+msgstr ""
+
+#: src/catalogs.rs:525
+msgid "Removing catalog source…"
+msgstr ""
+
+#: src/catalogs.rs:531
+msgid "Manager returned an invalid catalog removal result."
+msgstr ""
+
+#: src/catalogs.rs:535
+msgid "Catalog source removed."
+msgstr ""
+
+#: src/catalogs.rs:594 src/catalogs.rs:855
+msgid "Select a package to review its metadata."
+msgstr ""
+
+#: src/catalogs.rs:597 src/catalogs.rs:604
+msgid "Searching cached catalog metadata…"
+msgstr ""
+
+#: src/catalogs.rs:609 src/catalogs.rs:613 src/catalogs.rs:617
+msgid "Manager returned an invalid catalog search result."
+msgstr ""
+
+#: src/catalogs.rs:639
+msgid "No packages match this search. Refresh a source or change the filters."
+msgstr ""
+
+#: src/catalogs.rs:660
+#, rust-format
+msgid "Catalog manager is unavailable: {detail}"
+msgstr ""
+
+#: src/catalogs.rs:799
+#, rust-format
+msgid "Catalog request failed: {detail}"
+msgstr ""
+
+#: src/catalogs.rs:804 src/catalogs.rs:824
+msgid ""
+"Could not load package details. Review the status message and try again."
+msgstr ""
+
+#: src/catalogs.rs:820
+msgid "Catalog request stopped before returning a result."
+msgstr ""
+
+#: src/catalogs.rs:857
+msgid "Catalogs changed. Search again to refresh package results."
+msgstr ""
+
+#: src/catalogs.rs:880
+msgid "Catalog sources loaded."
+msgstr ""
+
+#: src/catalogs.rs:908
+msgid "Loading catalog sources…"
+msgstr ""
+
+#: src/catalogs.rs:911 src/catalogs.rs:915
+msgid "Manager returned an invalid catalog source list."
+msgstr ""
+
+#: src/catalogs.rs:931
+#, rust-format
+msgid "{name} (disabled)"
+msgstr ""
+
+#: src/catalogs.rs:1064
+msgid ""
+"Choose a catalog to inspect its origin, cache freshness, and package count."
+msgstr ""
+
+#: src/catalogs.rs:1092
+msgid "none"
+msgstr ""
+
+#: src/catalogs.rs:1098 src/catalogs.rs:1212 src/catalogs.rs:1290
+msgid "Included source"
+msgstr ""
+
+#: src/catalogs.rs:1099 src/catalogs.rs:1291
+msgid "User-added source; review its owner and metadata"
+msgstr ""
+
+#: src/catalogs.rs:1100 src/catalogs.rs:1214 src/catalogs.rs:1292
+msgid "Unknown source origin"
+msgstr ""
+
+#: src/catalogs.rs:1103 src/catalogs.rs:1295 src/local_packages.rs:236
+#: src/local_packages.rs:1625
+msgid "Fresh cache"
+msgstr ""
+
+#: src/catalogs.rs:1104 src/catalogs.rs:1296 src/local_packages.rs:237
+#: src/local_packages.rs:1626
+msgid "Stale cache"
+msgstr ""
+
+#: src/catalogs.rs:1105 src/catalogs.rs:1297 src/local_packages.rs:238
+#: src/local_packages.rs:1627
+msgid "System clock differs from cache timestamp"
+msgstr ""
+
+#: src/catalogs.rs:1106 src/catalogs.rs:1298 src/local_packages.rs:239
+#: src/local_packages.rs:1628
+msgid "No cached metadata"
+msgstr ""
+
+#: src/catalogs.rs:1113
+msgid "In progress this session"
+msgstr ""
+
+#: src/catalogs.rs:1114
+msgid "Succeeded this session"
+msgstr ""
+
+#: src/catalogs.rs:1115
+msgid "Failed this session"
+msgstr ""
+
+#: src/catalogs.rs:1116
+msgid "Not checked this session"
+msgstr ""
+
+#: src/catalogs.rs:1127
+#, rust-format
+msgid "{label}: {status} · {time}"
+msgstr ""
+
+#: src/catalogs.rs:1129 src/catalogs.rs:1136
+msgid "Last refresh this session"
+msgstr ""
+
+#: src/catalogs.rs:1145
+#, rust-format
+msgid ""
+"{name} · {id}\n"
+"{provenance}\n"
+"{freshness} · {count} cached packages\n"
+"{refresh}\n"
+"{url}"
+msgstr ""
+
+#: src/catalogs.rs:1202 src/catalogs.rs:1360
+msgid "Fresh"
+msgstr ""
+
+#: src/catalogs.rs:1203 src/catalogs.rs:1361
+msgid "Stale"
+msgstr ""
+
+#: src/catalogs.rs:1204 src/catalogs.rs:1362
+msgid "Clock skew"
+msgstr ""
+
+#: src/catalogs.rs:1205
+msgid "No cache"
+msgstr ""
+
+#: src/catalogs.rs:1213
+msgid "User-added source"
+msgstr ""
+
+#: src/catalogs.rs:1218
+#, rust-format
+msgid "{name} by {author} · {catalog} · {origin} · {freshness}"
+msgstr ""
+
+#: src/catalogs.rs:1233
+#, rust-format
+msgid "Review package {name}"
+msgstr ""
+
+#: src/catalogs.rs:1253 src/catalogs.rs:1259
+msgid "Loading package details…"
+msgstr ""
+
+#: src/catalogs.rs:1264 src/catalogs.rs:1265 src/catalogs.rs:1269
+#: src/catalogs.rs:1270 src/catalogs.rs:1285 src/catalogs.rs:1286
+msgid "Manager returned invalid package details."
+msgstr ""
+
+#: src/catalogs.rs:1306
+#, rust-format
+msgid ""
+"{name}\n"
+"ID: {id}\n"
+"By {author}\n"
+"Source: {catalog}\n"
+"{origin} · {freshness}\n"
+"\n"
+"{description}"
+msgstr ""
+
+#: src/catalogs.rs:1314
+#, rust-format
+msgid "Version {version}"
+msgstr ""
+
+#: src/catalogs.rs:1335
+msgid "No downloadable release artifact is available for this Linux system."
+msgstr ""
+
+#: src/catalogs.rs:1348
+msgid "Dependency plan is ready"
+msgstr ""
+
+#: src/catalogs.rs:1349
+msgid "Dependency plan is blocked"
+msgstr ""
+
+#: src/catalogs.rs:1350
+msgid "Dependency plan was not evaluated"
+msgstr ""
+
+#: src/catalogs.rs:1353
+msgid "Dependency plan preview"
+msgstr ""
+
+#: src/catalogs.rs:1368
+msgid "Cache state:"
+msgstr ""
+
+#: src/catalogs.rs:1376
+msgid "Catalog metadata could not be validated."
+msgstr ""
+
+#: src/catalogs.rs:1377
+msgid "The selected catalog is disabled or unavailable."
+msgstr ""
+
+#: src/catalogs.rs:1378
+msgid "The selected package version is no longer available."
+msgstr ""
+
+#: src/catalogs.rs:1379
+msgid "Required package is missing from enabled catalog sources:"
+msgstr ""
+
+#: src/catalogs.rs:1380
+msgid "No compatible release is available for:"
+msgstr ""
+
+#: src/catalogs.rs:1381
+msgid ""
+"Multiple enabled catalog sources provide this package. Disable the unwanted "
+"source under Catalog Sources, then refresh this preview:"
+msgstr ""
+
+#: src/catalogs.rs:1382
+msgid "The planned packages conflict:"
+msgstr ""
+
+#: src/catalogs.rs:1383
+msgid "Dependency cycle detected at:"
+msgstr ""
+
+#: src/catalogs.rs:1384
+msgid "The dependency plan is too large to preview safely."
+msgstr ""
+
+#: src/catalogs.rs:1385
+msgid "The preview limit has been reached."
+msgstr ""
+
+#: src/catalogs.rs:1394
+msgid ""
+"This preview resolves cached dependency metadata only; it does not verify "
+"platform artifacts, active-profile conflicts, or game compatibility."
+msgstr ""
+
+#: src/catalogs.rs:1399
+msgid "Dependencies"
+msgstr ""
+
+#: src/catalogs.rs:1408
+msgid "Conflicts"
+msgstr ""
+
+#: src/catalogs.rs:1418 src/catalogs.rs:1421
+msgid "Not specified"
+msgstr ""
+
+#: src/catalogs.rs:1424
+#, rust-format
+msgid ""
+"Source-listed target: {game} · {operating_system} · {architecture} · builds: "
+"{builds} · runtimes: {runtimes}"
+msgstr ""
+
+#: src/catalogs.rs:1438
+#, rust-format
+msgid "Artifact: {filename}"
+msgstr ""
+
+#: src/catalogs.rs:1440
+#, rust-format
+msgid "Platform: {operating_system} · {architecture}"
+msgstr ""
+
+#: src/catalogs.rs:1442
+#, rust-format
+msgid "Size: {size} bytes"
+msgstr ""
+
+#: src/catalogs.rs:1444
+#, rust-format
+msgid "SHA-256: {sha256}"
+msgstr ""
+
+#: src/catalogs.rs:1446
+#, rust-format
+msgid "Download URL: {url}"
+msgstr ""
+
+#: src/catalogs.rs:1456
+#, rust-format
+msgid "Version {version} technical details"
+msgstr ""
+
+#: src/catalogs.rs:1465
+msgid "Release notes, dependencies, targets, and artifacts"
+msgstr ""
+
+#: src/catalogs.rs:1474
+#, rust-format
+msgid "Readme: {url}"
+msgstr ""
+
+#: src/catalogs.rs:1477
+msgid ""
+"Catalog metadata is supplied by the selected source. Waypoint can verify and "
+"store package archives in a profile; game installation and modded launch "
+"require a runtime-verified game integration."
+msgstr ""
+
+#: src/catalogs.rs:1480
+msgid "Package details loaded."
+msgstr ""
+
+#: src/catalogs.rs:1535
+#, rust-format
+msgid "Download {name} {version} to profile"
+msgstr ""
+
+#: src/catalogs.rs:1540
+#, rust-format
+msgid "Download {name} {version} and add it to a profile"
+msgstr ""
+
+#: src/catalogs.rs:1564
+msgid "Checking the active profile…"
+msgstr ""
+
+#: src/catalogs.rs:1575
+msgid "Create or select a profile before adding catalog packages."
+msgstr ""
+
+#: src/catalogs.rs:1583 src/catalogs.rs:1587
+msgid "Manager returned an invalid active profile."
+msgstr ""
+
+#: src/catalogs.rs:1609
+msgid "Resolving the exact dependency plan for this profile…"
+msgstr ""
+
+#: src/catalogs.rs:1614 src/catalogs.rs:1618
+msgid "The manager returned an invalid package plan."
+msgstr ""
+
+#: src/catalogs.rs:1644 src/catalogs.rs:1680
+msgid "The exact package plan is invalid or too large to review."
+msgstr ""
+
+#: src/catalogs.rs:1663
+#, rust-format
+msgid ""
+"• {package} {version} · {action} · previous: {previous} · enabled after "
+"install: {enabled}\n"
+"  Dependencies: {dependencies}\n"
+"  Artifact: {filename} · {size} bytes · SHA-256: {sha}"
+msgstr ""
+
+#: src/catalogs.rs:1669
+msgid "Yes"
+msgstr ""
+
+#: src/catalogs.rs:1669
+msgid "No"
+msgstr ""
+
+#: src/catalogs.rs:1684
+#, rust-format
+msgid ""
+"Catalog: {catalog}\n"
+"Profile: {profile} · revision {revision}\n"
+"Exact dependency plan:\n"
+"{packages}\n"
+"Selected release artifact: {filename} · {size} bytes · SHA-256 {sha256}\n"
+"Reviewed plan SHA-256: {plan_sha256}\n"
+"\n"
+"Waypoint verifies each archive and keeps it in its private package store. No "
+"game files are changed; modded launch remains unavailable."
+msgstr ""
+
+#: src/catalogs.rs:1704
+msgid "Review catalog package download"
+msgstr ""
+
+#: src/catalogs.rs:1706
+msgid "Download and add to profile"
+msgstr ""
+
+#: src/catalogs.rs:1728
+msgid "Downloading and verifying package artifacts…"
+msgstr ""
+
+#: src/catalogs.rs:1745
+msgid "Manager returned an invalid catalog download result."
+msgstr ""
+
+#: src/catalogs.rs:1757
+msgid "Refreshing profile package state…"
+msgstr ""
+
+#: src/catalogs.rs:1765
+msgid "Packages were staged, but the refreshed profile response was invalid."
+msgstr ""
+
+#: src/catalogs.rs:1769
+#, rust-format
+msgid ""
+"Verified {packages} package entries ({downloaded} downloaded, {reused} "
+"reused) in profile revision {revision}. No game files were changed."
+msgstr ""
+
+#: src/local_packages.rs:82 src/local_packages.rs:1088
+msgid "Checking profile updates…"
+msgstr ""
+
+#: src/local_packages.rs:92
+#, rust-format
+msgid "{count} catalog update can be staged."
+msgid_plural "{count} catalog updates can be staged."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/local_packages.rs:99
+msgid ""
+"No eligible catalog updates are available. Review each package’s status."
+msgstr ""
+
+#: src/local_packages.rs:147
+#, rust-format
+msgid ""
+"Included as a dependency in an earlier update plan: {package} {version} "
+"(listed version {current})."
+msgstr ""
+
+#: src/local_packages.rs:162
+#, rust-format
+msgid ""
+"Update {catalog}/{package}: {previous} → {candidate} · {cache} · plan "
+"SHA-256 {plan_sha256}"
+msgstr ""
+
+#: src/local_packages.rs:178
+msgid "new package"
+msgstr ""
+
+#: src/local_packages.rs:180
+#, rust-format
+msgid "previously {version}"
+msgstr ""
+
+#: src/local_packages.rs:185
+#, rust-format
+msgid ""
+"  {catalog}/{package} {version} · {action} · {previous} · currently "
+"{enabled} · {filename} · {size} bytes · SHA-256 {sha256}"
+msgstr ""
+
+#: src/local_packages.rs:211
+#, rust-format
+msgid ""
+"Profile: {profile}\n"
+"Exact reviewed update plans and every resolved package artifact:\n"
+"{updates}\n"
+"\n"
+"Waypoint verifies artifacts and stores them in its private package store and "
+"profile. Existing enabled mods may cause dependencies in the resolved "
+"install plan to be enabled; unrelated new entries stay disabled. No game "
+"files are changed, and these packages are not installed into a game."
+msgstr ""
+
+#: src/local_packages.rs:219
+msgid "Add"
+msgstr ""
+
+#: src/local_packages.rs:221
+msgid "Keep"
+msgstr ""
+
+#: src/local_packages.rs:222
+msgid "Unknown action"
+msgstr ""
+
+#: src/local_packages.rs:228
+msgid "Enabled"
+msgstr ""
+
+#: src/local_packages.rs:230
+msgid "Disabled"
+msgstr ""
+
+#: src/local_packages.rs:240 src/local_packages.rs:1629
+msgid "Unknown cache state"
+msgstr ""
+
+#: src/local_packages.rs:255
+msgid "This catalog source is no longer configured."
+msgstr ""
+
+#: src/local_packages.rs:256
+msgid "Enable this catalog source before updating its packages."
+msgstr ""
+
+#: src/local_packages.rs:257
+msgid "Refresh this catalog to check for package updates."
+msgstr ""
+
+#: src/local_packages.rs:259
+msgid "The installed package version is not valid semantic versioning."
+msgstr ""
+
+#: src/local_packages.rs:262
+msgid "The pinned package version is not valid semantic versioning."
+msgstr ""
+
+#: src/local_packages.rs:265
+msgid "The pinned package version is not available in the catalog cache."
+msgstr ""
+
+#: src/local_packages.rs:268
+msgid "This build has no compatible catalog artifact target."
+msgstr ""
+
+#: src/local_packages.rs:271
+msgid "This release has no artifact for the current operating system and CPU."
+msgstr ""
+
+#: src/local_packages.rs:274
+msgid "The package dependency plan cannot be resolved safely."
+msgstr ""
+
+#: src/local_packages.rs:306
+#, rust-format
+msgid ""
+"Updated {count} catalog packages in profile revision {revision}. Verified "
+"artifacts remain in Waypoint’s private package store/profile. No game files "
+"were changed."
+msgstr ""
+
+#: src/local_packages.rs:340
+#, rust-format
+msgid ""
+"Staging {package} {version} ({current} of {total}) in Waypoint’s private "
+"package store…"
+msgstr ""
+
+#: src/local_packages.rs:390
+msgid "The manager returned an invalid catalog update result."
+msgstr ""
+
+#: src/local_packages.rs:457
+#, rust-format
+msgid ""
+"Update {package} {version} did not complete successfully: {detail}. No "
+"earlier updates in this batch were confirmed; the refreshed profile shows "
+"the current state. Verified artifacts may remain in Waypoint’s private "
+"package store. No game files were changed."
+msgstr ""
+
+#: src/local_packages.rs:468
+#, rust-format
+msgid ""
+"Updated {completed} of {total} catalog packages before {package} {version} "
+"failed: {detail}. Successful profile updates remain saved. Verified "
+"artifacts stay in Waypoint’s private package store/profile; no game files "
+"were changed."
+msgstr ""
+
+#: src/local_packages.rs:556
+msgid ""
+"Package removed from this profile. Its stored files are retained so profile "
+"history can restore them."
+msgstr ""
+
+#: src/local_packages.rs:559
+msgid ""
+"Package removed from this profile. No Waypoint-owned local package files "
+"were removed."
+msgstr ""
+
+#: src/local_packages.rs:565
+msgid ""
+"Manager returned an invalid profile change result. The profile will be "
+"refreshed."
+msgstr ""
+
+#: src/local_packages.rs:569
+#, rust-format
+msgid "Profile change failed: {detail}. The package list will be refreshed."
+msgstr ""
+
+#: src/local_packages.rs:597
+msgid "Select an active profile before updating catalog packages."
+msgstr ""
+
+#: src/local_packages.rs:615
+msgid ""
+"The profile changed since these updates were checked. Review the refreshed "
+"list."
+msgstr ""
+
+#: src/local_packages.rs:623
+msgid "The update confirmation window is unavailable."
+msgstr ""
+
+#: src/local_packages.rs:636 src/local_packages.rs:642
+#: src/local_packages.rs:648 src/local_packages.rs:654
+#: src/local_packages.rs:661 src/local_packages.rs:668
+msgid "The manager returned an invalid resolved package row."
+msgstr ""
+
+#: src/local_packages.rs:671 src/local_packages.rs:677
+#: src/local_packages.rs:683 src/local_packages.rs:688
+msgid "The manager returned an invalid resolved package artifact."
+msgstr ""
+
+#: src/local_packages.rs:715
+msgid "The update preview does not match the selected package and version."
+msgstr ""
+
+#: src/local_packages.rs:722
+msgid "The manager returned an invalid resolved update plan."
+msgstr ""
+
+#: src/local_packages.rs:729
+msgid "The manager returned an invalid included update row."
+msgstr ""
+
+#: src/local_packages.rs:745
+msgid "The manager returned an invalid resolved update-plan checksum."
+msgstr ""
+
+#: src/local_packages.rs:750
+msgid "The resolved update plan changed. Refresh and review the package again."
+msgstr ""
+
+#: src/local_packages.rs:759
+msgid "The resolved update plan contains a duplicate package."
+msgstr ""
+
+#: src/local_packages.rs:767
+msgid "The manager returned an inconsistent resolved package action."
+msgstr ""
+
+#: src/local_packages.rs:788
+msgid "The resolved update plan does not contain the reviewed package update."
+msgstr ""
+
+#: src/local_packages.rs:800
+msgid "The manager returned an invalid update preview status."
+msgstr ""
+
+#: src/local_packages.rs:837
+msgid "Resolving the exact package and dependency plan for review…"
+msgstr ""
+
+#: src/local_packages.rs:846
+#, rust-format
+msgid ""
+"Could not verify the update review: {detail}. Refresh the profile before "
+"continuing."
+msgstr ""
+
+#: src/local_packages.rs:862
+msgid ""
+"The profile changed since updates were checked. Review the refreshed list."
+msgstr ""
+
+#: src/local_packages.rs:871
+msgid ""
+"The manager returned an invalid update preview. Refresh the profile before "
+"continuing."
+msgstr ""
+
+#: src/local_packages.rs:880
+msgid ""
+"The manager returned an incomplete update preview. Refresh the profile "
+"before continuing."
+msgstr ""
+
+#: src/local_packages.rs:891
+msgid "The manager returned a preview row without a package ID."
+msgstr ""
+
+#: src/local_packages.rs:898
+msgid "The manager returned duplicate update preview rows."
+msgstr ""
+
+#: src/local_packages.rs:906 src/local_packages.rs:914
+msgid "The manager returned duplicate or missing update preview rows."
+msgstr ""
+
+#: src/local_packages.rs:936
+msgid "An included update is missing from the earlier resolved plan."
+msgstr ""
+
+#: src/local_packages.rs:954 src/local_packages.rs:995
+msgid ""
+"The active profile or page changed while the update was being reviewed. "
+"Refresh the profile before continuing."
+msgstr ""
+
+#: src/local_packages.rs:1008
+msgid "Review catalog package update"
+msgstr ""
+
+#: src/local_packages.rs:1009
+msgid "Update package"
+msgstr ""
+
+#: src/local_packages.rs:1013
+msgid "Review catalog package updates"
+msgstr ""
+
+#: src/local_packages.rs:1014
+msgid "Update all listed packages"
+msgstr ""
+
+#: src/local_packages.rs:1027
+msgid ""
+"The active profile or page changed while the update confirmation was open. "
+"Review the active profile again."
+msgstr ""
+
+#: src/local_packages.rs:1048
+msgid "Packages in the active profile"
+msgstr ""
+
+#: src/local_packages.rs:1056
+msgid ""
+"Review and store local ZIP packages in Waypoint. Imported packages start "
+"disabled. This does not install files into a game or enable modded launch."
+msgstr ""
+
+#: src/local_packages.rs:1064 src/local_packages.rs:1323
+msgid "Loading active profile…"
+msgstr ""
+
+#: src/local_packages.rs:1070
+msgid "Review local ZIP…"
+msgstr ""
+
+#: src/local_packages.rs:1073
+msgid "Review a local ZIP package for import"
+msgstr ""
+
+#: src/local_packages.rs:1076
+msgid "Refresh packages"
+msgstr ""
+
+#: src/local_packages.rs:1077
+msgid "Update All"
+msgstr ""
+
+#: src/local_packages.rs:1079
+msgid "Review and update all eligible catalog packages in this profile"
+msgstr ""
+
+#: src/local_packages.rs:1093 src/local_packages.rs:1098
+msgid "Search installed packages by ID, version, or source"
+msgstr ""
+
+#: src/local_packages.rs:1107
+msgid ""
+"Stored load order is shown for reference. Editing is unavailable until a "
+"supported loader can enforce it."
+msgstr ""
+
+#: src/local_packages.rs:1117
+msgid "No installed packages match this search."
+msgstr ""
+
+#: src/local_packages.rs:1274
+msgid "Create and select a profile before importing a local package."
+msgstr ""
+
+#: src/local_packages.rs:1295
+#, rust-format
+msgid "Profile data is unavailable: {detail}"
+msgstr ""
+
+#: src/local_packages.rs:1298
+msgid "Local package management is unavailable."
+msgstr ""
+
+#: src/local_packages.rs:1302 src/local_packages.rs:1349
+#: src/local_packages.rs:1360 src/local_packages.rs:1448
+#: src/local_packages.rs:1458 src/local_packages.rs:1465
+#: src/local_packages.rs:1476
+msgid "Update information is unavailable."
+msgstr ""
+
+#: src/local_packages.rs:1346
+msgid "Refresh packages to try again."
+msgstr ""
+
+#: src/local_packages.rs:1355
+#, rust-format
+msgid "Could not read profiles: {detail}"
+msgstr ""
+
+#: src/local_packages.rs:1380
+msgid ""
+"No active profile. Create and select a profile to manage local packages."
+msgstr ""
+
+#: src/local_packages.rs:1382
+msgid "No profile packages to show."
+msgstr ""
+
+#: src/local_packages.rs:1384
+msgid "Create and select a profile to check for catalog updates."
+msgstr ""
+
+#: src/local_packages.rs:1389
+#, rust-format
+msgid "Active profile: {name}"
+msgstr ""
+
+#: src/local_packages.rs:1437
+msgid "Loading profile packages…"
+msgstr ""
+
+#: src/local_packages.rs:1443
+#, rust-format
+msgid "Could not read profile packages: {detail}"
+msgstr ""
+
+#: src/local_packages.rs:1454 src/local_packages.rs:1472
+msgid "Manager returned an invalid profile package list."
+msgstr ""
+
+#: src/local_packages.rs:1462
+msgid "Manager returned an invalid profile revision."
+msgstr ""
+
+#: src/local_packages.rs:1485
+#, rust-format
+msgid "Active profile: {name} · revision {revision}"
+msgstr ""
+
+#: src/local_packages.rs:1490
+msgid "No packages are in this profile yet."
+msgstr ""
+
+#: src/local_packages.rs:1518
+msgid "Profile packages loaded. Changes here affect profile data only."
+msgstr ""
+
+#: src/local_packages.rs:1580
+msgid "Catalog update checks do not apply to local packages."
+msgstr ""
+
+#: src/local_packages.rs:1588
+msgid "Catalog update information is unavailable."
+msgstr ""
+
+#: src/local_packages.rs:1614 src/local_packages.rs:1622
+#: src/local_packages.rs:1633 src/local_packages.rs:1642
+#: src/local_packages.rs:1646 src/local_packages.rs:1653
+#: src/local_packages.rs:1763
+msgid "Catalog update information is invalid."
+msgstr ""
+
+#: src/local_packages.rs:1669
+#, rust-format
+msgid ""
+"Update available: {current} → {candidate} · {dependencies} dependencies · "
+"{freshness}"
+msgstr ""
+
+#: src/local_packages.rs:1682
+#, rust-format
+msgid "Artifact: {filename} · {size} bytes · SHA-256 {sha256}"
+msgstr ""
+
+#: src/local_packages.rs:1693
+msgid "No usable artifact metadata is available for this Linux build."
+msgstr ""
+
+#: src/local_packages.rs:1712
+#, rust-format
+msgid "Up to date · {freshness}"
+msgstr ""
+
+#: src/local_packages.rs:1724
+#, rust-format
+msgid "Update ignored: {version} · {freshness}"
+msgstr ""
+
+#: src/local_packages.rs:1732
+#, rust-format
+msgid "Updates are pinned · {freshness}"
+msgstr ""
+
+#: src/local_packages.rs:1740
+#, rust-format
+msgid "Update blocked · {freshness}: {reason}"
+msgstr ""
+
+#: src/local_packages.rs:1744
+#, rust-format
+msgid "Update blocked · {freshness}"
+msgstr ""
+
+#: src/local_packages.rs:1753
+#, rust-format
+msgid "Update metadata unavailable · {freshness}: {reason}"
+msgstr ""
+
+#: src/local_packages.rs:1757
+#, rust-format
+msgid "Update metadata unavailable · {freshness}"
+msgstr ""
+
+#: src/local_packages.rs:1768
+#, rust-format
+msgid "Reason: {reason}"
+msgstr ""
+
+#: src/local_packages.rs:1804
+#, rust-format
+msgid "Local package · {filename}"
+msgstr ""
+
+#: src/local_packages.rs:1814
+#, rust-format
+msgid "Catalog package · {catalog}"
+msgstr ""
+
+#: src/local_packages.rs:1818
+msgid "Unknown package source"
+msgstr ""
+
+#: src/local_packages.rs:1831
+msgid "None"
+msgstr ""
+
+#: src/local_packages.rs:1845
+#, rust-format
+msgid "Stored order position: {position}"
+msgstr ""
+
+#: src/local_packages.rs:1849
+msgid "Not in stored load order"
+msgstr ""
+
+#: src/local_packages.rs:1855
+#, rust-format
+msgid "{package_id} · version {version}"
+msgstr ""
+
+#: src/local_packages.rs:1865
+#, rust-format
+msgid "{source} · Dependencies: {dependencies} · {order}"
+msgstr ""
+
+#: src/local_packages.rs:1891
+#, rust-format
+msgid "Update status for {package_id}"
+msgstr ""
+
+#: src/local_packages.rs:1897
+#, rust-format
+msgid "Update {package_id} from {current} to {candidate}"
+msgstr ""
+
+#: src/local_packages.rs:1921
+msgid "Enabled in profile"
+msgstr ""
+
+#: src/local_packages.rs:1924
+#, rust-format
+msgid "Enable {package_id} in this profile"
+msgstr ""
+
+#: src/local_packages.rs:1930
+msgid "Pinned version"
+msgstr ""
+
+#: src/local_packages.rs:1935
+msgid "Pinned package version"
+msgstr ""
+
+#: src/local_packages.rs:1937
+msgid "Save pin"
+msgstr ""
+
+#: src/local_packages.rs:1939
+msgid "Clear pin"
+msgstr ""
+
+#: src/local_packages.rs:1948
+msgid "Ignored version"
+msgstr ""
+
+#: src/local_packages.rs:1953
+msgid "Ignored package version"
+msgstr ""
+
+#: src/local_packages.rs:1955
+msgid "Save ignore"
+msgstr ""
+
+#: src/local_packages.rs:1957
+msgid "Clear ignore"
+msgstr ""
+
+#: src/local_packages.rs:1964
+msgid "Remove from profile"
+msgstr ""
+
+#: src/local_packages.rs:1987
+msgid "Updating profile package…"
+msgstr ""
+
+#: src/local_packages.rs:1988
+msgid "Profile package state saved."
+msgstr ""
+
+#: src/local_packages.rs:1999
+msgid "Saving version pin…"
+msgstr ""
+
+#: src/local_packages.rs:2000
+msgid "Version pin saved."
+msgstr ""
+
+#: src/local_packages.rs:2001
+msgid "Clearing version pin…"
+msgstr ""
+
+#: src/local_packages.rs:2002
+msgid "Version pin cleared."
+msgstr ""
+
+#: src/local_packages.rs:2012
+msgid "Saving ignored version…"
+msgstr ""
+
+#: src/local_packages.rs:2013
+msgid "Ignored version saved."
+msgstr ""
+
+#: src/local_packages.rs:2014
+msgid "Clearing ignored version…"
+msgstr ""
+
+#: src/local_packages.rs:2015
+msgid "Ignored version cleared."
+msgstr ""
+
+#: src/local_packages.rs:2025
+#, rust-format
+msgid ""
+"Remove {package_id} from this profile? This removes the profile entry. "
+"Waypoint retains local package data so profile history can restore it."
+msgstr ""
+
+#: src/local_packages.rs:2029
+msgid "Remove package from profile?"
+msgstr ""
+
+#: src/local_packages.rs:2029
+msgid "Remove package"
+msgstr ""
+
+#: src/local_packages.rs:2032
+msgid "Removing profile package…"
+msgstr ""
+
+#: src/local_packages.rs:2033
+msgid "Package removed from profile."
+msgstr ""
+
+#: src/local_packages.rs:2097
+msgid "Choose a local package ZIP"
+msgstr ""
+
+#: src/local_packages.rs:2117
+msgid "The selected package is not a local file."
+msgstr ""
+
+#: src/local_packages.rs:2123
+#, rust-format
+msgid "Package selection canceled or failed: {detail}"
+msgstr ""
+
+#: src/local_packages.rs:2131
+msgid "The selected package path cannot be represented safely for Waypoint."
+msgstr ""
+
+#: src/local_packages.rs:2140
+msgid "Inspecting package archive without installing it…"
+msgstr ""
+
+#: src/local_packages.rs:2145
+msgid "Manager returned an invalid package review."
+msgstr ""
+
+#: src/local_packages.rs:2163
+#, rust-format
+msgid "Could not inspect package archive: {detail}"
+msgstr ""
+
+#: src/local_packages.rs:2214
+msgid "Review local package"
+msgstr ""
+
+#: src/local_packages.rs:2249
+#, rust-format
+msgid ""
+"File: {filename}\n"
+"Archive size: {archive_bytes} bytes\n"
+"Expanded size: {expanded_bytes} bytes\n"
+"SHA-256: {sha256}\n"
+"Entries: {entry_count}"
+msgstr ""
+
+#: src/local_packages.rs:2286
+msgid "Inspected package archive entries"
+msgstr ""
+
+#: src/local_packages.rs:2297
+msgid "Showing the first 200 entries. The full archive was validated."
+msgstr ""
+
+#: src/local_packages.rs:2307
+msgid "Package ID (lowercase letters, digits, and hyphens)"
+msgstr ""
+
+#: src/local_packages.rs:2310
+msgid "Package ID"
+msgstr ""
+
+#: src/local_packages.rs:2312 src/local_packages.rs:2315
+msgid "Package version"
+msgstr ""
+
+#: src/local_packages.rs:2320
+msgid ""
+"The package will be stored with this profile as disabled. It will not be "
+"copied into a game folder."
+msgstr ""
+
+#: src/local_packages.rs:2328
+msgid "Import disabled package"
+msgstr ""
+
+#: src/local_packages.rs:2389
+#, rust-format
+msgid ""
+"Import {package_id} version {version} into profile {profile}? It will remain "
+"disabled."
+msgstr ""
+
+#: src/local_packages.rs:2409
+msgid "Confirm local package import"
+msgstr ""
+
+#: src/local_packages.rs:2409
+msgid "Import package"
+msgstr ""
+
+#: src/local_packages.rs:2416
+msgid "Storing local package and updating the profile…"
+msgstr ""
+
+#: src/local_packages.rs:2430
+msgid ""
+"Package stored in the profile as disabled. Temporary cleanup is pending; no "
+"game files were changed."
+msgstr ""
+
+#: src/local_packages.rs:2432
+msgid "Package stored in the profile as disabled. No game files were changed."
+msgstr ""
+
+#: src/local_packages.rs:2438 src/local_packages.rs:2439
+msgid ""
+"Manager returned an invalid package import result. Refresh the profile "
+"before continuing."
+msgstr ""
+
+#: src/local_packages.rs:2443
+#, rust-format
+msgid "Package import failed: {detail}. The profile will be refreshed."
+msgstr ""
+
+#: src/local_packages.rs:2444
+#, rust-format
+msgid "Package import failed: {detail}. The profile was refreshed."
+msgstr ""
+
+#: src/local_packages.rs:2492
+msgid "Package request stopped before returning a result."
 msgstr ""

@@ -1,29 +1,30 @@
 # System architecture
 
-**Status:** target architecture. The compatibility checker is implemented; the desktop shells, manager workflows, adapters, and payload remain unimplemented. Game compatibility remains unverified.
+**Status:** shared Rust manager foundations, native shells, profile/catalog workflows, profile mod update discovery and confirmed update-one/update-all staging, read-only Steam installation observations, and standard Steam handoff are implemented in source. Steam metadata is not game-identity verification. Selected local packages can travel in a portable profile ZIP. Package-defined configuration schemas, self-update installation and rollback, game adapters, payload, and runtime verification remain incomplete. Native platform builds and interactive behavior still require hosted CI/runtime validation.
 
 ## System boundaries
 
 ```text
 Windows WinUI 3/C++ shell ──┐
-macOS SwiftUI/AppKit shell ──┼── versioned C ABI ── Rust manager core
-Linux GTK 4 shell ──────────┘                       │
-                                                    ├── discovery, compatibility, catalogs
-                                                    ├── profiles, package transactions, diagnostics
-                                                    └── verified game adapter hand-off
-                                                             │
-                                                    game-specific Rust payload
-                                                             │
-                                                    game runtime + in-game renderer
+                            ├── versioned C ABI ── Rust manager core
+macOS SwiftUI/AppKit shell ─┘                         │
+                                                      ├── discovery, compatibility, catalogs
+Linux GTK 4/Rust shell ─────── safe Rust client ──────┤
+                                                      ├── profiles, package transactions, diagnostics
+                                                      └── verified game adapter hand-off
+                                                               │
+                                                      game-specific Rust payload
+                                                               │
+                                                      game runtime + in-game renderer
 ```
 
 The manager is an external process. It owns discovery, package/catalog network access, profiles, settings, launch orchestration, recovery, and diagnostics. The game payload is a separately built artifact and only owns its game-specific lifecycle, supported game API access, and menu bridge. The adapter declares the route between them. No generic injector API may imply support beyond a verified adapter.
 
-The three UI shells call shared Rust application use cases through a versioned C ABI. Keep UI view state and platform presentation outside domain, package, and runtime contracts. Keep catalog/download/archive code outside the game process.
+All three shells use the same versioned command contract and shared Rust use cases. Windows and macOS cross a versioned C ABI; the GTK shell uses a safe in-process Rust client. Keep UI view state and platform presentation outside domain, package, and runtime contracts. Keep catalog/download/archive code outside the game process.
 
 ## Native desktop UI
 
-Use platform-native controls in each shell: WinUI 3 with C++/WinRT on Windows, SwiftUI with AppKit integration on macOS, and GTK 4 on Linux. Windows/macOS shells may contain C++/Swift UI glue; Waypoint-owned manager logic, game integration, and payload remain Rust. Build against current stable APIs and explicit minimum OS/distribution baselines.
+Use platform-native controls in each shell: WinUI 3 with C++/WinRT on Windows 11 26H2, SwiftUI with AppKit integration on macOS 27, and GTK 4.24/libadwaita 1.10 on Ubuntu 26.10. Windows/macOS shells may contain C++/Swift UI glue; Waypoint-owned manager logic, game integration, and payload remain Rust. Build against the current stable SDKs selected for these explicit release baselines. Do not add older-OS availability fallbacks.
 
 Per-OS shells offer equivalent tasks and states while preserving platform navigation, dialogs, menus, keyboard conventions, accessibility, text input, packaging, and clear unsigned-package trust warnings.
 

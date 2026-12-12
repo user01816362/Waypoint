@@ -4,7 +4,7 @@
 
 ## Product definition
 
-Waypoint is a cross-platform Rust desktop mod manager and a separate game-specific in-game menu. The manager handles discovery, catalogs, profiles, mod files, launch, updates, recovery, and diagnostics. A game adapter and Rust payload handle one verified game's runtime and menu integration.
+Waypoint is a cross-platform Rust desktop mod manager with optional, separately verified game-specific runtime integrations and in-game menus. The manager handles discovery, catalogs, profiles, mod files, launch, updates, recovery, and diagnostics. Each supported game adapter and Rust payload handles only that game's verified runtime and menu integration.
 
 ## User constraints
 
@@ -15,21 +15,21 @@ Waypoint is a cross-platform Rust desktop mod manager and a separate game-specif
 - Keep general-purpose runtime instrumentation out of the player-facing release.
 - Do not promise universal Unity, cross-engine, or arbitrary-process support.
 
-## Initial game assumption
+## Game and storefront scope
 
-Hollow Knight: Silksong is the initial candidate from the prior research. Before this becomes an accepted product requirement, record the exact game version, runtime backend, OS/CPU targets, graphics API, and permitted load route. If those facts cannot be verified, the game remains unsupported.
+Waypoint is a general-purpose manager. It must not assume one game's executable, runtime, content layout, storefront, or loading method. Discovery providers supply installation observations; game-specific adapters establish identity, compatibility, install layout, launch behavior, and runtime support. Each adapter is versioned and independently verified. A store listing or selected folder is never sufficient evidence of mod support.
 
-Prior research did not prove a Rust-only in-game payload path for the selected game. The Rust-only requirement therefore creates a release blocker, not an assumed implementation detail.
+Profiles are scoped to a registered installation until a verified game identity allows safe game-wide sharing. Profiles migrated from the older global store remain Unassigned; the manager never silently associates them with whichever installation is currently selected.
 
 ## First-release promise
 
-Ship a complete manager flow and one game-specific Rust menu for each advertised support cell: discover → verify → create/select profile → inspect packages → install transactionally → launch → receive payload-ready confirmation → use menu → exit cleanly → recover or restore.
+Ship a complete manager flow and a Rust menu integration for each advertised support cell: discover → verify → create/select profile → inspect packages → install transactionally → launch → receive payload-ready confirmation → use menu → exit cleanly → recover or restore.
 
 The same flow must pass on every game-build × OS × CPU × runtime × loader cell listed as supported. A successful compile or CI package is not runtime proof.
 
 ## Release blocker
 
-No reviewed source establishes a tested native Rust payload route for the initial Unity target across Windows, macOS, and Linux. Do not release the modded path until a selected Rust-only adapter proves loading, readiness, menu rendering/input, clean shutdown, and recovery under normal user permissions. If the route only works on some platforms, list only those verified cells as supported.
+No universal payload route can cover every game, runtime, storefront, and operating system. Do not release a modded path for a game/build/platform cell until its adapter proves loading, readiness, menu rendering/input, clean shutdown, and recovery under normal user permissions. If a route works only for some cells, list only those verified cells as supported.
 
 ## Explicit exclusions
 

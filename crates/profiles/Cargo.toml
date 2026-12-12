@@ -10,6 +10,7 @@ description = "Isolated, revisioned Waypoint profile persistence and sharing"
 waypoint-domain = { path = "../domain" }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

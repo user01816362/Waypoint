@@ -15,7 +15,7 @@ If a route requires managed project code, general-purpose process instrumentatio
 
 ## Consequences
 
-- The first modded release is blocked until a valid Rust-only adapter is demonstrated.
+- Modded launch for each game/build/platform cell is blocked until a valid Rust-only adapter is demonstrated.
 - Manager/profile/package work can proceed independently, but the product must not be marketed as a working in-game mod menu before the gate passes.
 - Unity Mono and IL2CPP require separate declarations and evidence.
 - Game detection is separate from runtime/loader compatibility. Discovering an install does not grant permission to load a payload.
@@ -23,4 +23,4 @@ If a route requires managed project code, general-purpose process instrumentatio
 
 ## Revisit when
 
-An authorized prototype demonstrates the complete Rust-only loading and menu flow on the selected game build under normal user permissions, with no anti-cheat/DRM or OS-protection bypass.
+An authorized prototype demonstrates the complete Rust-only loading and menu flow on a selected game build under normal user permissions, with no anti-cheat/DRM or OS-protection bypass.

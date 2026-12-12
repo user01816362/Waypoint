@@ -21,6 +21,8 @@ pub struct CompatibilityManifest {
 pub struct BuildTarget {
     pub release_platform: String,
     pub runner: String,
+    #[serde(default)]
+    pub container_image: Option<String>,
     pub rust_target: String,
     pub host_target: String,
 }
@@ -171,6 +173,10 @@ impl CompatibilityManifest {
         for target in &self.build_targets {
             if !platforms.contains(target.release_platform.as_str())
                 || target.runner.trim().is_empty()
+                || target
+                    .container_image
+                    .as_ref()
+                    .is_some_and(|image| image.trim().is_empty())
                 || target.rust_target.trim().is_empty()
                 || target.host_target.trim().is_empty()
                 || !target_platforms.insert(target.release_platform.as_str())
@@ -306,7 +312,7 @@ mod tests {
     const MANIFEST: &str = r#"{
       "schema_version": 1,
       "release_platforms": ["linux-x86_64"],
-      "build_targets": [{"release_platform":"linux-x86_64","runner":"ubuntu-26.04","rust_target":"x86_64-unknown-linux-gnu","host_target":"x86_64-unknown-linux-gnu"}],
+      "build_targets": [{"release_platform":"linux-x86_64","runner":"ubuntu-26.04","container_image":"ubuntu:26.10@sha256:ed2128eae94f1dce83f9aafb8e1dc2e3f098b5ce733ed4a13ccaf94330e3e0a8","rust_target":"x86_64-unknown-linux-gnu","host_target":"x86_64-unknown-linux-gnu"}],
       "cells": [{
         "release_platform": "linux-x86_64",
         "game_id": "example-game",

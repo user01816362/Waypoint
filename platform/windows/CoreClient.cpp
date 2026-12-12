@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <winrt/Microsoft.Windows.ApplicationModel.Resources.h>
 #include "CoreClient.h"
 
 #include <waypoint_core.h>
@@ -16,7 +17,7 @@ namespace
             auto const count = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
             if (count == 0)
             {
-                throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), L"Cannot determine the Waypoint application directory.");
+                throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorCannotDetermineTheWaypointApplicationDirectory"));
             }
             if (count < static_cast<DWORD>(buffer.size()))
             {
@@ -24,7 +25,7 @@ namespace
             }
             if (buffer.size() >= 32768)
             {
-                throw hresult_error(E_FAIL, L"The Waypoint application path is too long.");
+                throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheWaypointApplicationPathIsTooLong"));
             }
             buffer.resize(std::min<std::size_t>(buffer.size() * 2, 32768));
         }
@@ -36,7 +37,7 @@ namespace
         auto const result = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &raw_path);
         if (FAILED(result) || raw_path == nullptr)
         {
-            throw hresult_error(FAILED(result) ? result : E_FAIL, L"Cannot locate the current user's local data directory.");
+            throw hresult_error(FAILED(result) ? result : E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorCannotLocateTheCurrentUserSLocalDataDirectory"));
         }
         std::filesystem::path path(raw_path);
         CoTaskMemFree(raw_path);
@@ -53,14 +54,14 @@ namespace
             CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
         if (required <= 0)
         {
-            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), L"Cannot encode the Waypoint data path.");
+            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorCannotEncodeTheWaypointDataPath"));
         }
         std::string result(static_cast<std::size_t>(required), '\0');
         auto const written = WideCharToMultiByte(
             CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), required, nullptr, nullptr);
         if (written != required)
         {
-            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), L"Cannot encode the Waypoint data path.");
+            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorCannotEncodeTheWaypointDataPath"));
         }
         return result;
     }
@@ -75,14 +76,14 @@ namespace
             CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0);
         if (required <= 0)
         {
-            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), L"The manager returned invalid UTF-8 data.");
+            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheManagerReturnedInvalidUtf8Data"));
         }
         std::wstring result(static_cast<std::size_t>(required), L'\0');
         auto const written = MultiByteToWideChar(
             CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), required);
         if (written != required)
         {
-            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), L"The manager returned invalid UTF-8 data.");
+            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheManagerReturnedInvalidUtf8Data"));
         }
         return hstring(result);
     }
@@ -113,7 +114,7 @@ CoreClient::CoreClient()
         auto const error = GetLastError();
         throw hresult_error(
             HRESULT_FROM_WIN32(error),
-            L"The Waypoint Rust core library is missing beside the application executable.");
+            winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheWaypointRustCoreLibraryIsMissingBesideTheApplication"));
     }
 
     try
@@ -126,18 +127,18 @@ CoreClient::CoreClient()
         if (m_abi_version == nullptr || create == nullptr || m_destroy == nullptr ||
             m_dispatch == nullptr || m_buffer_free == nullptr)
         {
-            throw hresult_error(E_FAIL, L"The Waypoint Rust core library does not expose the required ABI.");
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheWaypointRustCoreLibraryDoesNotExposeTheRequired"));
         }
-        if (m_abi_version() != 1)
+        if (m_abi_version() != 6)
         {
-            throw hresult_error(E_FAIL, L"The Waypoint Rust core library uses an incompatible ABI version.");
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheWaypointRustCoreLibraryUsesAnIncompatibleAbiVersion"));
         }
 
         auto const data_directory = ToUtf8(LocalDataDirectory());
         m_handle = create(reinterpret_cast<std::uint8_t const*>(data_directory.data()), data_directory.size());
         if (m_handle == nullptr)
         {
-            throw hresult_error(E_FAIL, L"The Waypoint Rust core could not initialize its local data store.");
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheWaypointRustCoreCouldNotInitializeItsLocalData"));
         }
     }
     catch (...)
@@ -169,25 +170,25 @@ IJsonValue CoreClient::Request(JsonObject const& command) const
 {
     if (m_handle == nullptr || m_dispatch == nullptr || m_buffer_free == nullptr)
     {
-        throw hresult_error(E_FAIL, L"The Waypoint Rust core is not available.");
+        throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheWaypointRustCoreIsNotAvailable"));
     }
 
     auto const request_id = L"windows-" + to_hstring(next_request_id.fetch_add(1, std::memory_order_relaxed));
     JsonObject request;
-    request.Insert(L"schema_version", JsonValue::CreateNumberValue(1));
+    request.Insert(L"schema_version", JsonValue::CreateNumberValue(6));
     request.Insert(L"request_id", JsonValue::CreateStringValue(request_id));
     request.Insert(L"command", command);
     auto const request_json = ToUtf8(request.Stringify().c_str());
     if (request_json.size() > 16 * 1024 * 1024)
     {
-        throw hresult_error(E_FAIL, L"The manager request exceeds the supported size.");
+        throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheManagerRequestExceedsTheSupportedSize"));
     }
     auto const response_buffer = m_dispatch(
         m_handle, reinterpret_cast<std::uint8_t const*>(request_json.data()), request_json.size());
     BufferReleaser release{ response_buffer, m_buffer_free };
     if (response_buffer.data == nullptr || response_buffer.length == 0 || response_buffer.length > 16 * 1024 * 1024)
     {
-        throw hresult_error(E_FAIL, L"The Waypoint Rust core returned an invalid response buffer.");
+        throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheWaypointRustCoreReturnedAnInvalidResponseBuffer"));
     }
 
     auto const response_text = ToHString(std::string_view(
@@ -195,12 +196,12 @@ IJsonValue CoreClient::Request(JsonObject const& command) const
     JsonObject response{ nullptr };
     if (!JsonObject::TryParse(response_text, response))
     {
-        throw hresult_error(E_FAIL, L"The Waypoint Rust core returned invalid JSON.");
+        throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheWaypointRustCoreReturnedInvalidJson"));
     }
     if (!response.GetNamedBoolean(L"success", false))
     {
         auto const error = response.GetNamedObject(L"error", nullptr);
-        auto const message = error ? error.GetNamedString(L"message", L"The manager request failed.") : L"The manager request failed.";
+        auto const message = error ? error.GetNamedString(L"message", winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheManagerRequestFailed")) : winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheManagerRequestFailed");
         throw hresult_error(E_FAIL, message);
     }
     return response.GetNamedValue(L"result", JsonValue::CreateNullValue());

@@ -1,7 +1,7 @@
 # ADR-0001: Native desktop UI shells
 
-**Status:** proposed; architecture selected for implementation planning  
-**Date:** 2026-12-10
+**Status:** accepted
+**Date:** 2026-12-11
 
 ## Context
 
@@ -13,9 +13,9 @@ Use separate native shells over one Rust core:
 
 - Windows: WinUI 3 with a small C++/WinRT shell.
 - macOS: SwiftUI, with AppKit integration where desktop behavior requires it.
-- Linux: GTK 4, with optional libadwaita for GNOME.
+- Linux: GTK 4.24 with libadwaita 1.10 on Ubuntu 26.10.
 
-Each shell calls shared Rust use cases through a narrow, versioned C ABI. C++/Swift are limited to OS UI/integration glue. Product logic, adapters, and game payload remain Rust. Use stable APIs and explicit minimum OS/distribution baselines. The desktop shell uses operating-system controls directly.
+Windows and macOS call shared Rust use cases through a narrow, versioned C ABI because their UI shells are C++/Swift. The Rust GTK shell uses the same versioned command contract through a safe in-process Rust client; it does not cross a C ABI boundary unnecessarily. C++/Swift are limited to OS UI/integration glue. Product logic, adapters, and game payload remain Rust. Use stable APIs and explicit minimum OS/distribution baselines. The desktop shell uses operating-system controls directly.
 
 ## Alternatives considered
 
@@ -26,7 +26,7 @@ Each shell calls shared Rust use cases through a narrow, versioned C ABI. C++/Sw
 
 ## Consequences
 
-- Maintain three presentation shells and a stable shared C ABI; share user-journey specifications and acceptance tests.
+- Maintain three presentation shells and one shared command contract, with a C ABI for foreign-language shells and a Rust client for GTK; share user-journey specifications and acceptance tests.
 - Platform shell code may use C++/WinRT and Swift; Waypoint-owned product/game logic remains Rust.
 - Native controls do not prove speed or superior accessibility; verify actual product builds and measure them.
 - Revisit if shells fail release requirements or a mature one-codebase native-widget library passes the same cross-platform gate.

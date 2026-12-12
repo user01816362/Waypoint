@@ -23,7 +23,7 @@ commit_sha="${WAYPOINT_COMMIT_SHA:-}"
 [[ -n "$output_dir" ]] || fail "WAYPOINT_OUTPUT_DIR is required"
 [[ "$commit_sha" =~ ^[0-9a-fA-F]{40}$ ]] || fail "WAYPOINT_COMMIT_SHA must be a full 40-character commit SHA"
 
-for tool in hdiutil ditto plutil python3 swift lipo otool install_name_tool install awk sed; do
+for tool in diskutil ditto plutil python3 swift lipo otool install_name_tool install awk sed; do
   require_command "$tool"
 done
 [[ -x /usr/libexec/PlistBuddy ]] || fail "Apple PlistBuddy is unavailable"
@@ -67,12 +67,17 @@ mkdir -p -- "$output_dir"
 temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/waypoint-macos-package.XXXXXXXX")"
 mount_point="$temp_dir/mounted-dmg"
 mounted=0
+mounted_device=""
 cleanup() {
   status=$?
   trap - EXIT
   set +e
   if [[ "$mounted" == "1" ]]; then
-    hdiutil detach -quiet "$mount_point" >/dev/null 2>&1
+    if [[ -n "$mounted_device" ]]; then
+      diskutil eject "$mounted_device" >/dev/null 2>&1
+    else
+      diskutil eject "$mount_point" >/dev/null 2>&1 || diskutil unmount "$mount_point" >/dev/null 2>&1
+    fi
   fi
   rm -rf -- "$temp_dir"
   exit "$status"
@@ -125,7 +130,7 @@ PLIST
 /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" "$plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $version" "$plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string Waypoint" "$plist"
-/usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 14.0" "$plist"
+/usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 27.0" "$plist"
 /usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType string public.app-category.utilities" "$plist"
 /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$plist"
 plutil -lint "$plist" >/dev/null
@@ -141,19 +146,22 @@ mkdir -p "$volume"
 ditto "$app" "$volume/Waypoint.app"
 ln -s /Applications "$volume/Applications"
 dmg="$output_dir/Waypoint-macos-arm64.dmg"
-hdiutil create -srcFolder "$volume" -ov -format UDZO "$dmg" >/dev/null
-hdiutil verify "$dmg" >/dev/null
+diskutil image create from --format UDZO --volumeName Waypoint "$volume" "$dmg" >/dev/null
 
 mkdir -p "$mount_point"
-hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount_point" "$dmg"
+attach_output="$(diskutil image attach --readOnly --nobrowse --mountPoint "$mount_point" "$dmg")"
 mounted=1
+mounted_device="$(printf '%s\n' "$attach_output" | awk 'NF { device=$1; sub("^/dev/", "", device); print device; exit }')"
+[[ "$mounted_device" =~ ^disk[0-9]+(s[0-9]+)?$ ]] \
+  || fail "disk image was attached, but diskutil did not return a usable device identifier"
 mounted_app="$mount_point/Waypoint.app"
 [[ -d "$mounted_app" ]] || fail "disk image does not contain Waypoint.app"
 [[ -x "$mounted_app/Contents/MacOS/Waypoint" ]] \
   || fail "disk image app bundle executable is missing or not executable"
 plutil -lint "$mounted_app/Contents/Info.plist" >/dev/null
-hdiutil detach -quiet "$mount_point"
+diskutil eject "$mounted_device" >/dev/null
 mounted=0
+mounted_device=""
 
 unpacked_zip="$temp_dir/unpacked-zip"
 mkdir -p "$unpacked_zip"

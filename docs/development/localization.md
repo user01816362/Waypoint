@@ -49,7 +49,7 @@ xgettext --language=Rust --from-code=UTF-8 \
   --package-name=Waypoint --package-version=0.1.0 \
   --msgid-bugs-address=https://github.com/user01816362/Waypoint/issues \
   --output=po/waypoint.pot $(cat po/POTFILES.in)
-msgmerge --update po/en.po po/waypoint.pot
+msgmerge --update --backup=none po/en.po po/waypoint.pot
 msgfmt --check --check-header --check-format \
   --output-file=/dev/null po/en.po
 ```

@@ -4,7 +4,7 @@
   "build_targets": [
     {"release_platform": "windows-x86_64", "runner": "windows-2025", "rust_target": "x86_64-pc-windows-msvc", "host_target": "x86_64-pc-windows-msvc"},
     {"release_platform": "macos-arm64", "runner": "xcode-27", "rust_target": "aarch64-apple-darwin", "host_target": "aarch64-apple-darwin"},
-    {"release_platform": "linux-x86_64", "runner": "ubuntu-24.04", "rust_target": "x86_64-unknown-linux-gnu", "host_target": "x86_64-unknown-linux-gnu"}
+    {"release_platform": "linux-x86_64", "runner": "ubuntu-26.04", "container_image": "ubuntu:26.10@sha256:ed2128eae94f1dce83f9aafb8e1dc2e3f098b5ce733ed4a13ccaf94330e3e0a8", "rust_target": "x86_64-unknown-linux-gnu", "host_target": "x86_64-unknown-linux-gnu"}
   ],
   "cells": []
 }

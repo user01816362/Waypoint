@@ -4,7 +4,7 @@
 
 ## Task sequence
 
-1. **Intake:** state the user outcome, target game/loader/OS, and expected artifact.
+1. **Intake:** state the user outcome, affected workflow or game adapter (if any), target OSes, and expected artifact. For general manager work, do not invent a target game.
 2. **Inspect:** read the canonical scope/architecture and relevant code or authoritative docs. Record assumptions and missing evidence.
 3. **Specify:** update the feature contract and pass/fail acceptance criteria before implementation.
 4. **Plan:** split only independent work; assign one owner per file and list owned/unowned files.
@@ -33,4 +33,4 @@ Do not accept a build as runtime proof. Do not report a feature or platform as v
 
 ## Stop conditions
 
-Stop implementation work and report the blocker when compatibility evidence conflicts, a required OS permission/security exception is needed, the package source cannot be validated, or the native Rust payload path has not been established. Do not invent an adapter to satisfy a release checklist.
+Stop the affected adapter or launch work and report the blocker when compatibility evidence conflicts, a required OS permission/security exception is needed, the package source cannot be validated, or that game's native Rust payload path has not been established. Continue independent general-manager work when it does not rely on that adapter. Never invent an adapter to satisfy a release checklist or mark an unknown game as supported.

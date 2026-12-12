@@ -8,7 +8,8 @@ use std::{
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const PROFILE_SCHEMA_VERSION: u32 = 1;
+pub const PROFILE_SCHEMA_VERSION: u32 = 2;
+pub const MAX_MOD_CONFIG_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IdentifierError {
@@ -87,6 +88,58 @@ identifier_type!(PackageId, "package");
 identifier_type!(CatalogId, "catalog");
 identifier_type!(GameId, "game");
 
+/// Profile ownership is independent from runtime compatibility. Installation
+/// scope is the safe default until a verified game identity can be matched.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ProfileTarget {
+    Unassigned,
+    Installation { installation_id: String },
+    Game { game_id: GameId },
+}
+
+impl Default for ProfileTarget {
+    fn default() -> Self {
+        Self::Unassigned
+    }
+}
+
+impl ProfileTarget {
+    pub fn is_unassigned(target: &Self) -> bool {
+        matches!(target, Self::Unassigned)
+    }
+
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if let Self::Installation { installation_id } = self {
+            let Some(digest) = installation_id.strip_prefix("install-") else {
+                return Err(DomainError::InvalidProfileData(
+                    "profile installation target is invalid",
+                ));
+            };
+            if digest.len() != 24
+                || !digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            {
+                return Err(DomainError::InvalidProfileData(
+                    "profile installation target is invalid",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn selection_key(&self) -> String {
+        match self {
+            Self::Unassigned => "unassigned".to_owned(),
+            Self::Installation { installation_id } => {
+                format!("installation:{installation_id}")
+            }
+            Self::Game { game_id } => format!("game:{game_id}"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
 pub struct Version(String);
@@ -128,6 +181,10 @@ pub enum DomainError {
     InvalidRelativePath,
     InvalidDigest,
     UnknownPackage,
+    MissingDependency(PackageId),
+    DependencyDisabled(PackageId),
+    DependencyOrder,
+    PackageRequiredBy(PackageId),
     DuplicatePackage,
     InvalidLoadOrder,
 }
@@ -149,6 +206,21 @@ impl fmt::Display for DomainError {
                 formatter.write_str("SHA-256 digest must contain 64 hexadecimal characters")
             }
             Self::UnknownPackage => formatter.write_str("package is not present in the profile"),
+            Self::MissingDependency(id) => {
+                write!(
+                    formatter,
+                    "required package {id} is not present in the profile"
+                )
+            }
+            Self::DependencyDisabled(id) => {
+                write!(formatter, "required package {id} must be enabled first")
+            }
+            Self::DependencyOrder => formatter.write_str(
+                "a package dependency must appear before its dependent in the load order",
+            ),
+            Self::PackageRequiredBy(id) => {
+                write!(formatter, "package is still required by {id}")
+            }
             Self::DuplicatePackage => formatter.write_str("profile contains a duplicate package"),
             Self::InvalidLoadOrder => {
                 formatter.write_str("load order must list each enabled package exactly once")
@@ -196,10 +268,58 @@ pub struct Profile {
     pub schema_version: u32,
     pub id: ProfileId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "ProfileTarget::is_unassigned")]
+    pub target: ProfileTarget,
     pub mods: BTreeMap<PackageId, ModEntry>,
     pub load_order: Vec<PackageId>,
     pub mod_config: BTreeMap<PackageId, serde_json::Value>,
     pub assets: Vec<ProfileAsset>,
+}
+
+fn validate_mod_entry(package_id: &PackageId, entry: &ModEntry) -> Result<(), DomainError> {
+    Version::new(entry.version.as_str())
+        .map_err(|_| DomainError::InvalidProfileData("package has an invalid version"))?;
+    if entry
+        .dependencies
+        .iter()
+        .any(|dependency| dependency == package_id)
+    {
+        return Err(DomainError::InvalidProfileData("package depends on itself"));
+    }
+    let dependencies: BTreeSet<_> = entry.dependencies.iter().collect();
+    if dependencies.len() != entry.dependencies.len() {
+        return Err(DomainError::InvalidProfileData(
+            "package has duplicate dependencies",
+        ));
+    }
+    if let Some(version) = &entry.pinned_version {
+        Version::new(version.as_str()).map_err(|_| {
+            DomainError::InvalidProfileData("package has an invalid pinned version")
+        })?;
+    }
+    if let Some(version) = &entry.ignored_version {
+        Version::new(version.as_str()).map_err(|_| {
+            DomainError::InvalidProfileData("package has an invalid ignored version")
+        })?;
+    }
+    if let PackageSource::Local {
+        sha256,
+        original_filename,
+    } = &entry.source
+    {
+        validate_sha256(sha256)?;
+        if original_filename.is_empty()
+            || original_filename.len() > 255
+            || original_filename
+                .chars()
+                .any(|character| matches!(character, '/' | '\\' | '\0'))
+        {
+            return Err(DomainError::InvalidProfileData(
+                "local package filename is invalid",
+            ));
+        }
+    }
+    Ok(())
 }
 
 impl Profile {
@@ -208,6 +328,7 @@ impl Profile {
             schema_version: PROFILE_SCHEMA_VERSION,
             id,
             name: name.into(),
+            target: ProfileTarget::Unassigned,
             mods: BTreeMap::new(),
             load_order: Vec::new(),
             mod_config: BTreeMap::new(),
@@ -218,55 +339,35 @@ impl Profile {
     }
 
     pub fn validate(&self) -> Result<(), DomainError> {
-        if self.schema_version != PROFILE_SCHEMA_VERSION {
+        if !matches!(self.schema_version, 1 | PROFILE_SCHEMA_VERSION) {
             return Err(DomainError::InvalidProfileData(
                 "unsupported schema version",
+            ));
+        }
+        self.target.validate()?;
+        if self.schema_version == 1 && self.target != ProfileTarget::Unassigned {
+            return Err(DomainError::InvalidProfileData(
+                "legacy profiles cannot claim a game or installation target",
             ));
         }
         validate_profile_name(&self.name)?;
 
         for (package_id, entry) in &self.mods {
-            Version::new(entry.version.as_str())
-                .map_err(|_| DomainError::InvalidProfileData("package has an invalid version"))?;
-            if entry
-                .dependencies
-                .iter()
-                .any(|dependency| dependency == package_id)
-            {
-                return Err(DomainError::InvalidProfileData("package depends on itself"));
-            }
-            let dependencies: BTreeSet<_> = entry.dependencies.iter().collect();
-            if dependencies.len() != entry.dependencies.len() {
+            validate_mod_entry(package_id, entry)?;
+        }
+
+        for (package_id, config) in &self.mod_config {
+            if !self.mods.contains_key(package_id) {
                 return Err(DomainError::InvalidProfileData(
-                    "package has duplicate dependencies",
+                    "configuration refers to a package outside the profile",
                 ));
             }
-            if let Some(version) = &entry.pinned_version {
-                Version::new(version.as_str()).map_err(|_| {
-                    DomainError::InvalidProfileData("package has an invalid pinned version")
-                })?;
-            }
-            if let Some(version) = &entry.ignored_version {
-                Version::new(version.as_str()).map_err(|_| {
-                    DomainError::InvalidProfileData("package has an invalid ignored version")
-                })?;
-            }
-            if let PackageSource::Local {
-                sha256,
-                original_filename,
-            } = &entry.source
-            {
-                validate_sha256(sha256)?;
-                if original_filename.is_empty()
-                    || original_filename.len() > 255
-                    || original_filename
-                        .chars()
-                        .any(|character| matches!(character, '/' | '\\' | '\0'))
-                {
-                    return Err(DomainError::InvalidProfileData(
-                        "local package filename is invalid",
-                    ));
-                }
+            let config_bytes = serde_json::to_vec(config)
+                .map_err(|_| DomainError::InvalidProfileData("configuration is not valid JSON"))?;
+            if config_bytes.len() > MAX_MOD_CONFIG_BYTES {
+                return Err(DomainError::InvalidProfileData(
+                    "a package configuration exceeds the 1 MiB limit",
+                ));
             }
         }
 
@@ -292,14 +393,23 @@ impl Profile {
         Ok(())
     }
 
-    pub fn upsert_mod(&mut self, package_id: PackageId, entry: ModEntry) {
+    pub fn upsert_mod(
+        &mut self,
+        package_id: PackageId,
+        entry: ModEntry,
+    ) -> Result<(), DomainError> {
+        validate_mod_entry(&package_id, &entry)?;
+        let mut order = self.load_order.clone();
         let should_enable = entry.enabled;
-        self.mods.insert(package_id.clone(), entry);
-        if should_enable && !self.load_order.contains(&package_id) {
-            self.load_order.push(package_id);
+        if should_enable && !order.contains(&package_id) {
+            order.push(package_id.clone());
         } else if !should_enable {
-            self.load_order.retain(|id| id != &package_id);
+            order.retain(|id| id != &package_id);
         }
+        self.validate_enabled_dependencies_with(Some((&package_id, &entry)), &order)?;
+        self.mods.insert(package_id, entry);
+        self.load_order = order;
+        Ok(())
     }
 
     pub fn set_enabled(
@@ -307,18 +417,43 @@ impl Profile {
         package_id: &PackageId,
         enabled: bool,
     ) -> Result<(), DomainError> {
-        let entry = self
+        let previously_enabled = self
             .mods
-            .get_mut(package_id)
+            .get(package_id)
+            .ok_or(DomainError::UnknownPackage)?
+            .enabled;
+        if previously_enabled == enabled {
+            return Ok(());
+        }
+        if !enabled {
+            if let Some((dependent, _)) = self
+                .mods
+                .iter()
+                .find(|(_, entry)| entry.enabled && entry.dependencies.contains(package_id))
+            {
+                return Err(DomainError::PackageRequiredBy(dependent.clone()));
+            }
+        }
+        let mut replacement = self
+            .mods
+            .get(package_id)
+            .cloned()
             .ok_or(DomainError::UnknownPackage)?;
-        entry.enabled = enabled;
+        replacement.enabled = enabled;
+        let mut order = self.load_order.clone();
         if enabled {
-            if !self.load_order.contains(package_id) {
-                self.load_order.push(package_id.clone());
+            if !order.contains(package_id) {
+                order.push(package_id.clone());
             }
         } else {
-            self.load_order.retain(|id| id != package_id);
+            order.retain(|id| id != package_id);
         }
+        self.validate_enabled_dependencies_with(Some((package_id, &replacement)), &order)?;
+        self.mods
+            .get_mut(package_id)
+            .ok_or(DomainError::UnknownPackage)?
+            .enabled = enabled;
+        self.load_order = order;
         Ok(())
     }
 
@@ -332,7 +467,84 @@ impl Profile {
         if supplied.len() != order.len() || supplied != enabled {
             return Err(DomainError::InvalidLoadOrder);
         }
+        self.validate_enabled_dependencies_with(None, &order)?;
         self.load_order = order;
+        Ok(())
+    }
+
+    fn validate_enabled_dependencies_with(
+        &self,
+        replacement: Option<(&PackageId, &ModEntry)>,
+        order: &[PackageId],
+    ) -> Result<(), DomainError> {
+        let positions = order
+            .iter()
+            .enumerate()
+            .map(|(index, package_id)| (package_id, index))
+            .collect::<BTreeMap<_, _>>();
+        let mut replacement_checked = false;
+        for (package_id, existing_entry) in &self.mods {
+            let entry = if let Some((replacement_id, replacement_entry)) = replacement {
+                if replacement_id == package_id {
+                    replacement_checked = true;
+                    replacement_entry
+                } else {
+                    existing_entry
+                }
+            } else {
+                existing_entry
+            };
+            if !entry.enabled {
+                continue;
+            }
+            let package_position = positions
+                .get(package_id)
+                .copied()
+                .ok_or(DomainError::InvalidLoadOrder)?;
+            for dependency in &entry.dependencies {
+                let dependency_entry = match replacement {
+                    Some((replacement_id, replacement_entry)) if replacement_id == dependency => {
+                        Some(replacement_entry)
+                    }
+                    _ => self.mods.get(dependency),
+                };
+                let Some(dependency_entry) = dependency_entry else {
+                    return Err(DomainError::MissingDependency(dependency.clone()));
+                };
+                if !dependency_entry.enabled {
+                    return Err(DomainError::DependencyDisabled(dependency.clone()));
+                }
+                if positions.get(dependency).copied().unwrap_or(usize::MAX) >= package_position {
+                    return Err(DomainError::DependencyOrder);
+                }
+            }
+        }
+        if let Some((package_id, entry)) = replacement.filter(|_| !replacement_checked) {
+            if entry.enabled {
+                let package_position = positions
+                    .get(package_id)
+                    .copied()
+                    .ok_or(DomainError::InvalidLoadOrder)?;
+                for dependency in &entry.dependencies {
+                    let dependency_entry = match replacement {
+                        Some((replacement_id, replacement_entry))
+                            if replacement_id == dependency =>
+                        {
+                            Some(replacement_entry)
+                        }
+                        _ => self.mods.get(dependency),
+                    }
+                    .ok_or_else(|| DomainError::MissingDependency(dependency.clone()))?;
+                    if !dependency_entry.enabled {
+                        return Err(DomainError::DependencyDisabled(dependency.clone()));
+                    }
+                    if positions.get(dependency).copied().unwrap_or(usize::MAX) >= package_position
+                    {
+                        return Err(DomainError::DependencyOrder);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -340,10 +552,20 @@ impl Profile {
         if !self.mods.contains_key(package_id) {
             return Err(DomainError::UnknownPackage);
         }
+        if let Some((dependent, _)) = self
+            .mods
+            .iter()
+            .find(|(id, entry)| *id != package_id && entry.dependencies.contains(package_id))
+        {
+            return Err(DomainError::PackageRequiredBy(dependent.clone()));
+        }
         self.load_order.retain(|id| id != package_id);
-        self.mods
+        let removed = self
+            .mods
             .remove(package_id)
-            .ok_or(DomainError::UnknownPackage)
+            .ok_or(DomainError::UnknownPackage)?;
+        self.mod_config.remove(package_id);
+        Ok(removed)
     }
 
     pub fn set_mod_config(
@@ -353,6 +575,13 @@ impl Profile {
     ) -> Result<(), DomainError> {
         if !self.mods.contains_key(package_id) {
             return Err(DomainError::UnknownPackage);
+        }
+        let config_bytes = serde_json::to_vec(&config)
+            .map_err(|_| DomainError::InvalidProfileData("configuration is not valid JSON"))?;
+        if config_bytes.len() > MAX_MOD_CONFIG_BYTES {
+            return Err(DomainError::InvalidProfileData(
+                "a package configuration exceeds the 1 MiB limit",
+            ));
         }
         self.mod_config.insert(package_id.clone(), config);
         Ok(())
@@ -415,7 +644,7 @@ mod tests {
     fn identifier_rejects_path_separators_and_uppercase() {
         assert!(ProfileId::new("../outside").is_err());
         assert!(PackageId::new("MixedCase").is_err());
-        assert!(GameId::new("hollow-knight-silksong").is_ok());
+        assert!(GameId::new("example-game").is_ok());
     }
 
     #[test]
@@ -423,7 +652,9 @@ mod tests {
         let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
             .expect("valid profile");
         let id = package_id("example-mod");
-        profile.upsert_mod(id.clone(), entry(true));
+        profile
+            .upsert_mod(id.clone(), entry(true))
+            .expect("upsert enabled mod");
         profile.validate().expect("valid enabled profile");
         profile.set_enabled(&id, false).expect("disable package");
         profile.validate().expect("valid disabled profile");
@@ -431,11 +662,199 @@ mod tests {
     }
 
     #[test]
+    fn profiles_default_to_unassigned_and_reject_malformed_installation_targets() {
+        let profile = Profile::new(ProfileId::new("general").expect("valid ID"), "General")
+            .expect("valid profile");
+        assert_eq!(profile.target, ProfileTarget::Unassigned);
+
+        let mut profile = profile;
+        profile.target = ProfileTarget::Installation {
+            installation_id: "install-not-a-valid-id".to_owned(),
+        };
+        profile.schema_version = PROFILE_SCHEMA_VERSION;
+        assert!(profile.validate().is_err());
+    }
+
+    #[test]
+    fn legacy_profile_documents_remain_unassigned() {
+        let legacy = Profile {
+            schema_version: 1,
+            id: ProfileId::new("legacy").expect("valid ID"),
+            name: "Legacy".to_owned(),
+            target: ProfileTarget::Unassigned,
+            mods: BTreeMap::new(),
+            load_order: Vec::new(),
+            mod_config: BTreeMap::new(),
+            assets: Vec::new(),
+        };
+        legacy.validate().expect("legacy profile remains valid");
+
+        let assigned = Profile {
+            target: ProfileTarget::Installation {
+                installation_id: format!("install-{}", "a".repeat(24)),
+            },
+            ..legacy
+        };
+        assert!(assigned.validate().is_err());
+    }
+
+    #[test]
+    fn profile_dependency_rules_guard_enable_disable_remove_and_order() {
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
+        let library_id = package_id("library");
+        let mod_id = package_id("feature-mod");
+        profile
+            .upsert_mod(library_id.clone(), entry(false))
+            .expect("upsert dependency");
+        let mut feature = entry(false);
+        feature.dependencies.push(library_id.clone());
+        profile
+            .upsert_mod(mod_id.clone(), feature)
+            .expect("upsert dependent mod");
+
+        assert_eq!(
+            profile.set_enabled(&mod_id, true),
+            Err(DomainError::DependencyDisabled(library_id.clone()))
+        );
+        profile
+            .set_enabled(&library_id, true)
+            .expect("enable required library first");
+        profile
+            .set_enabled(&mod_id, true)
+            .expect("enable feature after its dependency");
+        assert_eq!(profile.load_order, vec![library_id.clone(), mod_id.clone()]);
+        profile.validate().expect("dependency order is valid");
+
+        assert_eq!(
+            profile.set_load_order(vec![mod_id.clone(), library_id.clone()]),
+            Err(DomainError::DependencyOrder)
+        );
+        assert_eq!(
+            profile.set_enabled(&library_id, false),
+            Err(DomainError::PackageRequiredBy(mod_id.clone()))
+        );
+        assert_eq!(
+            profile.remove_mod(&library_id),
+            Err(DomainError::PackageRequiredBy(mod_id.clone()))
+        );
+
+        profile
+            .set_enabled(&mod_id, false)
+            .expect("disable dependent first");
+        profile
+            .remove_mod(&mod_id)
+            .expect("remove dependent before dependency");
+        profile
+            .set_enabled(&library_id, false)
+            .expect("disable dependency after dependents");
+        profile
+            .remove_mod(&library_id)
+            .expect("remove dependency after dependents");
+        profile.validate().expect("empty profile remains valid");
+    }
+
+    #[test]
+    fn profile_cannot_enable_a_package_with_a_missing_dependency() {
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
+        let mod_id = package_id("feature-mod");
+        let missing_id = package_id("missing-library");
+        let mut feature = entry(false);
+        feature.dependencies.push(missing_id.clone());
+        profile
+            .upsert_mod(mod_id.clone(), feature)
+            .expect("upsert disabled mod with unresolved dependency");
+
+        assert_eq!(
+            profile.set_enabled(&mod_id, true),
+            Err(DomainError::MissingDependency(missing_id))
+        );
+        assert!(!profile.mods[&mod_id].enabled);
+        profile
+            .validate()
+            .expect("disabled unresolved entries can be reviewed");
+    }
+
+    #[test]
+    fn profile_enabled_mutations_check_transitive_dependencies_and_preserve_state() {
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
+        let root_id = package_id("root-mod");
+        let library_id = package_id("library");
+        let missing_id = package_id("missing-library");
+
+        let mut root = entry(false);
+        root.dependencies.push(library_id.clone());
+        profile
+            .upsert_mod(root_id.clone(), root)
+            .expect("upsert root mod");
+        let mut library = entry(false);
+        library.dependencies.push(missing_id.clone());
+        profile
+            .upsert_mod(library_id.clone(), library)
+            .expect("upsert disabled library");
+
+        // Simulate an older profile saved before dependency invariants existed.
+        profile
+            .mods
+            .get_mut(&library_id)
+            .expect("library exists")
+            .enabled = true;
+        profile.load_order.push(library_id.clone());
+        let before = profile.clone();
+        assert_eq!(
+            profile.set_enabled(&root_id, true),
+            Err(DomainError::MissingDependency(missing_id))
+        );
+        assert_eq!(profile.mods, before.mods);
+        assert_eq!(profile.load_order, before.load_order);
+    }
+
+    #[test]
+    fn profile_upsert_rejects_invalid_enabled_dependencies_without_mutating_state() {
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
+        let mod_id = package_id("feature-mod");
+        let missing_id = package_id("missing-library");
+        let mut feature = entry(true);
+        feature.dependencies.push(missing_id.clone());
+        let before = profile.clone();
+
+        assert_eq!(
+            profile.upsert_mod(mod_id, feature),
+            Err(DomainError::MissingDependency(missing_id))
+        );
+        assert_eq!(profile.mods, before.mods);
+        assert_eq!(profile.load_order, before.load_order);
+    }
+
+    #[test]
+    fn profile_upsert_rejects_malformed_dependency_lists() {
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
+        let mod_id = package_id("feature-mod");
+        let dependency_id = package_id("library");
+        let mut feature = entry(false);
+        feature.dependencies = vec![dependency_id.clone(), dependency_id];
+
+        assert_eq!(
+            profile.upsert_mod(mod_id, feature),
+            Err(DomainError::InvalidProfileData(
+                "package has duplicate dependencies"
+            ))
+        );
+        assert!(profile.mods.is_empty());
+    }
+
+    #[test]
     fn profile_rejects_order_with_missing_or_duplicate_packages() {
         let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
             .expect("valid profile");
         let id = package_id("example-mod");
-        profile.upsert_mod(id.clone(), entry(true));
+        profile
+            .upsert_mod(id.clone(), entry(true))
+            .expect("upsert enabled mod");
         assert!(profile.set_load_order(vec![id.clone(), id]).is_err());
     }
 
@@ -444,13 +863,54 @@ mod tests {
         let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
             .expect("valid profile");
         let id = package_id("example-mod");
-        profile.upsert_mod(id.clone(), entry(false));
+        profile
+            .upsert_mod(id.clone(), entry(false))
+            .expect("upsert disabled mod");
         let config: serde_json::Value =
             serde_json::from_str(r#"{"known":true,"future":{"x":1}}"#).expect("valid JSON");
-        profile.mod_config.insert(id, config.clone());
+        profile
+            .set_mod_config(&id, config.clone())
+            .expect("configuration belongs to the profile mod");
+        profile.validate().expect("profile with config is valid");
         let encoded = serde_json::to_vec(&profile).expect("profile serializes");
         let decoded: Profile = serde_json::from_slice(&encoded).expect("profile deserializes");
         assert_eq!(decoded.mod_config.values().next(), Some(&config));
+    }
+
+    #[test]
+    fn profile_rejects_oversized_and_orphaned_mod_config() {
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
+        let id = package_id("example-mod");
+        profile
+            .upsert_mod(id.clone(), entry(false))
+            .expect("upsert disabled mod");
+        let oversized = serde_json::Value::String("x".repeat(MAX_MOD_CONFIG_BYTES + 1));
+        assert!(profile.set_mod_config(&id, oversized).is_err());
+
+        profile.mod_config.insert(
+            package_id("missing-mod"),
+            serde_json::json!({"enabled": true}),
+        );
+        assert!(profile.validate().is_err());
+    }
+
+    #[test]
+    fn removing_profile_mod_removes_its_config_override() {
+        let mut profile = Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily")
+            .expect("valid profile");
+        let id = package_id("example-mod");
+        profile
+            .upsert_mod(id.clone(), entry(false))
+            .expect("upsert disabled mod");
+        profile
+            .set_mod_config(&id, serde_json::json!({"setting": true}))
+            .expect("set profile-scoped config");
+
+        profile.remove_mod(&id).expect("remove package and config");
+
+        assert!(!profile.mod_config.contains_key(&id));
+        profile.validate().expect("profile remains valid");
     }
 
     #[test]

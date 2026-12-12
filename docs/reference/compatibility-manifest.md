@@ -6,7 +6,7 @@ The machine-readable release matrix is [`support/compatibility.json`](../../supp
 
 ## Required fields
 
-The root object contains `schema_version`, `release_platforms`, `build_targets`, and `cells`. `build_targets` maps each release key to the pinned GitHub runner image and Rust target triple. CI asserts the actual runner host and builds the declared target; runtime verification remains separate.
+The root object contains `schema_version`, `release_platforms`, `build_targets`, and `cells`. `build_targets` maps each release key to its GitHub runner, optional digest-pinned build container, and Rust target triple. CI asserts the actual runner host and builds the declared target; runtime verification remains separate.
 
 | Field | Purpose |
 |---|---|

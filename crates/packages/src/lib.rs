@@ -3,6 +3,9 @@
 //! This crate never writes to a game directory. A future, verified game adapter
 //! must consume the staged package through its own explicit install contract.
 
+mod bundle;
+pub use bundle::BundlePreview;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -26,6 +29,7 @@ pub const MAX_CENTRAL_DIRECTORY_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub const MAX_OWNERSHIP_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_PENDING_OPERATIONS: usize = 256;
 const IO_BUFFER_BYTES: usize = 64 * 1024;
 
 static NEXT_OPERATION: AtomicU64 = AtomicU64::new(0);
@@ -72,8 +76,10 @@ pub enum PackageError {
     Json(serde_json::Error),
     Domain(DomainError),
     InvalidArchive(&'static str),
+    DownloadFailed(String),
     ArchiveTooLarge { actual: u64, limit: u64 },
     TooManyEntries,
+    TooManyPendingOperations,
     UncompressedLimitExceeded,
     IntegrityMismatch,
     UnsupportedEntry,
@@ -97,10 +103,16 @@ impl fmt::Display for PackageError {
             Self::InvalidArchive(reason) => {
                 write!(formatter, "package archive is invalid: {reason}")
             }
+            Self::DownloadFailed(reason) => {
+                write!(formatter, "catalog download failed: {reason}")
+            }
             Self::ArchiveTooLarge { actual, limit } => {
                 write!(formatter, "archive is {actual} bytes; the limit is {limit}")
             }
             Self::TooManyEntries => formatter.write_str("archive contains too many entries"),
+            Self::TooManyPendingOperations => {
+                formatter.write_str("package store has too many pending recovery operations")
+            }
             Self::UncompressedLimitExceeded => {
                 formatter.write_str("archive exceeds the uncompressed size limit")
             }
@@ -181,6 +193,22 @@ pub struct CommitResult {
 pub struct UninstallResult {
     pub removed_files: usize,
     pub removed_directories: usize,
+}
+
+/// A bounded, path-free summary for the manager's recovery screen.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingOperationPreview {
+    pub operation_id: String,
+    pub kind: String,
+    pub package_id: Option<PackageId>,
+    pub version: Option<Version>,
+    pub affected_files: Vec<String>,
+    pub total_file_count: usize,
+    pub affected_files_truncated: bool,
+    pub total_file_bytes: u64,
+    pub can_restore: bool,
+    pub reason_code: Option<String>,
 }
 
 /// A filesystem-backed store rooted in the manager's private application data.
@@ -266,6 +294,107 @@ impl PackageStore {
         self.stage_archive_with_digest(archive_path.as_ref(), review, package_id, version)
     }
 
+    /// Stream a catalog package directly into a fresh operation directory, then
+    /// verify its declared size and SHA-256 before reviewing and extracting it.
+    ///
+    /// The writer refuses bytes beyond the catalog's declared size, so a broken
+    /// response cannot grow the staging archive past its review limit. The
+    /// archive is extracted from that same file; no second full-size copy is
+    /// created.
+    pub fn stage_catalog_download<F, E>(
+        &self,
+        package_id: PackageId,
+        version: Version,
+        expected_archive_bytes: u64,
+        expected_sha256: &str,
+        download: F,
+    ) -> Result<StagedPackage, PackageError>
+    where
+        F: FnOnce(&mut dyn Write) -> Result<(), E>,
+        E: fmt::Display,
+    {
+        waypoint_domain::validate_sha256(expected_sha256)?;
+        if expected_archive_bytes == 0 {
+            return Err(PackageError::InvalidArchive("archive is empty"));
+        }
+        if expected_archive_bytes > MAX_ARCHIVE_BYTES {
+            return Err(PackageError::ArchiveTooLarge {
+                actual: expected_archive_bytes,
+                limit: MAX_ARCHIVE_BYTES,
+            });
+        }
+
+        let operation_id = new_operation_id();
+        let staging_directory = self.root.join(".staging");
+        let operation_directory = staging_directory.join(&operation_id);
+        fs::create_dir(&operation_directory)?;
+        sync_directory(&staging_directory);
+
+        let result = (|| {
+            let archive_path = operation_directory.join("source.zip");
+            let mut archive_file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&archive_path)?;
+            let mut bounded_writer = BoundedArchiveWriter::new(
+                &mut archive_file,
+                expected_archive_bytes.min(MAX_ARCHIVE_BYTES),
+            );
+            download(&mut bounded_writer)
+                .map_err(|error| PackageError::DownloadFailed(error.to_string()))?;
+            bounded_writer.flush()?;
+            let streamed_bytes = bounded_writer.bytes_written();
+            drop(bounded_writer);
+            archive_file.sync_all()?;
+
+            let actual_bytes = archive_file.metadata()?.len();
+            drop(archive_file);
+            if streamed_bytes != expected_archive_bytes || actual_bytes != expected_archive_bytes {
+                return Err(PackageError::IntegrityMismatch);
+            }
+
+            let review = Self::review_archive(&archive_path)?;
+            if review.archive_bytes != expected_archive_bytes
+                || !review.archive_sha256.eq_ignore_ascii_case(expected_sha256)
+            {
+                return Err(PackageError::IntegrityMismatch);
+            }
+
+            Self::finish_stage_archive(
+                &archive_path,
+                &review,
+                package_id,
+                version,
+                &operation_id,
+                &operation_directory,
+            )
+        })();
+
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&operation_directory);
+            sync_directory(&staging_directory);
+        }
+        result
+    }
+
+    /// Discard one staged package that has not been committed.
+    ///
+    /// The operation identifier is private to a `StagedPackage` created by this
+    /// store, so this can remove only its manager-owned staging directory.
+    pub fn discard_staged(&self, staged: StagedPackage) -> Result<(), PackageError> {
+        validate_operation_id(&staged.operation_id)?;
+        if staged.manifest.package_id != staged.package_id
+            || staged.manifest.version != staged.version
+        {
+            return Err(PackageError::StagedPackageMismatch);
+        }
+        let operation_directory = self.root.join(".staging").join(&staged.operation_id);
+        ensure_real_directory(&operation_directory)?;
+        fs::remove_dir_all(operation_directory)?;
+        sync_directory(&self.root.join(".staging"));
+        Ok(())
+    }
+
     fn stage_archive_with_digest(
         &self,
         archive_path: &Path,
@@ -276,7 +405,7 @@ impl PackageStore {
         let operation_id = new_operation_id();
         let operation_directory = self.root.join(".staging").join(&operation_id);
         fs::create_dir(&operation_directory)?;
-        let result = self.stage_archive_inner(
+        let result = Self::stage_archive_inner(
             archive_path,
             review,
             package_id,
@@ -291,7 +420,6 @@ impl PackageStore {
     }
 
     fn stage_archive_inner(
-        &self,
         archive_path: &Path,
         review: &ArchivePreview,
         package_id: PackageId,
@@ -312,17 +440,35 @@ impl PackageStore {
             return Err(PackageError::IntegrityMismatch);
         }
 
+        Self::finish_stage_archive(
+            &archive_copy,
+            review,
+            package_id,
+            version,
+            operation_id,
+            operation_directory,
+        )
+    }
+
+    fn finish_stage_archive(
+        archive_path: &Path,
+        review: &ArchivePreview,
+        package_id: PackageId,
+        version: Version,
+        operation_id: &str,
+        operation_directory: &Path,
+    ) -> Result<StagedPackage, PackageError> {
         let payload_directory = operation_directory.join("payload");
         fs::create_dir(&payload_directory)?;
-        let entries = inspect_archive(&archive_copy)?;
+        let entries = inspect_archive(archive_path)?;
         if entries != review.entries {
             return Err(PackageError::IntegrityMismatch);
         }
-        let (files, directories) = extract_archive(&archive_copy, &payload_directory, &entries)?;
+        let (files, directories) = extract_archive(archive_path, &payload_directory, &entries)?;
         if directories.len() > MAX_ARCHIVE_ENTRIES * 32 {
             return Err(PackageError::TooManyEntries);
         }
-        fs::remove_file(&archive_copy)?;
+        fs::remove_file(archive_path)?;
         let manifest = OwnershipManifest {
             schema_version: OWNERSHIP_SCHEMA_VERSION,
             package_id: package_id.clone(),
@@ -355,6 +501,58 @@ impl PackageStore {
     /// Versions are immutable and installed side by side, so rollback does not
     /// require overwriting or deleting another version.
     pub fn commit(&self, staged: StagedPackage) -> Result<CommitResult, PackageError> {
+        self.commit_inner(staged, false).map(|(result, _)| result)
+    }
+
+    /// Commit a staged version, reusing an existing version only when its
+    /// validated ownership manifest and complete file tree are identical.
+    pub fn commit_or_reuse(
+        &self,
+        staged: StagedPackage,
+    ) -> Result<(CommitResult, bool), PackageError> {
+        self.commit_inner(staged, true)
+    }
+
+    /// Check whether an immutable version already exists with a valid ownership
+    /// record and an unchanged, complete file tree. Existing files are never
+    /// trusted based on the directory name alone.
+    pub fn has_verified_version(
+        &self,
+        package_id: &PackageId,
+        version: &Version,
+    ) -> Result<bool, PackageError> {
+        let package_parent = self.root.join(package_id.as_str());
+        let parent_metadata = match fs::symlink_metadata(&package_parent) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(PackageError::Io(error)),
+        };
+        if parent_metadata.file_type().is_symlink() || !parent_metadata.is_dir() {
+            return Err(PackageError::InvalidStorePath);
+        }
+        let directory = package_parent.join(version_key(version.as_str()));
+        let metadata = match fs::symlink_metadata(&directory) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(PackageError::Io(error)),
+        };
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(PackageError::InvalidStorePath);
+        }
+        let manifest = read_manifest(&directory)?;
+        if manifest.package_id != *package_id || manifest.version != *version {
+            return Err(PackageError::OwnershipManifestInvalid);
+        }
+        validate_manifest(&manifest)?;
+        verify_package_tree(&directory, &manifest)?;
+        Ok(true)
+    }
+
+    fn commit_inner(
+        &self,
+        staged: StagedPackage,
+        allow_reuse: bool,
+    ) -> Result<(CommitResult, bool), PackageError> {
         validate_operation_id(&staged.operation_id)?;
         if staged.manifest.package_id != staged.package_id
             || staged.manifest.version != staged.version
@@ -370,16 +568,39 @@ impl PackageStore {
         let package_directory = self.root.join(staged.package_id.as_str());
         create_owned_directory(&package_directory)?;
         let destination = package_directory.join(version_key(staged.version.as_str()));
-        if destination.exists() || fs::symlink_metadata(&destination).is_ok() {
-            return Err(PackageError::AlreadyInstalled);
+        match fs::symlink_metadata(&destination) {
+            Ok(metadata) => {
+                if !allow_reuse || metadata.file_type().is_symlink() || !metadata.is_dir() {
+                    return Err(PackageError::AlreadyInstalled);
+                }
+                let existing_manifest = read_manifest(&destination)?;
+                if existing_manifest != staged.manifest {
+                    return Err(PackageError::AlreadyInstalled);
+                }
+                verify_package_tree(&destination, &staged.manifest)
+                    .map_err(|_| PackageError::AlreadyInstalled)?;
+                let cleanup_pending = fs::remove_dir_all(&operation_directory).is_err();
+                return Ok((
+                    CommitResult {
+                        installed_directory: destination,
+                        cleanup_pending,
+                    },
+                    true,
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(PackageError::Io(error)),
         }
         fs::rename(&payload_directory, &destination)?;
         sync_directory(&package_directory);
         let cleanup_pending = fs::remove_dir_all(&operation_directory).is_err();
-        Ok(CommitResult {
-            installed_directory: destination,
-            cleanup_pending,
-        })
+        Ok((
+            CommitResult {
+                installed_directory: destination,
+                cleanup_pending,
+            },
+            false,
+        ))
     }
 
     /// Remove only unchanged files recorded by this store's validated manifest.
@@ -437,10 +658,144 @@ impl PackageStore {
             }
             let operation_id = entry.file_name().to_string_lossy().into_owned();
             validate_operation_id(&operation_id)?;
+            if operations.len() == MAX_PENDING_OPERATIONS {
+                return Err(PackageError::TooManyPendingOperations);
+            }
             operations.push(operation_id);
         }
         operations.sort();
         Ok(operations)
+    }
+
+    /// Return bounded manifest summaries for the recovery list without hashing
+    /// every pending tree. A selected operation must use the full preview before
+    /// the UI offers a destructive confirmation.
+    pub fn pending_operation_summaries(
+        &self,
+    ) -> Result<Vec<PendingOperationPreview>, PackageError> {
+        self.pending_operations()?
+            .iter()
+            .map(|operation_id| self.preview_pending_operation_internal(operation_id, false))
+            .collect()
+    }
+
+    /// Inspect one abandoned operation without exposing filesystem paths.
+    /// Only a complete, verified interrupted uninstall can be restored.
+    pub fn preview_pending_operation(
+        &self,
+        operation_id: &str,
+    ) -> Result<PendingOperationPreview, PackageError> {
+        self.preview_pending_operation_internal(operation_id, true)
+    }
+
+    fn preview_pending_operation_internal(
+        &self,
+        operation_id: &str,
+        verify_uninstall: bool,
+    ) -> Result<PendingOperationPreview, PackageError> {
+        validate_operation_id(operation_id)?;
+        let operation = self.root.join(".staging").join(operation_id);
+        ensure_real_directory(&operation)?;
+
+        let (kind, manifest_directory) = if operation_id.starts_with("uninstall-") {
+            ("interrupted-uninstall", operation.clone())
+        } else {
+            ("incomplete-staging", operation.join("payload"))
+        };
+
+        let manifest = match read_manifest(&manifest_directory) {
+            Ok(manifest) => manifest,
+            Err(_) => {
+                return Ok(PendingOperationPreview {
+                    operation_id: operation_id.to_owned(),
+                    kind: kind.to_owned(),
+                    package_id: None,
+                    version: None,
+                    affected_files: Vec::new(),
+                    total_file_count: 0,
+                    affected_files_truncated: false,
+                    total_file_bytes: 0,
+                    can_restore: false,
+                    reason_code: Some("ownership-record-missing".to_owned()),
+                });
+            }
+        };
+
+        const MAX_PREVIEW_FILES: usize = 100;
+        let total_file_count = manifest.files.len();
+        let files = manifest
+            .files
+            .iter()
+            .take(MAX_PREVIEW_FILES)
+            .map(|file| file.relative_path.clone())
+            .collect::<Vec<_>>();
+        let affected_files_truncated = total_file_count > files.len();
+        let total_file_bytes = manifest
+            .files
+            .iter()
+            .try_fold(0_u64, |total, file| total.checked_add(file.size_bytes))
+            .ok_or(PackageError::OwnershipManifestInvalid)?;
+
+        if kind == "interrupted-uninstall" {
+            let destination = self.package_directory(&manifest.package_id, &manifest.version);
+            if fs::symlink_metadata(&destination).is_ok() {
+                return Ok(PendingOperationPreview {
+                    operation_id: operation_id.to_owned(),
+                    kind: kind.to_owned(),
+                    package_id: Some(manifest.package_id),
+                    version: Some(manifest.version),
+                    affected_files: files,
+                    total_file_count,
+                    affected_files_truncated,
+                    total_file_bytes,
+                    can_restore: false,
+                    reason_code: Some("destination-exists".to_owned()),
+                });
+            }
+            if verify_uninstall && verify_package_tree(&operation, &manifest).is_err() {
+                return Ok(PendingOperationPreview {
+                    operation_id: operation_id.to_owned(),
+                    kind: kind.to_owned(),
+                    package_id: Some(manifest.package_id),
+                    version: Some(manifest.version),
+                    affected_files: files,
+                    total_file_count,
+                    affected_files_truncated,
+                    total_file_bytes,
+                    can_restore: false,
+                    reason_code: Some("ownership-verification-failed".to_owned()),
+                });
+            }
+            return Ok(PendingOperationPreview {
+                operation_id: operation_id.to_owned(),
+                kind: kind.to_owned(),
+                package_id: Some(manifest.package_id),
+                version: Some(manifest.version),
+                affected_files: files,
+                total_file_count,
+                affected_files_truncated,
+                total_file_bytes,
+                can_restore: true,
+                reason_code: if verify_uninstall {
+                    None
+                } else {
+                    Some("verification-required".to_owned())
+                },
+            });
+        }
+
+        Ok(PendingOperationPreview {
+            operation_id: operation_id.to_owned(),
+            kind: kind.to_owned(),
+            package_id: Some(manifest.package_id),
+            version: Some(manifest.version),
+            affected_files: files,
+            total_file_count,
+            affected_files_truncated,
+            total_file_bytes,
+            can_restore: false,
+            reason_code: Some("incomplete-staging".to_owned()),
+        })
     }
 
     /// Discard a selected abandoned staging directory after explicit recovery
@@ -453,6 +808,7 @@ impl PackageStore {
         match fs::symlink_metadata(&operation) {
             Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
                 fs::remove_dir_all(operation)?;
+                sync_directory(&staging);
                 Ok(())
             }
             Ok(_) => Err(PackageError::InvalidStorePath),
@@ -1285,6 +1641,47 @@ fn sync_directory(directory: &Path) {
 #[cfg(not(unix))]
 fn sync_directory(_directory: &Path) {}
 
+struct BoundedArchiveWriter<'a> {
+    file: &'a mut File,
+    limit: u64,
+    remaining: u64,
+}
+
+impl<'a> BoundedArchiveWriter<'a> {
+    fn new(file: &'a mut File, limit: u64) -> Self {
+        Self {
+            file,
+            limit,
+            remaining: limit,
+        }
+    }
+
+    fn bytes_written(&self) -> u64 {
+        self.limit - self.remaining
+    }
+}
+
+impl Write for BoundedArchiveWriter<'_> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        if buffer.len() as u64 > self.remaining {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "catalog response exceeds its declared archive size",
+            ));
+        }
+        let written = self.file.write(buffer)?;
+        self.remaining -= written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1345,6 +1742,219 @@ mod tests {
             .expect("uninstall owned files");
         assert_eq!(result.removed_files, 1);
         assert!(!committed.installed_directory.exists());
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn identical_immutable_versions_can_be_reused_across_profiles() {
+        let root = temp_dir("package-reuse");
+        let archive_path = root.join("mod.zip");
+        write_zip(&archive_path, &[("Assets/mod.json", b"{\"enabled\":true}")]);
+        let preview = PackageStore::review_archive(&archive_path).expect("review archive");
+        let store = PackageStore::open(root.join("managed")).expect("open store");
+        let (package_id, version) = identity();
+
+        let first = store
+            .stage_archive(&archive_path, &preview, package_id.clone(), version.clone())
+            .expect("stage first version");
+        let first_commit = store.commit(first).expect("commit first version");
+        let second = store
+            .stage_archive(&archive_path, &preview, package_id.clone(), version.clone())
+            .expect("stage second copy");
+        let (second_commit, reused) = store
+            .commit_or_reuse(second)
+            .expect("reuse identical immutable version");
+
+        assert!(reused);
+        assert_eq!(
+            second_commit.installed_directory,
+            first_commit.installed_directory
+        );
+        assert!(!second_commit.cleanup_pending);
+        store
+            .uninstall(&package_id, &version)
+            .expect("remove test package");
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn discard_staged_removes_only_the_uncommitted_operation() {
+        let root = temp_dir("discard-staged");
+        let archive_path = root.join("mod.zip");
+        write_zip(&archive_path, &[("Assets/mod.json", b"{}")]);
+        let preview = PackageStore::review_archive(&archive_path).expect("review archive");
+        let store = PackageStore::open(root.join("managed")).expect("open store");
+        let (package_id, version) = identity();
+        let staged = store
+            .stage_archive(&archive_path, &preview, package_id.clone(), version.clone())
+            .expect("stage package");
+
+        assert_eq!(
+            store
+                .pending_operations()
+                .expect("list staging operations")
+                .len(),
+            1
+        );
+        let mut operation_ids = store.pending_operations().expect("list staging operations");
+        let operation_id = operation_ids.remove(0);
+        let mut summaries = store
+            .pending_operation_summaries()
+            .expect("list recovery summaries");
+        let summary = summaries.remove(0);
+        assert_eq!(summary.reason_code.as_deref(), Some("incomplete-staging"));
+        let recovery = store
+            .preview_pending_operation(&operation_id)
+            .expect("preview incomplete package staging");
+        assert_eq!(recovery.kind, "incomplete-staging");
+        assert_eq!(recovery.package_id.as_ref(), Some(&package_id));
+        assert_eq!(recovery.affected_files, vec!["Assets/mod.json".to_owned()]);
+        assert!(!recovery.can_restore);
+        store
+            .discard_staged(staged)
+            .expect("discard staged package");
+        assert!(
+            store
+                .pending_operations()
+                .expect("list staging operations")
+                .is_empty()
+        );
+        assert!(!store.package_directory(&package_id, &version).exists());
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn catalog_download_streams_into_staging_and_is_extractable() {
+        let root = temp_dir("catalog-stream");
+        let store = PackageStore::open(root.join("managed")).expect("open store");
+        let archive = make_zip(&[("Assets/mod.json", b"{\"enabled\":true}")]);
+        let expected_sha256 = format!("{:x}", Sha256::digest(&archive));
+        let (package_id, version) = identity();
+
+        let staged = store
+            .stage_catalog_download(
+                package_id.clone(),
+                version.clone(),
+                archive.len() as u64,
+                &expected_sha256,
+                |writer| writer.write_all(&archive),
+            )
+            .expect("stream and stage reviewed catalog package");
+
+        assert_eq!(staged.package_id, package_id);
+        assert_eq!(staged.version, version);
+        assert_eq!(staged.manifest.files.len(), 1);
+        assert_eq!(staged.manifest.files[0].relative_path, "Assets/mod.json");
+        assert!(
+            store
+                .root
+                .join(".staging")
+                .join(&staged.operation_id)
+                .join("payload/Assets/mod.json")
+                .is_file()
+        );
+        assert!(
+            !store
+                .root
+                .join(".staging")
+                .join(&staged.operation_id)
+                .join("source.zip")
+                .exists()
+        );
+
+        store
+            .discard_staged(staged)
+            .expect("discard staged package");
+        assert!(
+            store
+                .pending_operations()
+                .expect("list remaining operations")
+                .is_empty()
+        );
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn catalog_download_rejects_size_or_digest_mismatch_and_cleans_staging() {
+        let root = temp_dir("catalog-integrity");
+        let store = PackageStore::open(root.join("managed")).expect("open store");
+        let archive = make_zip(&[("mod.json", b"safe")]);
+        let expected_sha256 = format!("{:x}", Sha256::digest(&archive));
+        let (package_id, version) = identity();
+
+        let too_short = store.stage_catalog_download(
+            package_id.clone(),
+            version.clone(),
+            archive.len() as u64 - 1,
+            &expected_sha256,
+            |writer| writer.write_all(&archive),
+        );
+        assert!(matches!(too_short, Err(PackageError::DownloadFailed(_))));
+        assert!(
+            store
+                .pending_operations()
+                .expect("read staging after size rejection")
+                .is_empty()
+        );
+
+        let wrong_digest = "0".repeat(64);
+        let rejected = store.stage_catalog_download(
+            package_id,
+            version,
+            archive.len() as u64,
+            &wrong_digest,
+            |writer| writer.write_all(&archive),
+        );
+        assert!(matches!(rejected, Err(PackageError::IntegrityMismatch)));
+        assert!(
+            store
+                .pending_operations()
+                .expect("read staging after digest rejection")
+                .is_empty()
+        );
+        fs::remove_dir_all(root).expect("clean test data");
+    }
+
+    #[test]
+    fn recovery_preview_allows_restore_only_for_verified_interrupted_uninstall() {
+        let root = temp_dir("preview-uninstall");
+        let archive_path = root.join("mod.zip");
+        write_zip(&archive_path, &[("mod.json", b"original")]);
+        let archive = PackageStore::review_archive(&archive_path).expect("review archive");
+        let store = PackageStore::open(root.join("managed")).expect("open store");
+        let (package_id, version) = identity();
+        let staged = store
+            .stage_archive(&archive_path, &archive, package_id.clone(), version.clone())
+            .expect("stage package");
+        let committed = store.commit(staged).expect("commit package");
+
+        let operation_id = "uninstall-test-1";
+        let operation_path = store.root.join(".staging").join(operation_id);
+        fs::rename(&committed.installed_directory, &operation_path)
+            .expect("simulate interrupted uninstall move");
+        let mut summaries = store
+            .pending_operation_summaries()
+            .expect("list recovery summaries");
+        let summary = summaries.remove(0);
+        assert_eq!(summary.kind, "interrupted-uninstall");
+        assert!(summary.can_restore);
+        assert_eq!(
+            summary.reason_code.as_deref(),
+            Some("verification-required")
+        );
+        let preview = store
+            .preview_pending_operation(operation_id)
+            .expect("preview interrupted uninstall");
+        assert_eq!(preview.kind, "interrupted-uninstall");
+        assert_eq!(preview.package_id.as_ref(), Some(&package_id));
+        assert!(preview.can_restore);
+        assert_eq!(preview.affected_files, vec!["mod.json".to_owned()]);
+
+        store
+            .restore_pending_uninstall(operation_id)
+            .expect("restore verified package");
+        assert!(store.package_directory(&package_id, &version).is_dir());
+        assert!(store.pending_operations().expect("list pending").is_empty());
         fs::remove_dir_all(root).expect("clean test data");
     }
 

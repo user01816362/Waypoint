@@ -1,6 +1,6 @@
 # Repository layout
 
-**Status:** active virtual Cargo workspace. Rust source stays in its owning Cargo package. Initial GTK, SwiftUI, and WinUI shell source and per-platform package scripts exist; their full user workflows and the game integrations are still being implemented.
+**Status:** active virtual Cargo workspace. Rust source stays in its owning Cargo package. GTK, SwiftUI, and WinUI shells and the shared manager workflows are implemented in source, with known feature gaps listed in [FEATURES.md](../../FEATURES.md) and [the update architecture](app-updates.md). The shells still need hosted build and interactive runtime verification. No game adapter or payload is advertised until an exact support cell passes runtime checks.
 
 ```text
 Waypoint/
@@ -14,6 +14,7 @@ Waypoint/
 │   ├── domain/                        # game, profile, package, compatibility state
 │   ├── application/                   # user actions and orchestration
 │   ├── compatibility/                 # evidence records and matching
+│   ├── discovery/                     # read-only install discovery and local registry
 │   ├── catalogs/                      # catalog clients and metadata cache
 │   ├── packages/                      # dependencies, archive checks, transactions
 │   ├── profiles/                      # isolation, import/export, revision conflicts
@@ -29,7 +30,7 @@ Waypoint/
 └── docs/{product,architecture,decisions,reference,user-guide,development}/
 ```
 
-Implemented Rust packages currently include `crates/compatibility`, `crates/domain`, `crates/profiles`, `crates/catalogs`, `crates/network`, `crates/packages`, `crates/application`, `crates/settings`, `crates/diagnostics`, `crates/updates`, `crates/desktop-ffi`, and the GTK package under `platform/linux`. Each OS directory contains an initial native shell. The packaging scripts produce a release candidate only after hosted compilation, signing, and verification pass. No game has runtime-verified support, and the manager flows are not yet feature complete.
+Implemented Rust packages currently include `crates/compatibility`, `crates/discovery`, `crates/domain`, `crates/profiles`, `crates/catalogs`, `crates/network`, `crates/packages`, `crates/application`, `crates/settings`, `crates/diagnostics`, `crates/updates`, `crates/desktop-ffi`, and the GTK package under `platform/linux`. Each OS directory contains its native shell. Packaging runs on hosted workers and produces unsigned release candidates after compilation and integrity verification. Platform signing is not configured in the current release pipeline. No game has runtime-verified support. Manager gaps remain in package-defined configuration schemas and app-update installation and rollback.
 
 The root `Cargo.toml` is a virtual workspace manifest, so it intentionally has no root `src/`. Each Rust crate owns its `src/lib.rs` or `src/main.rs`; the macOS Swift package uses `Sources/`, and the Windows C++/WinRT project owns its XAML and C++ source. Do not create an empty workspace-root `src/` or duplicate application trees. Add a game adapter or payload directory only when a concrete integration exists and has its own evidence-backed support boundary.
 

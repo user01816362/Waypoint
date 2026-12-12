@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       has_workspace: ${{ steps.probe.outputs.has_workspace }}
       build_matrix: ${{ steps.matrix.outputs.matrix }}
@@ -48,7 +48,7 @@ jobs:
         run: python3 .github/scripts/build_matrix.py
 
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: Validate Markdown links and compatibility data
@@ -115,7 +115,7 @@ jobs:
 
   release-preflight:
     needs: [validate]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       publish_packages: ${{ steps.preflight.outputs.publish_packages }}
       release_tag: ${{ steps.preflight.outputs.release_tag }}
@@ -256,7 +256,17 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.probe.outputs.build_matrix) }}
     runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container_image }}
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Prepare the Linux build container for Actions
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes ca-certificates curl git nodejs
       - uses: actions/checkout@v7
       - name: Download shared lockfile
         uses: actions/download-artifact@v8
@@ -269,14 +279,14 @@ jobs:
       - name: Install Linux desktop development libraries
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes pkg-config libgtk-4-dev libadwaita-1-dev
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes pkg-config libgtk-4-dev libadwaita-1-dev
       - name: Install Linux package and localization tools
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes \
-            binutils coreutils desktop-file-utils fakeroot gettext \
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes \
+            binutils coreutils desktop-file-utils fakeroot gettext gpg python3 \
             libgdk-pixbuf-2.0-dev patchelf squashfs-tools strace util-linux zsync \
             zstd file tar
       - name: Install checksum-pinned AppImage tools
@@ -331,6 +341,12 @@ jobs:
       - name: Install current stable Rust toolchain
         shell: bash
         run: |
+          if [[ "${{ runner.os }}" == 'Linux' ]] && ! command -v rustup >/dev/null 2>&1; then
+            curl --fail --location --proto '=https' --tlsv1.2 https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup component add rustfmt clippy
@@ -349,10 +365,33 @@ jobs:
       - name: Test
         run: cargo test --locked --workspace --all-targets --target "${{ matrix.target }}"
       - name: Build release artifacts
+        env:
+          WAYPOINT_BUILD_RUN_NUMBER: ${{ needs.release-preflight.outputs.publish_packages == 'true' && github.run_number || '' }}
         run: cargo build --locked --workspace --all-targets --release --target "${{ matrix.target }}"
       - name: Add MSBuild to PATH
         if: runner.os == 'Windows'
         uses: microsoft/setup-msbuild@v3
+      - name: Install current Windows 11 SDK
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vsInstaller = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/setup.exe'
+          if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw "vswhere is missing: $vswhere" }
+          if (-not (Test-Path -LiteralPath $vsInstaller -PathType Leaf)) { throw "Visual Studio Installer is missing: $vsInstaller" }
+          $instance = & $vswhere -latest -products '*' -format json | ConvertFrom-Json
+          if ($null -eq $instance -or -not $instance.installationPath -or -not $instance.channelId) {
+            throw 'The hosted runner has no Visual Studio instance with a stable release channel.'
+          }
+          & $vsInstaller modify --installPath $instance.installationPath `
+            --channelId $instance.channelId `
+            --add Microsoft.VisualStudio.Component.Windows11SDK.28000 `
+            --quiet --norestart --wait
+          if ($LASTEXITCODE -ne 0) { throw "Windows SDK installation failed with exit code $LASTEXITCODE." }
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Include/10.0.28000.0'
+          if (-not (Test-Path -LiteralPath $sdk -PathType Container)) {
+            throw "Windows SDK 10.0.28000.0 was not installed at the expected path: $sdk"
+          }
       - name: Build WinUI 3 desktop shell
         if: runner.os == 'Windows'
         shell: pwsh
@@ -362,6 +401,8 @@ jobs:
             throw "Target-matched Rust core library is missing: $rustLibrary"
           }
           msbuild platform/windows/WaypointWindows.vcxproj /m /restore `
+            /p:WindowsTargetPlatformVersion=10.0.28000.0 `
+            /p:WindowsTargetPlatformMinVersion=10.0.26300.0 `
             /p:Configuration=Release /p:Platform=x64 `
             /p:AppxPackage=false /p:WindowsPackageType=None `
             "/p:WaypointRustLibrary=$rustLibrary"
@@ -371,6 +412,8 @@ jobs:
         run: cargo clippy --locked -p waypoint-linux-shell --features native-ui --all-targets --target "${{ matrix.target }}" -- -D warnings
       - name: Build GTK 4 desktop shell
         if: runner.os == 'Linux'
+        env:
+          WAYPOINT_BUILD_RUN_NUMBER: ${{ needs.release-preflight.outputs.publish_packages == 'true' && github.run_number || '' }}
         run: cargo build --locked -p waypoint-linux-shell --features native-ui --release --target "${{ matrix.target }}"
       - name: Build SwiftUI desktop shell
         if: runner.os == 'macOS'
@@ -399,6 +442,8 @@ jobs:
           if (Test-Path -LiteralPath $packageDirectory) { Remove-Item -LiteralPath $packageDirectory -Recurse -Force }
           New-Item -ItemType Directory -Path $packageDirectory | Out-Null
           msbuild platform/windows/WaypointWindows.vcxproj /m /restore `
+            /p:WindowsTargetPlatformVersion=10.0.28000.0 `
+            /p:WindowsTargetPlatformMinVersion=10.0.26300.0 `
             /p:Configuration=Release /p:Platform=x64 `
             /p:WindowsPackageType=MSIX /p:AppxPackage=true `
             /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true `
@@ -464,7 +509,7 @@ jobs:
   release-gate:
     needs: [build, release-preflight]
     if: needs.build.result == 'success' && needs.release-preflight.outputs.publish_packages == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       ready: ${{ steps.packages.outputs.ready }}
       attestation_available: ${{ steps.attestation.outputs.available }}
@@ -506,7 +551,7 @@ jobs:
   publish-nightly:
     needs: [build, release-preflight, release-gate]
     if: needs.release-gate.outputs.ready == 'true' && needs.release-preflight.outputs.release_mode == 'nightly'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     concurrency:
       group: waypoint-nightly-release
       cancel-in-progress: false
@@ -542,7 +587,7 @@ jobs:
   publish-stable:
     needs: [build, release-preflight, release-gate]
     if: needs.release-gate.outputs.ready == 'true' && needs.release-preflight.outputs.release_mode == 'stable'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     concurrency:
       group: waypoint-stable-${{ needs.release-preflight.outputs.release_tag }}
       cancel-in-progress: false

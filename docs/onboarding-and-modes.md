@@ -1,37 +1,29 @@
-# Onboarding, launch routes, and manager states
+# Onboarding and launch routes
 
-**Status:** proposed first-release behavior.
+**Status:** the manager setup flow is implemented in the native shells. No game/runtime combination is currently verified, so setup completion does not enable modded launch.
 
-## First-run flow
+## Manager setup
 
-1. **Welcome:** explain what Waypoint manages and show supported-game limits. Offer `Set up a game` and `Skip for now`.
-2. **Find a game:** show candidates from known launcher metadata and provide a folder picker. Discovery is read-only.
-3. **Verify support:** show game/build, OS, CPU, runtime, loader route, and evidence status. Stop before installation if any required fact is unsupported or unclear.
-4. **Choose a profile:** create the default profile or select an existing one. Explain which mods/configuration are isolated.
-5. **Review changes:** list packages, sources, versions, hashes, destination files, dependencies, and rollback plan before applying.
-6. **Ready:** show game, profile, the available launch route, menu shortcut, logs, and `Play`.
+1. **Welcome:** explain Waypoint’s role and the evidence gate for game support. Users can start, skip, resume, or reset setup.
+2. **Choose an installation:** select a present installation record already listed in the Library. If none is present, return to the Library and use an available discovery source or add its folder. This records a location only; game identity and mod compatibility are verified separately.
+3. **Compatibility:** explain the current support decision. Game identity, build evidence, platform, runtime, and loader evidence remain separate. Unknown or conflicting facts keep Modded launch disabled. A generic installation record does not establish identity or support.
+4. **Choose a profile:** select a profile scoped to the chosen installation or create one while that installation is selected. Profiles migrated from earlier versions remain Unassigned until the user explicitly assigns or copies them to an installation.
+5. **Review:** confirm the current no-change plan. With no verified game route, Waypoint cannot install loader or game files.
+6. **Finish setup:** mark manager setup complete. This state does not mean a game is ready to launch with mods.
 
-## Skip, resume, and reset
+Skipping opens the manager without changing game files. Resume returns to the persisted step. Reset clears setup progress only; it leaves profiles, game installations, saves, and game files untouched. A removed or missing installation cannot be newly selected during setup.
 
-Persist `not_started`, `in_progress`, `skipped`, or `complete`, plus current step and local game/profile IDs. Do not save credentials in onboarding state.
+## Launch and recovery routes
 
-- Skipping opens the manager without installing or modifying files.
-- `Help → Set up a game` and a persistent `Finish setup` action resume incomplete setup.
-- Reopening a step inspects current state first; it never blindly repeats a completed install.
-- Resetting onboarding does not delete profiles or game saves.
-- `Skipped` is not the same as `complete`.
-
-## Launch routes and manager states
-
-| Choice | Behavior | Guardrail |
+| Route | Current behavior | Limit |
 |---|---|---|
-| **Standard launch** | Launch through the game's normal route with Waypoint's payload disabled or restored | Show which loader files remain and whether restoration is needed |
-| **Modded launch** | Launch the verified adapter with the active profile | Require payload readiness acknowledgement before showing menu active |
-| **Offline state** | Use local profiles and cached catalogs/packages | Label remote information stale; do not claim fresh versions |
-| **Recovery state** | Inspect unfinished transactions, restore known-good files, disable modded launch, and open logs | Preview affected files and confirm destructive restore |
+| **Standard launch** | Requests the available game launch route through the OS/launcher. | The current Steam handoff confirms only that the request was accepted; Waypoint does not confirm game startup or process exit. |
+| **Modded launch** | Disabled unless an exact game/build/OS/CPU/runtime/loader/payload combination is runtime verified. | No combination is currently verified. |
+| **Offline use** | Local profiles and cached catalog data remain available. | The manager does not yet have a reliable connectivity state, so cache freshness can be mistaken for network freshness. |
+| **Recovery** | Reviews and repairs supported interrupted Waypoint package-store operations. | Game-root restoration and disabling an installed loader are unavailable because no game-file integration exists. |
 
-Do not expose an unrestricted `Inject` or `Developer` mode in the player UI.
+The desktop UI does not expose an unrestricted injection mode. Setup and launch controls must reflect adapter capabilities and must not claim a game is supported based only on game identity or a successful build.
 
 ## Accessibility and localization
 
-Onboarding and every route or state must remain keyboard operable, show visible focus, expose accessible names/roles, support larger text and high contrast where the platform provides them, and avoid conveying status only by color. Externalize strings and test text expansion and RTL behavior independently for the manager and in-game menu.
+Setup controls use native widgets and externalized strings. Keyboard navigation and accessible names are implemented in source, but screen-reader, focus, text-scaling, IME, high-contrast, RTL, and per-platform runtime acceptance remain release checks. Keep these requirements separate from game-runtime verification; neither is complete until exercised in the packaged application.

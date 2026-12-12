@@ -33,4 +33,4 @@ Match game identity, build, architecture, runtime, loader, and platform against 
 
 ## Open integration decision
 
-The current research does not verify a Rust-only Unity game-load route for Waypoint's initial candidate. Follow the [loading and injection policy](loading-and-injection.md), then record a selected implementation and evidence in [ADR-0002](../decisions/ADR-0002-runtime-loading.md) before adding a game payload.
+No game-specific Rust payload route has been selected or runtime-verified. Follow the [loading and injection policy](loading-and-injection.md), then record an implementation and evidence in [ADR-0002](../decisions/ADR-0002-runtime-loading.md) before adding a game payload.

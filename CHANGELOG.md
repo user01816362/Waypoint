@@ -1,11 +1,20 @@
 # Changelog
 
-All notable user-visible changes will be recorded here. The project has not shipped a release.
+All notable user-visible changes will be recorded here. No stable release has shipped.
 
 ## Unreleased
 
-- Created the documentation-first Waypoint project scaffold.
-- Recorded manager workflows, native desktop UI/UX, platform-isolated shell boundaries, runtime adapter policy, onboarding, compatibility evidence, and release blockers.
-- Added GitHub Actions validation/build/release gates and weekly GitHub Actions dependency updates.
-- Created the private GitHub repository and verified its hosted documentation check. Application builds remain unavailable until source projects are added.
-- No source implementation or game integration exists yet.
+- Added shared Rust crates for compatibility matching, validated domain types, profile persistence, catalog metadata, package staging, application state, settings, diagnostics, update checks, and the versioned desktop C ABI.
+- Added isolated Windows, macOS, and Linux native desktop shells and hosted packaging workflows.
+- Added profile history, import/export, user-selected folder sync, onboarding state, activity logging, and redacted diagnostic previews.
+- Added stable/nightly release selection and SHA-256 verified update package staging. App installation handoff and rollback are still in progress.
+- Connected the update-check and download-staging settings flows on Windows, macOS, and Linux. Opt-in automatic staging is limited to startup checks; manual checks always require confirmation. Staging sends the checked tag, SHA-256, and size to the core, which rejects changed release assets before downloading. Staged packages are not installed or launched.
+- Hardened repeated update staging: a prior package is reused only after exact size/hash verification, while an invalid or unexpected filesystem entry is moved without opening or following it before retry.
+- Added profile-scoped catalog update discovery with semantic-version precedence, source/cache status, pin/ignore handling, platform artifact and dependency preflight, and confirmed Update/Update All actions across the three native shells. One bounded review now shows the exact resolved package IDs, versions, actions, and hashes before confirmation. Sequential downloads carry a plan fingerprint and current profile revision; overlapping dependency updates are displayed once and skipped as duplicate roots. A failure stops later updates and reports partial completion. Package bytes stay in Waypoint's private store/profile; no game files are changed.
+- Added profile-and-revision-bound catalog install previews. Every platform reviews the exact package actions, enabled state, dependencies, artifact hashes, and plan fingerprint before download; catalog downloads now require the reviewed fingerprint under manager ABI version 2. Manager responses are capped at 16 MiB, and install reviews are capped at 256 packages so every accepted plan remains inspectable.
+- Pinned the desktop shells to the selected current platform API baselines; macOS uses Apple's Liquid Glass control styles without availability fallbacks.
+- Made Linux catalog, profile, and configuration action/input rows reflow with the current libadwaita wrapping widget; WinUI action groups switch between vertical and horizontal layouts at the compact-window breakpoint.
+- Guarded profile mod toggles, removals, and load-order changes against recorded dependency relationships; Waypoint now refuses operations that would leave enabled dependents without their required packages.
+- Added a bounded catalog dependency-plan preview for the 20 newest releases, with version-range solving, dependency-first ordering, actionable ambiguous-source guidance, internal conflict checks, cycle-aware backtracking, and per-source cache freshness. Planning runs outside the manager-state lock from a compact bounded snapshot and returns stable localized error codes. It does not verify platform artifacts, the active profile, or game compatibility and does not enable installation.
+- Migrated saved settings from schema version 1 to 2, preserving appearance, locale, update preferences, and shortcuts while removing custom accessibility/scale flags that the native shells could not apply consistently. The Settings screens now explain that OS accessibility and text scaling remain user-controlled.
+- Added read-only Steam installation observations and a standard Steam launch handoff. Steam metadata is not treated as verified game identity. No game adapter or runtime-verified support cell is available, so modded launch, package installation into game directories, loader management, and the in-game menu remain unavailable.

@@ -26,6 +26,7 @@ try:
     assert isinstance(platforms, list) and platforms and len(platforms) == len(set(platforms))
     assert isinstance(targets, list) and isinstance(cells, list)
     assert all(all(isinstance(target.get(field), str) and target[field] for field in ("release_platform", "runner", "rust_target", "host_target")) for target in targets)
+    assert all(target.get("container_image") is None or (isinstance(target["container_image"], str) and "@sha256:" in target["container_image"]) for target in targets)
     target_platforms = [target["release_platform"] for target in targets]
     assert set(target_platforms) == set(platforms) and len(target_platforms) == len(set(target_platforms))
     allowed_status = {"source-reviewed", "build-verified", "runtime-verified", "unsupported"}
@@ -44,6 +45,44 @@ try:
         identities.add(identity)
 except (OSError, json.JSONDecodeError, AssertionError) as error:
     print(f"Invalid compatibility manifest: {error}", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    targets_by_platform = {target["release_platform"]: target for target in targets}
+    assert targets_by_platform["windows-x86_64"]["runner"] == "windows-2025"
+    assert targets_by_platform["macos-arm64"]["runner"] == "xcode-27"
+    linux_target = targets_by_platform["linux-x86_64"]
+    assert linux_target["runner"] == "ubuntu-26.04"
+    assert isinstance(linux_target.get("container_image"), str)
+    assert linux_target["container_image"].startswith("ubuntu:26.10@sha256:")
+
+    mac_package = (root / "platform/Package.swift").read_text(encoding="utf-8")
+    mac_packager = (root / "packaging/macos/package.sh").read_text(encoding="utf-8")
+    swift_sources = [source.read_text(encoding="utf-8") for source in (root / "platform/macos/Sources").rglob("*.swift")]
+    assert "// swift-tools-version: 6.4" in mac_package
+    assert ".macOS(.v27)" in mac_package, "SwiftPM must require macOS 27."
+    assert 'LSMinimumSystemVersion string 27.0' in mac_packager, "The packaged app must require macOS 27."
+    assert all(not re.search(r"#available|@available", source) for source in swift_sources), "Do not add older macOS availability branches."
+    assert any('.buttonStyle(.glass)' in source for source in swift_sources), "Use Apple's standard Liquid Glass button style."
+    assert any('.buttonStyle(.glassProminent)' in source for source in swift_sources), "Use Apple's prominent Liquid Glass button style for primary actions."
+    assert all('.buttonStyle(.bordered' not in source for source in swift_sources), "Use official Liquid Glass styles for macOS action buttons."
+
+    windows_project = (root / "platform/windows/WaypointWindows.vcxproj").read_text(encoding="utf-8")
+    windows_manifest = (root / "platform/windows/Package.appxmanifest").read_text(encoding="utf-8")
+    windows_workflow = (root / ".github/workflows/build.yml").read_text(encoding="utf-8")
+    assert '<WindowsTargetPlatformVersion>10.0.28000.0</WindowsTargetPlatformVersion>' in windows_project, "Build with the current Windows SDK baseline."
+    assert '<WindowsTargetPlatformMinVersion>10.0.26300.0</WindowsTargetPlatformMinVersion>' in windows_project, "The Windows desktop shell requires Windows 11 26H2."
+    assert 'Version="2.7.2"' in windows_project, "Use the current stable Windows App SDK."
+    assert 'Version="3.1.261203.4"' in windows_project, "Use the current C++/WinRT package."
+    assert 'MinVersion="10.0.26300.0"' in windows_manifest, "The Windows package minimum must match the project."
+    assert 'WindowsTargetPlatformVersion=10.0.28000.0' in windows_workflow
+    assert 'WindowsTargetPlatformMinVersion=10.0.26300.0' in windows_workflow
+
+    linux_cargo = (root / "platform/linux/Cargo.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.5", features = ["v4_24"]' in linux_cargo
+    assert 'version = "0.9.2", features = ["gtk_v4_24", "v1_10"]' in linux_cargo
+except (OSError, AssertionError, KeyError) as error:
+    print(f"Platform baseline validation failed: {error}", file=sys.stderr)
     sys.exit(1)
 
 icon_root = root / "assets/icons"

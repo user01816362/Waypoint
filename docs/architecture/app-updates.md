@@ -1,6 +1,6 @@
 # Waypoint app updates
 
-**Status:** stable/nightly release selection and size/digest-verified download staging are implemented in `crates/updates`. UI integration, install handoff, rollback, and automatic application are not implemented. No update is installed by the shared core.
+**Status:** stable/nightly release selection and size/digest-verified staging are implemented in `crates/updates` and exposed through the versioned manager API. Native Settings flows for update checks and explicit or opt-in startup staging are connected in all three shells, but have not yet been built or runtime verified. Manual checks always require a separate staging confirmation, even when startup staging is enabled. The Rust staging store retains receipts for offline recovery of previously staged packages. Last-success cache presentation, OS installation, automatic rollback, and first-launch verification remain incomplete. The shared core never replaces the running application.
 
 ## Separate update and support checks
 
@@ -16,6 +16,7 @@ An app update never changes a game compatibility result. A game-support update c
 ## Channel and update experience
 
 - Stable is the default app channel. Nightly is an explicit opt-in for prerelease testing and is clearly marked.
+- Automatic staging is limited to updates found by the opted-in startup check. A manual check always leaves the package unstaged until the user confirms.
 - Check for app updates independently of whether a game is detected or modded support is available. Offline checks show the last successful check and do not claim freshness.
 - Present version, channel, release notes, source, package size, integrity/signature state, required restart, and rollback behavior before installation.
 - Let users defer non-security updates. Preserve profiles and settings, and do not replace files while the manager is running.
@@ -23,11 +24,21 @@ An app update never changes a game compatibility result. A game-support update c
 
 ## Trust and release source
 
-The release checker uses the official GitHub Releases API and requires a platform-specific asset with a published SHA-256 digest. It streams downloads to a private staging directory and rechecks the digest before returning a staged package. Waypoint releases are unsigned, so the UI must label that state plainly and explain the operating-system warning before the user opens or installs a package. A checksum verifies that downloaded bytes match the release metadata; it does not establish publisher identity or replace OS trust checks.
+The release checker uses the official GitHub Releases API and requires a platform-specific asset with a published SHA-256 digest. It streams downloads to a private staging directory and rechecks the digest before returning a staged package. Repeated staging reuses a prior file only after confirming its regular-file type, exact expected size, and digest. A mismatched, unreadable, symlink, directory, or other unexpected entry at the deterministic staging path is moved by directory-entry rename into a private rejected-file directory before a fresh download is attempted; Waypoint does not open or follow that entry. If the operating system refuses the move, staging fails closed and reports the recovery error. Waypoint releases are unsigned, so the UI must label that state plainly and explain the operating-system warning before the user opens or installs a package. A checksum verifies that downloaded bytes match the release metadata; it does not establish publisher identity or replace OS trust checks.
+
+Stable checks use the [latest full GitHub release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). Nightly checks inspect the most recent 100 releases for a newer nightly sequence. The update checker selects the same installable package filenames published by the release pipeline: `Waypoint-windows-x86_64.zip`, `Waypoint-macos-arm64.zip`, and `Waypoint-linux-x86_64.AppImage`. Stable and nightly releases reuse these names; the selected release tag identifies the package. Nightly builds embed the GitHub run number only when the workflow is publishing a release, so a nightly comparison can distinguish the installed run from the latest published run.
 
 Each published release must have platform-built packages and a `PACKAGE-METADATA.json` artifact record containing release platform, Rust target, source commit, explicit unsigned status, package paths, and SHA-256 for each file. The hosted release gate rejects missing or inaccurate integrity metadata and publishes a build-provenance attestation. It does not claim that an unsigned package is publisher-signed or trusted by the operating system.
 
 Build packages on the matching GitHub-hosted OS runner. Do not publish raw `target/release` directories as user-installable releases. Keep unsigned-package warnings and platform-specific installation limitations visible in update and release screens.
+
+## Recover a staged package
+
+Each download uses a private temporary path. Waypoint checks the byte count and digest before publishing the package at its final name. It then writes and syncs a separate versioned receipt before renaming it into place. A failed or interrupted download cannot produce a new valid receipt. A crash may leave a temporary file, which recovery ignores. Staging the same release again rechecks the file and recreates any missing receipt.
+
+The Rust API `staged_update_tags` lists candidate tags for the current target without reading package contents. Call `recover_staged_update` on a worker before offering a package for manual installation. It derives the filename from the target and tag, checks the receipt schema, rejects links and non-regular files, and recomputes the package digest offline. This check detects corruption but cannot authenticate a locally modified receipt. Keep the unsigned warning visible.
+
+Older staged releases remain available by tag. A prior package may never have run successfully, so this history alone cannot prove that a rollback will work. Recovery does not write profiles, settings, installation directories, or game files.
 
 ## Acceptance criteria
 
