@@ -596,6 +596,8 @@ pub(super) fn add_catalogs_page(
             release_details_expander.set_visible(false);
             clear_box(&release_actions_for_search);
             status.set_text(&gettext("Searching cached catalog metadata…"));
+            let parent_for_search = parent_for_search.clone();
+            let release_actions_for_search = release_actions_for_search.clone();
             let generation_for_results = Rc::clone(&search_generation_for_search);
             start_catalog_request_if_current(
                 manager,
@@ -1559,12 +1561,17 @@ fn append_catalog_release_action(
     let status = status.clone();
     let catalog_id = catalog_id.to_owned();
     let package_id = package_id.to_owned();
-    let package_name = package_name.to_owned();
     let version = version.to_owned();
     button.connect_clicked(move |button| {
         if generation_state.get() != expected_generation {
             return;
         }
+        let status = status.clone();
+        let manager = manager.clone();
+        let catalog_id = catalog_id.clone();
+        let package_id = package_id.clone();
+        let version = version.clone();
+        let parent = parent.clone();
         let download_button = button.clone();
         let generation_for_profile_request = Rc::clone(&generation_state);
         let generation_for_profile_result = Rc::clone(&generation_state);

@@ -2032,6 +2032,7 @@ fn append_profile_mod_row(
             &[("package_id", &id_for_remove)],
         );
         let command = json!({"type":"remove-profile-mod","profile_id":profile_for_remove.id,"package_id":id_for_remove,"expected_revision":profile_for_remove.revision,"confirmed":true});
+        let page_for_remove = page_for_remove.clone();
         confirm_action(parent, &gettext("Remove package from profile?"), &details, &gettext("Remove package"), move || {
             page_for_remove.mutate(
                 command,

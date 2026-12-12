@@ -1847,7 +1847,7 @@ fn change_profile_scope(
     library::submit_command(
         &manager,
         json!({"type": "list-game-installations"}),
-        &status,
+        &status.clone(),
         gettext("Checking the selected installation…"),
         move |result| {
             set_profiles_page_busy(&list, false);
@@ -2986,6 +2986,7 @@ fn render_import_review(
                 gettext("Replace the existing profile at revision {revision} with this inspected archive?"),
                 &[("revision", &revision_text)],
             );
+            let target_for_replace = target_for_replace.clone();
             confirm_action_with_cancel(
                 &confirm_parent,
                 &interpolate(gettext("Replace {name}?"), &[("name", &profile_name)]),

@@ -1196,12 +1196,6 @@ private final class CoreBridge: @unchecked Sendable {
         expectedUpdatePlatformTarget.map { "Waypoint-\($0).zip" }
     }
 
-    private static func isSHA256(_ value: String) -> Bool {
-        value.utf8.count == 64 && value.utf8.allSatisfy { byte in
-            (48...57).contains(byte) || (97...102).contains(byte)
-        }
-    }
-
     func listCatalogs() throws -> [CatalogSummary] {
         let result = try request(["type": "list-catalogs"])
         guard let payload = result as? [String: Any],
@@ -2113,7 +2107,8 @@ private final class CoreBridge: @unchecked Sendable {
         }
     }
 
-    private static func optionalString(_ value: Any) throws -> String? {
+    private static func optionalString(_ value: Any?) throws -> String? {
+        guard let value else { throw CoreBridgeError.invalidResponse }
         if value is NSNull { return nil }
         guard let string = value as? String else { throw CoreBridgeError.invalidResponse }
         return string

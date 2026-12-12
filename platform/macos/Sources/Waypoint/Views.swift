@@ -415,7 +415,7 @@ private struct LibraryScreen: View {
                     if model.onboardingStatus == "in-progress" {
                         switch model.onboardingStep {
                         case "game-selection":
-                            if setupGames.isEmpty {
+                            if setupInstallations.isEmpty {
                                 Text(waypointString("setup.no_present_installations"))
                                     .foregroundStyle(.secondary)
                                 Button(waypointString("setup.refresh_game_list"), action: model.refreshGameInstallations)
@@ -3198,7 +3198,7 @@ private struct PersistedConfigurationDraftMetadata: Codable {
 }
 
 private enum ConfigurationDraftRecovery {
-    private static let defaults = UserDefaults.standard
+    private static var defaults: UserDefaults { .standard }
     private static let keyPrefix = "com.waypoint.manager.configuration-draft.v1"
     private static let maximumDraftBytes = 1_048_576
     private static let maximumMetadataBytes = maximumDraftBytes * 6 + 4_096
@@ -4286,7 +4286,7 @@ private struct ProfileImportReviewView: View {
             .frame(minHeight: 140, maxHeight: 280)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             .accessibilityLabel(waypointString("profile.archive_contents_accessibility"))
-            if let existingRevision = review.existingRevision {
+            if review.existingRevision != nil {
                 HStack {
                     Button(waypointString("profile.keep_both")) {
                         commit([

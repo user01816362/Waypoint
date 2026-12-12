@@ -597,9 +597,7 @@ fn open_editor(
             saving.set(true);
             button.set_sensitive(false);
             if let Some(reset) = reset.upgrade() {
-                if let Some(button) = reset.upgrade() {
-                    button.set_sensitive(false);
-                }
+                reset.set_sensitive(false);
             }
             status.set_text(&gettext("Saving profile configuration…"));
             let expected_revision = revision.get();

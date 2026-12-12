@@ -392,12 +392,17 @@ jobs:
           if ($null -eq $instance -or -not $instance.installationPath -or -not $instance.channelId) {
             throw 'The hosted runner has no Visual Studio instance with a stable release channel.'
           }
-          & $vsInstaller modify --installPath $instance.installationPath `
-            --channelId $instance.channelId `
-            --add Microsoft.VisualStudio.Component.Windows11SDK.28000 `
-            --quiet --norestart --wait
-          if ($LASTEXITCODE -ne 0) { throw "Windows SDK installation failed with exit code $LASTEXITCODE." }
           $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Include/10.0.28000.0'
+          if (-not (Test-Path -LiteralPath $sdk -PathType Container)) {
+            $arguments = @(
+              'modify', '--installPath', ('"' + $instance.installationPath + '"'),
+              '--channelId', $instance.channelId,
+              '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.28000',
+              '--quiet', '--norestart'
+            )
+            $installer = Start-Process -FilePath $vsInstaller -ArgumentList $arguments -Wait -PassThru
+            if ($installer.ExitCode -ne 0) { throw "Windows SDK installation failed with exit code $($installer.ExitCode)." }
+          }
           if (-not (Test-Path -LiteralPath $sdk -PathType Container)) {
             throw "Windows SDK 10.0.28000.0 was not installed at the expected path: $sdk"
           }

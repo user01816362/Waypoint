@@ -784,7 +784,6 @@ fn render_installations(
             let rows_for_select = rows.clone();
             let button_for_select = refresh_button.clone();
             let installation_id = id.clone();
-            let installation_id_for_validation = installation_id.clone();
             select.connect_clicked(move |button| {
                 button.set_sensitive(false);
                 let button_for_result = button.clone();
@@ -792,7 +791,7 @@ fn render_installations(
                 let status_for_render = status_for_select.clone();
                 let rows_for_render = rows_for_select.clone();
                 let refresh_for_render = button_for_select.clone();
-                let installation_id = installation_id.clone();
+                let installation_id_for_validation = installation_id.clone();
                 submit_command(
                     &manager_for_select,
                     json!({
