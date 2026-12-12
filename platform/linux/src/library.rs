@@ -16,7 +16,6 @@ use waypoint_desktop_ffi::ManagerClient;
 
 struct InstallationRow {
     id: String,
-    game_id: Option<String>,
     display_name: String,
     path: String,
     source: String,
@@ -246,7 +245,6 @@ fn parse_installations(response: &Value) -> Result<Vec<InstallationRow>, ()> {
         selected_count += usize::from(is_selected);
         rows.push(InstallationRow {
             id: id.to_owned(),
-            game_id,
             display_name: display_name.to_owned(),
             path: path.to_owned(),
             source: source.to_owned(),

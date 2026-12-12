@@ -322,6 +322,10 @@ fn refresh_rows(
     ));
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn open_editor(
     parent: &ApplicationWindow,
     manager: ManagerClient,
@@ -836,6 +840,10 @@ fn open_editor(
     window.present();
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn reload_profile_configuration(
     manager: ManagerClient,
     profile_id: String,

@@ -661,7 +661,7 @@ pub(super) fn add_catalogs_page(
     } else if let Err(error) = &manager {
         state.set_text(&interpolate(
             gettext("Catalog manager is unavailable: {detail}"),
-            &[("detail", &error)],
+            &[("detail", error)],
         ));
         source_selector.set_sensitive(false);
         source_id.set_sensitive(false);
@@ -731,6 +731,10 @@ fn start_catalog_request_with_failure(
     );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn start_catalog_request_if_current(
     manager: ManagerClient,
     command: Value,
@@ -754,6 +758,10 @@ fn start_catalog_request_if_current(
     );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn start_catalog_request_inner(
     manager: ManagerClient,
     command: Value,
@@ -861,6 +869,10 @@ fn invalidate_catalog_search(
     ));
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn load_catalog_sources(
     manager: &ManagerClient,
     selector: &DropDown,
@@ -884,6 +896,10 @@ fn load_catalog_sources(
     );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn load_catalog_sources_with_status(
     manager: &ManagerClient,
     selector: &DropDown,
@@ -1167,6 +1183,10 @@ fn update_selected_catalog(
     remove.set_sensitive(origin == "user-added");
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn append_catalog_result(
     manager: &ManagerClient,
     results: &GtkBox,
@@ -1354,7 +1374,7 @@ fn append_catalog_result(
                     }
                     let mut technical_details = String::new();
                     if let Some(notes) = release.get("release_notes").and_then(Value::as_str).filter(|notes| !notes.is_empty()) {
-                        technical_details.push_str("\n");
+                        technical_details.push('\n');
                         technical_details.push_str(notes);
                     }
                     if let Some(preview) = release.get("resolution_preview") {
@@ -1363,7 +1383,7 @@ fn append_catalog_result(
                             "blocked" => gettext("Dependency plan is blocked"),
                             _ => gettext("Dependency plan was not evaluated"),
                         };
-                        technical_details.push_str("\n");
+                        technical_details.push('\n');
                         technical_details.push_str(&format!("{}: {status}", gettext("Dependency plan preview")));
                         if let Some(packages) = preview.get("packages").and_then(Value::as_array) {
                             for package in packages {
@@ -1400,16 +1420,16 @@ fn append_catalog_result(
                             _ => None,
                         };
                         if let Some(error_line) = error_line {
-                            technical_details.push_str("\n");
+                            technical_details.push('\n');
                             technical_details.push_str(&error_line);
                         }
-                        technical_details.push_str("\n");
+                        technical_details.push('\n');
                         technical_details.push_str(&gettext(
                             "This preview resolves cached dependency metadata only; it does not verify platform artifacts, active-profile conflicts, or game compatibility.",
                         ));
                     }
                     if let Some(dependencies) = release.get("dependencies").and_then(Value::as_array).filter(|items| !items.is_empty()) {
-                        technical_details.push_str("\n");
+                        technical_details.push('\n');
                         technical_details.push_str(&format!("{}: ", gettext("Dependencies")));
                         technical_details.push_str(&dependencies.iter().filter_map(|item| {
                             let package_id = item.get("package_id").and_then(Value::as_str)?;
@@ -1418,7 +1438,7 @@ fn append_catalog_result(
                         }).collect::<Vec<_>>().join(", "));
                     }
                     if let Some(conflicts) = release.get("conflicts").and_then(Value::as_array).filter(|items| !items.is_empty()) {
-                        technical_details.push_str("\n");
+                        technical_details.push('\n');
                         technical_details.push_str(&format!("{}: ", gettext("Conflicts")));
                         technical_details.push_str(&conflicts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "));
                     }
@@ -1433,7 +1453,7 @@ fn append_catalog_result(
                             let runtimes = target.get("runtimes").and_then(Value::as_array)
                                 .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
                                 .filter(|value| !value.is_empty()).unwrap_or_else(|| gettext("Not specified"));
-                            technical_details.push_str("\n");
+                            technical_details.push('\n');
                             technical_details.push_str(&interpolate(
                                 gettext("Source-listed target: {game} · {operating_system} · {architecture} · builds: {builds} · runtimes: {runtimes}"),
                                 &[("game", game), ("operating_system", operating_system), ("architecture", architecture), ("builds", &builds), ("runtimes", &runtimes)],
@@ -1448,15 +1468,15 @@ fn append_catalog_result(
                             let size = artifact.get("size_bytes").and_then(Value::as_u64).unwrap_or_default().to_string();
                             let sha256 = artifact.get("sha256").and_then(Value::as_str).unwrap_or("unknown");
                             let download_url = artifact.get("download_url").and_then(Value::as_str).unwrap_or("unknown");
-                            technical_details.push_str("\n");
+                            technical_details.push('\n');
                             technical_details.push_str(&interpolate(gettext("Artifact: {filename}"), &[("filename", filename)]));
-                            technical_details.push_str("\n");
+                            technical_details.push('\n');
                             technical_details.push_str(&interpolate(gettext("Platform: {operating_system} · {architecture}"), &[("operating_system", operating_system), ("architecture", architecture)]));
-                            technical_details.push_str("\n");
+                            technical_details.push('\n');
                             technical_details.push_str(&interpolate(gettext("Size: {size} bytes"), &[("size", &size)]));
-                            technical_details.push_str("\n");
+                            technical_details.push('\n');
                             technical_details.push_str(&interpolate(gettext("SHA-256: {sha256}"), &[("sha256", sha256)]));
-                            technical_details.push_str("\n");
+                            technical_details.push('\n');
                             technical_details.push_str(&interpolate(gettext("Download URL: {url}"), &[("url", download_url)]));
                         }
                     }
@@ -1498,6 +1518,10 @@ fn append_catalog_result(
     results.append(&button);
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn append_catalog_release_action(
     manager: &ManagerClient,
     parent: &ApplicationWindow,

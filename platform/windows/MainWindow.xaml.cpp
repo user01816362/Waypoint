@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <winrt/Microsoft.UI.Text.h>
 #include <winrt/Microsoft.Windows.ApplicationModel.Resources.h>
 #include "MainWindow.xaml.h"
 #include "NativeFileDialogs.h"
@@ -465,12 +466,12 @@ namespace winrt::WaypointWindows::implementation
         for (auto const& combo : shortcut_combos)
         {
             ComboBoxItem off;
-            off.Content(Text(L"ShortcutOff"));
+            off.Content(winrt::box_value(Text(L"ShortcutOff")));
             combo.Items().Append(off);
             for (std::uint32_t digit = 1; digit <= 9; ++digit)
             {
                 ComboBoxItem number;
-                number.Content(to_hstring(digit));
+                number.Content(winrt::box_value(to_hstring(digit)));
                 combo.Items().Append(number);
             }
             combo.SelectedIndex(0);
@@ -1056,7 +1057,7 @@ namespace winrt::WaypointWindows::implementation
             GameInstallationsStatusText().Text(error_message == L"invalid-response"
                 ? Text(L"GameInstallationInvalidResponseStatus")
                 : Text(L"GameInstallationListFailedStatus") + L" " + error_message);
-            return;
+            co_return;
         }
         if (!valid_response)
         {
@@ -1112,8 +1113,8 @@ namespace winrt::WaypointWindows::implementation
             hstring evidence_text;
             auto append_evidence = [&evidence_text](hstring const& evidence)
             {
-                if (!evidence_text.empty()) evidence_text += L" · ";
-                evidence_text += evidence;
+                if (!evidence_text.empty()) evidence_text = evidence_text + L" · ";
+                evidence_text = evidence_text + evidence;
             };
             for (auto const& evidence : row.identity_evidence)
             {
@@ -1192,6 +1193,7 @@ namespace winrt::WaypointWindows::implementation
         GameInstallationsStatusText().Text(Text(L"GameInstallationDiscoveryRunningStatus"));
         winrt::apartment_context ui_thread;
         hstring error_message;
+        std::uint64_t provider_warning_count{};
         bool valid_response{};
         co_await winrt::resume_background();
         try
@@ -1200,7 +1202,6 @@ namespace winrt::WaypointWindows::implementation
             auto const response = m_core->Request(command).GetObject();
             std::vector<GameInstallationRow> discovered;
             std::uint64_t total_installations{};
-            std::uint64_t provider_warning_count{};
             auto const raw_total = response.GetNamedValue(L"total_installations", nullptr);
             auto const raw_game_files_modified = response.GetNamedValue(L"game_files_modified", nullptr);
             auto const raw_modded_launch = response.GetNamedValue(L"modded_launch_available", nullptr);
@@ -1408,9 +1409,9 @@ namespace winrt::WaypointWindows::implementation
         }
         ContentDialog confirmation;
         confirmation.XamlRoot(MainRoot().XamlRoot());
-        confirmation.Title(Text(L"GameInstallationRemoveConfirmTitle"));
-        confirmation.Content(Text(L"GameInstallationRemoveConfirmDescription") + L"\n\n"
-            + FromUtf8(selected->display_name) + L"\n" + FromUtf8(selected->path));
+        confirmation.Title(winrt::box_value(Text(L"GameInstallationRemoveConfirmTitle")));
+        confirmation.Content(winrt::box_value(Text(L"GameInstallationRemoveConfirmDescription") + L"\n\n"
+            + FromUtf8(selected->display_name) + L"\n" + FromUtf8(selected->path)));
         confirmation.PrimaryButtonText(Text(L"GameInstallationRemoveConfirmAction"));
         confirmation.CloseButtonText(Text(L"CancelButton"));
         confirmation.DefaultButton(ContentDialogButton::Close);
@@ -1639,7 +1640,7 @@ namespace winrt::WaypointWindows::implementation
             CatalogSourcesList().Items().Clear();
             CatalogSearchSourceCombo().Items().Clear();
             ComboBoxItem all_catalogs;
-            all_catalogs.Content(Text(L"AllCatalogsOption.Content"));
+            all_catalogs.Content(winrt::box_value(Text(L"AllCatalogsOption.Content")));
             all_catalogs.Tag(box_value(L""));
             CatalogSearchSourceCombo().Items().Append(all_catalogs);
 
@@ -1741,7 +1742,7 @@ namespace winrt::WaypointWindows::implementation
                 if (row.enabled)
                 {
                     ComboBoxItem source_item;
-                    source_item.Content(FromUtf8(row.name));
+                    source_item.Content(winrt::box_value(FromUtf8(row.name)));
                     source_item.Tag(box_value(FromUtf8(row.id)));
                     CatalogSearchSourceCombo().Items().Append(source_item);
                 }
@@ -1858,7 +1859,7 @@ namespace winrt::WaypointWindows::implementation
         }
         CatalogSourceDetailsText().Text(details);
         RefreshCatalogButton().IsEnabled(!busy && catalog.enabled);
-        SetCatalogEnabledButton().Content(Text(catalog.enabled ? L"DisableCatalogButton" : L"EnableCatalogButton"));
+        SetCatalogEnabledButton().Content(winrt::box_value(Text(catalog.enabled ? L"DisableCatalogButton" : L"EnableCatalogButton")));
         SetCatalogEnabledButton().IsEnabled(!busy);
         RemoveCustomCatalogButton().IsEnabled(!busy && catalog.origin == "user-added");
         AddCustomCatalogButton().IsEnabled(!busy);
@@ -1896,15 +1897,15 @@ namespace winrt::WaypointWindows::implementation
         try
         {
             TextBox id_box;
-            id_box.Header(Text(L"CatalogIdLabel"));
+            id_box.Header(winrt::box_value(Text(L"CatalogIdLabel")));
             id_box.PlaceholderText(Text(L"CatalogIdPlaceholder"));
             AutomationProperties::SetName(id_box, Text(L"CatalogIdLabel"));
             TextBox name_box;
-            name_box.Header(Text(L"CatalogNameLabel"));
+            name_box.Header(winrt::box_value(Text(L"CatalogNameLabel")));
             name_box.PlaceholderText(Text(L"CatalogNamePlaceholder"));
             AutomationProperties::SetName(name_box, Text(L"CatalogNameLabel"));
             TextBox url_box;
-            url_box.Header(Text(L"CatalogIndexUrlLabel"));
+            url_box.Header(winrt::box_value(Text(L"CatalogIndexUrlLabel")));
             url_box.PlaceholderText(Text(L"CatalogUrlPlaceholder"));
             AutomationProperties::SetName(url_box, Text(L"CatalogIndexUrlLabel"));
             TextBlock trust_notice;
@@ -1919,7 +1920,7 @@ namespace winrt::WaypointWindows::implementation
 
             ContentDialog form;
             form.XamlRoot(MainRoot().XamlRoot());
-            form.Title(Text(L"AddCustomCatalogTitle"));
+            form.Title(winrt::box_value(Text(L"AddCustomCatalogTitle")));
             form.Content(fields);
             form.PrimaryButtonText(Text(L"ReviewCatalogSourceButton"));
             form.CloseButtonText(Text(L"CancelButton"));
@@ -1940,11 +1941,11 @@ namespace winrt::WaypointWindows::implementation
 
             ContentDialog review;
             review.XamlRoot(MainRoot().XamlRoot());
-            review.Title(Text(L"ConfirmAddCatalogTitle"));
-            review.Content(Text(L"ConfirmAddCatalogDescription") + L"\n\n"
+            review.Title(winrt::box_value(Text(L"ConfirmAddCatalogTitle")));
+            review.Content(winrt::box_value(Text(L"ConfirmAddCatalogDescription") + L"\n\n"
                 + Text(L"CatalogSourceIdLabel") + L": " + FromUtf8(id) + L"\n"
                 + Text(L"CatalogSourceNameLabel") + L": " + FromUtf8(name) + L"\n"
-                + Text(L"CatalogSourceUrlLabel") + L": " + FromUtf8(index_url));
+                + Text(L"CatalogSourceUrlLabel") + L": " + FromUtf8(index_url)));
             review.PrimaryButtonText(Text(L"AddCatalogConfirmAction"));
             review.CloseButtonText(Text(L"CancelButton"));
             review.DefaultButton(ContentDialogButton::Close);
@@ -2031,9 +2032,9 @@ namespace winrt::WaypointWindows::implementation
 
         ContentDialog confirm;
         confirm.XamlRoot(MainRoot().XamlRoot());
-        confirm.Title(Text(L"RemoveCustomCatalogTitle"));
-        confirm.Content(Text(L"RemoveCustomCatalogDescription") + L"\n\n" + FromUtf8(selected.name)
-            + L"\n" + FromUtf8(selected.index_url));
+        confirm.Title(winrt::box_value(Text(L"RemoveCustomCatalogTitle")));
+        confirm.Content(winrt::box_value(Text(L"RemoveCustomCatalogDescription") + L"\n\n" + FromUtf8(selected.name)
+            + L"\n" + FromUtf8(selected.index_url)));
         confirm.PrimaryButtonText(Text(L"RemoveCatalogConfirmAction"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
@@ -2138,7 +2139,7 @@ namespace winrt::WaypointWindows::implementation
         {
             RefreshCatalogs();
             CatalogOperationStatusText().Text(Text(L"CatalogRefreshFailedStatus") + L" " + error_message);
-            return;
+            co_return;
         }
         if (!valid_result)
         {
@@ -2266,7 +2267,7 @@ namespace winrt::WaypointWindows::implementation
         if (!error_message.empty())
         {
             CatalogSearchStatusText().Text(Text(L"CatalogSearchFailedStatus") + L" " + error_message);
-            return;
+            co_return;
         }
         if (!valid_result)
         {
@@ -2668,9 +2669,9 @@ namespace winrt::WaypointWindows::implementation
                 auto const dependencies = TryGetArray(item, L"dependencies");
                 auto const raw_previous = item.GetNamedValue(L"previous_version", nullptr);
                 auto const artifact = TryGetObject(item, L"artifact");
-                auto const filename = artifact ? TryGetString(*artifact, L"filename") : std::optional<hstring>{};
-                auto const artifact_sha = artifact ? TryGetString(*artifact, L"sha256") : std::optional<hstring>{};
-                auto const artifact_size = artifact ? TryGetPositiveInteger(*artifact, L"size_bytes") : std::optional<std::uint64_t>{};
+                auto const filename = artifact ? TryGetString(artifact, L"filename") : std::optional<hstring>{};
+                auto const artifact_sha = artifact ? TryGetString(artifact, L"sha256") : std::optional<hstring>{};
+                auto const artifact_size = artifact ? TryGetPositiveInteger(artifact, L"size_bytes") : std::optional<std::uint64_t>{};
                 std::optional<hstring> previous_version;
                 if (raw_previous && raw_previous.ValueType() == JsonValueType::String)
                 {
@@ -2769,7 +2770,7 @@ namespace winrt::WaypointWindows::implementation
         UpdateCatalogReleaseControls();
         ContentDialog confirmation;
         confirmation.XamlRoot(MainRoot().XamlRoot());
-        confirmation.Title(Text(L"CatalogPackageReviewTitle"));
+        confirmation.Title(winrt::box_value(Text(L"CatalogPackageReviewTitle")));
         confirmation.Content(review_scroll);
         confirmation.PrimaryButtonText(Text(L"CatalogPackageDownloadConfirmAction"));
         confirmation.CloseButtonText(Text(L"CancelButton"));
@@ -3373,7 +3374,7 @@ namespace winrt::WaypointWindows::implementation
         }
     }
 
-    void MainWindow::ProfilesSearch_TextChanged(IInspectable const&, TextBoxTextChangedEventArgs const&)
+    void MainWindow::ProfilesSearch_TextChanged(IInspectable const&, TextChangedEventArgs const&)
     {
         ApplyProfilesFilter();
     }
@@ -3476,7 +3477,7 @@ namespace winrt::WaypointWindows::implementation
         return *active;
     }
 
-    std::optional<MainWindow::ProfileRow> MainWindow::SelectedProfile() const
+    std::optional<MainWindow::ProfileRow> MainWindow::SelectedProfile()
     {
         auto const index = ProfilesList().SelectedIndex();
         if (index < 0 || static_cast<std::size_t>(index) >= m_profiles.size())
@@ -3585,15 +3586,15 @@ namespace winrt::WaypointWindows::implementation
                     && selected_installation->game_id.has_value();
                 auto const target_kind = game_target ? std::string{"game"} : std::string{"installation"};
                 auto const target_id = game_target ? *selected_installation->game_id : selected_installation->id;
-                ChangeProfileTargetButton().Content(Text(game_target
+                ChangeProfileTargetButton().Content(winrt::box_value(Text(game_target
                     ? L"ProfileAssignToSelectedGameButton"
-                    : L"ProfileAssignToSelectedInstallationButton"));
+                    : L"ProfileAssignToSelectedInstallationButton")));
                 target_changes = selected_profile->target_kind != target_kind
                     || selected_profile->target_id != std::optional<std::string>{target_id};
             }
             else
             {
-                ChangeProfileTargetButton().Content(Text(L"ProfileAssignToSelectedInstallationButton"));
+                ChangeProfileTargetButton().Content(winrt::box_value(Text(L"ProfileAssignToSelectedInstallationButton")));
             }
         }
         ChangeProfileTargetButton().IsEnabled(manager_available && !busy && selected_profile.has_value()
@@ -3830,9 +3831,9 @@ namespace winrt::WaypointWindows::implementation
         ContentDialog confirm;
         confirm.XamlRoot(MainRoot().XamlRoot());
         auto const use_local = resolution == "use-local";
-        confirm.Title(Text(use_local ? L"ProfileFolderSyncUseLocalTitle" : L"ProfileFolderSyncUseSharedTitle"));
-        confirm.Content(Text(use_local ? L"ProfileFolderSyncUseLocalDescription" : L"ProfileFolderSyncUseSharedDescription")
-            + L"\n\n" + Text(L"ProfileFolderSyncFolderLabel") + L": " + FromUtf8(conflict.folder_path));
+        confirm.Title(winrt::box_value(Text(use_local ? L"ProfileFolderSyncUseLocalTitle" : L"ProfileFolderSyncUseSharedTitle")));
+        confirm.Content(winrt::box_value(Text(use_local ? L"ProfileFolderSyncUseLocalDescription" : L"ProfileFolderSyncUseSharedDescription")
+            + L"\n\n" + Text(L"ProfileFolderSyncFolderLabel") + L": " + FromUtf8(conflict.folder_path)));
         confirm.PrimaryButtonText(Text(use_local ? L"UseLocalProfileCopyButton.Content" : L"UseSharedProfileCopyButton.Content"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
@@ -4318,7 +4319,7 @@ namespace winrt::WaypointWindows::implementation
                 && mod.update_candidate->candidate_version)
             {
                 Button update_button;
-                update_button.Content(Text(L"ProfileModUpdateButton"));
+                update_button.Content(winrt::box_value(Text(L"ProfileModUpdateButton")));
                 update_button.Tag(box_value(FromUtf8(mod.package_id)));
                 AutomationProperties::SetName(update_button,
                     Text(L"ProfileModUpdateButtonAutomationName") + L" " + FromUtf8(mod.package_id)
@@ -4654,7 +4655,7 @@ namespace winrt::WaypointWindows::implementation
                 }
                 catch (...)
                 {
-                    dialog.Title(Text(L"ConfigFieldsError"));
+                    dialog.Title(winrt::box_value(Text(L"ConfigFieldsError")));
                 }
             }
         }
@@ -4746,7 +4747,7 @@ namespace winrt::WaypointWindows::implementation
         LoadProfileConfiguration(m_profile_mods[static_cast<std::size_t>(index)]);
     }
 
-    void MainWindow::ConfigurationJsonEditor_TextChanged(IInspectable const&, TextBoxTextChangedEventArgs const&)
+    void MainWindow::ConfigurationJsonEditor_TextChanged(IInspectable const&, TextChangedEventArgs const&)
     {
         if (m_updating_configuration_editor || m_configuration_package_id.empty())
         {
@@ -4944,8 +4945,8 @@ namespace winrt::WaypointWindows::implementation
         }
         ContentDialog confirm;
         confirm.XamlRoot(MainRoot().XamlRoot());
-        confirm.Title(Text(L"ConfigurationSaveConfirmTitle"));
-        confirm.Content(Text(L"ConfigurationSaveConfirmDescription") + L"\n\n" + FromUtf8(m_configuration_package_id));
+        confirm.Title(winrt::box_value(Text(L"ConfigurationSaveConfirmTitle")));
+        confirm.Content(winrt::box_value(Text(L"ConfigurationSaveConfirmDescription") + L"\n\n" + FromUtf8(m_configuration_package_id)));
         confirm.PrimaryButtonText(Text(L"ConfigurationSaveAction"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
@@ -4964,10 +4965,10 @@ namespace winrt::WaypointWindows::implementation
         }
         ContentDialog confirm;
         confirm.XamlRoot(MainRoot().XamlRoot());
-        confirm.Title(Text(L"ConfigurationClearConfirmTitle"));
-        confirm.Content(Text(m_configuration_dirty
+        confirm.Title(winrt::box_value(Text(L"ConfigurationClearConfirmTitle")));
+        confirm.Content(winrt::box_value(Text(m_configuration_dirty
             ? L"ConfigurationClearConfirmWithDraftDescription" : L"ConfigurationClearConfirmDescription")
-            + L"\n\n" + FromUtf8(m_configuration_package_id));
+            + L"\n\n" + FromUtf8(m_configuration_package_id)));
         confirm.PrimaryButtonText(Text(L"ConfigurationClearAction"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
@@ -4987,8 +4988,8 @@ namespace winrt::WaypointWindows::implementation
         }
         ContentDialog confirm;
         confirm.XamlRoot(MainRoot().XamlRoot());
-        confirm.Title(Text(L"ConfigurationReloadConfirmTitle"));
-        confirm.Content(Text(L"ConfigurationReloadConfirmDescription"));
+        confirm.Title(winrt::box_value(Text(L"ConfigurationReloadConfirmTitle")));
+        confirm.Content(winrt::box_value(Text(L"ConfigurationReloadConfirmDescription")));
         confirm.PrimaryButtonText(Text(L"ConfigurationReloadAction"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
@@ -5012,9 +5013,9 @@ namespace winrt::WaypointWindows::implementation
         UpdateConfigurationControls();
         ContentDialog dialog;
         dialog.XamlRoot(MainRoot().XamlRoot());
-        dialog.Title(Text(L"ConfigurationUnsavedTitle"));
-        dialog.Content(Text(m_configuration_stale
-            ? L"ConfigurationUnsavedStaleDescription" : L"ConfigurationUnsavedDescription"));
+        dialog.Title(winrt::box_value(Text(L"ConfigurationUnsavedTitle")));
+        dialog.Content(winrt::box_value(Text(m_configuration_stale
+            ? L"ConfigurationUnsavedStaleDescription" : L"ConfigurationUnsavedDescription")));
         if (!m_configuration_stale)
         {
             dialog.PrimaryButtonText(Text(L"ConfigurationSaveAction"));
@@ -5054,9 +5055,9 @@ namespace winrt::WaypointWindows::implementation
         UpdateConfigurationControls();
         ContentDialog dialog;
         dialog.XamlRoot(MainRoot().XamlRoot());
-        dialog.Title(Text(L"ConfigurationUnsavedTitle"));
-        dialog.Content(Text(m_configuration_stale
-            ? L"ConfigurationUnsavedStaleDescription" : L"ConfigurationUnsavedDescription"));
+        dialog.Title(winrt::box_value(Text(L"ConfigurationUnsavedTitle")));
+        dialog.Content(winrt::box_value(Text(m_configuration_stale
+            ? L"ConfigurationUnsavedStaleDescription" : L"ConfigurationUnsavedDescription")));
         if (!m_configuration_stale)
         {
             dialog.PrimaryButtonText(Text(L"ConfigurationSaveAction"));
@@ -5137,12 +5138,12 @@ namespace winrt::WaypointWindows::implementation
                 ? FormatProfileModUpdateStatus(*mod.update_candidate)
                 : Text(L"ProfileModLocalUpdateUnavailableStatus"));
         ProfileModDetailsText().Text(details);
-        ToggleProfileModButton().Content(Text(mod.enabled ? L"DisableProfileModButton" : L"EnableProfileModButton"));
+        ToggleProfileModButton().Content(winrt::box_value(Text(mod.enabled ? L"DisableProfileModButton" : L"EnableProfileModButton")));
         ProfileModVersionBox().Text(FromUtf8(mod.version));
         UpdateProfileModControls();
     }
 
-    void MainWindow::ProfileModsSearch_TextChanged(IInspectable const&, TextBoxTextChangedEventArgs const&)
+    void MainWindow::ProfileModsSearch_TextChanged(IInspectable const&, TextChangedEventArgs const&)
     {
         ApplyProfileModsFilter();
     }
@@ -5346,11 +5347,11 @@ namespace winrt::WaypointWindows::implementation
             }
 
             TextBox package_id_box;
-            package_id_box.Header(Text(L"LocalPackageIdLabel"));
+            package_id_box.Header(winrt::box_value(Text(L"LocalPackageIdLabel")));
             package_id_box.PlaceholderText(Text(L"LocalPackageIdPlaceholder"));
             AutomationProperties::SetName(package_id_box, Text(L"LocalPackageIdLabel"));
             TextBox version_box;
-            version_box.Header(Text(L"LocalPackageVersionLabel"));
+            version_box.Header(winrt::box_value(Text(L"LocalPackageVersionLabel")));
             version_box.PlaceholderText(Text(L"LocalPackageVersionPlaceholder"));
             AutomationProperties::SetName(version_box, Text(L"LocalPackageVersionLabel"));
             TextBlock summary;
@@ -5397,7 +5398,7 @@ namespace winrt::WaypointWindows::implementation
 
             ContentDialog review_dialog;
             review_dialog.XamlRoot(MainRoot().XamlRoot());
-            review_dialog.Title(Text(L"LocalPackageReviewTitle"));
+            review_dialog.Title(winrt::box_value(Text(L"LocalPackageReviewTitle")));
             review_dialog.Content(review_scroll);
             review_dialog.PrimaryButtonText(Text(L"LocalPackageImportConfirmAction"));
             review_dialog.CloseButtonText(Text(L"CancelButton"));
@@ -5508,7 +5509,7 @@ namespace winrt::WaypointWindows::implementation
                     auto const stale = normalized_error.find(L"revision") != std::wstring::npos
                         || normalized_error.find(L"stale") != std::wstring::npos;
                     m_profile_mod_refresh_notice = (stale ? Text(L"LocalPackageStaleRevisionStatus") : Text(L"LocalPackageImportFailedStatus"))
-                        + L" " + import_error);
+                        + L" " + import_error;
                 }
                 else
                 {
@@ -5611,9 +5612,9 @@ namespace winrt::WaypointWindows::implementation
         {
             ContentDialog confirm;
             confirm.XamlRoot(MainRoot().XamlRoot());
-            confirm.Title(Text(L"RemoveProfileModTitle"));
-            confirm.Content(Text(L"RemoveProfileModDescription") + L"\n\n" + FromUtf8(selected.package_id)
-                + L" · " + FromUtf8(selected.version));
+            confirm.Title(winrt::box_value(Text(L"RemoveProfileModTitle")));
+            confirm.Content(winrt::box_value(Text(L"RemoveProfileModDescription") + L"\n\n" + FromUtf8(selected.package_id)
+                + L" · " + FromUtf8(selected.version)));
             confirm.PrimaryButtonText(Text(L"RemoveProfileModConfirmAction"));
             confirm.CloseButtonText(Text(L"CancelButton"));
             confirm.DefaultButton(ContentDialogButton::Close);
@@ -6119,10 +6120,10 @@ namespace winrt::WaypointWindows::implementation
                     auto dependency_line = hstring(L"  ") + Text(L"ProfileModUpdatePlanDependenciesPrefix") + L": ";
                     for (std::size_t dependency_index = 0; dependency_index < package.dependencies.size(); ++dependency_index)
                     {
-                        if (dependency_index != 0) dependency_line += L", ";
-                        dependency_line += FromUtf8(package.dependencies[dependency_index]);
+                        if (dependency_index != 0) dependency_line = dependency_line + L", ";
+                        dependency_line = dependency_line + FromUtf8(package.dependencies[dependency_index]);
                     }
-                    dependency_line += L"\n";
+                    dependency_line = dependency_line + L"\n";
                     review.append(dependency_line.c_str());
                 }
             }
@@ -6143,8 +6144,8 @@ namespace winrt::WaypointWindows::implementation
         UpdateProfileModControls();
         ContentDialog confirmation;
         confirmation.XamlRoot(MainRoot().XamlRoot());
-        confirmation.Title(Text(candidates.size() == 1
-            ? L"ProfileModUpdateReviewTitle" : L"ProfileModUpdateAllReviewTitle"));
+        confirmation.Title(winrt::box_value(Text(candidates.size() == 1
+            ? L"ProfileModUpdateReviewTitle" : L"ProfileModUpdateAllReviewTitle")));
         confirmation.Content(review_scroll);
         confirmation.PrimaryButtonText(Text(L"ProfileModUpdateConfirmAction"));
         confirmation.CloseButtonText(Text(L"CancelButton"));
@@ -6325,7 +6326,7 @@ namespace winrt::WaypointWindows::implementation
             std::transform(stale.begin(), stale.end(), stale.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
             auto const is_stale = stale.find(L"revision") != std::wstring::npos || stale.find(L"stale") != std::wstring::npos;
             m_profile_mod_refresh_notice = (is_stale ? Text(L"ProfileModStaleRevisionStatus") : Text(L"ProfileModMutationFailedStatus"))
-                + L" " + error_message);
+                + L" " + error_message;
             RefreshProfiles();
             BeginProfileModsRefresh();
             co_return;
@@ -6703,11 +6704,11 @@ namespace winrt::WaypointWindows::implementation
                         : L"ProfileTargetInstallationPrefix") + L" " + FromUtf8(initial_target->display_name);
                 ContentDialog confirmation;
                 confirmation.XamlRoot(MainRoot().XamlRoot());
-                confirmation.Title(Text(L"ProfileTargetChangeConfirmTitle"));
-                confirmation.Content(Text(L"ProfileTargetChangeConfirmDescription") + L"\n\n"
+                confirmation.Title(winrt::box_value(Text(L"ProfileTargetChangeConfirmTitle")));
+                confirmation.Content(winrt::box_value(Text(L"ProfileTargetChangeConfirmDescription") + L"\n\n"
                     + FromUtf8(selected->name) + L"\n"
                     + Text(L"ProfileTargetCurrentLabel") + L": " + ProfileTargetLabel(*selected) + L"\n"
-                    + Text(L"ProfileTargetDestinationLabel") + L": " + destination_label);
+                    + Text(L"ProfileTargetDestinationLabel") + L": " + destination_label));
                 confirmation.PrimaryButtonText(Text(L"ProfileTargetChangeConfirmAction"));
                 confirmation.CloseButtonText(Text(L"CancelButton"));
                 confirmation.DefaultButton(ContentDialogButton::Close);
@@ -7032,8 +7033,8 @@ namespace winrt::WaypointWindows::implementation
 
         ContentDialog confirm;
         confirm.XamlRoot(MainRoot().XamlRoot());
-        confirm.Title(Text(L"SetupResetTitle"));
-        confirm.Content(Text(L"SetupResetDescription"));
+        confirm.Title(winrt::box_value(Text(L"SetupResetTitle")));
+        confirm.Content(winrt::box_value(Text(L"SetupResetDescription")));
         confirm.PrimaryButtonText(Text(L"SetupResetActionLabel"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
@@ -7089,7 +7090,7 @@ namespace winrt::WaypointWindows::implementation
 
             SetupGamePicker().Items().Clear();
             ComboBoxItem game_placeholder;
-            game_placeholder.Content(Text(L"SetupGamePlaceholder"));
+            game_placeholder.Content(winrt::box_value(Text(L"SetupGamePlaceholder")));
             game_placeholder.Tag(box_value(hstring{}));
             SetupGamePicker().Items().Append(game_placeholder);
             std::set<std::string> seen_installations;
@@ -7101,7 +7102,7 @@ namespace winrt::WaypointWindows::implementation
                     continue;
                 }
                 ComboBoxItem game_item;
-                game_item.Content(FromUtf8(installation.display_name));
+                game_item.Content(winrt::box_value(FromUtf8(installation.display_name)));
                 game_item.Tag(box_value(FromUtf8(installation.id)));
                 SetupGamePicker().Items().Append(game_item);
                 if (selected_installation_id == FromUtf8(installation.id))
@@ -7116,7 +7117,7 @@ namespace winrt::WaypointWindows::implementation
 
             SetupProfilePicker().Items().Clear();
             ComboBoxItem profile_placeholder;
-            profile_placeholder.Content(Text(L"SetupProfilePlaceholder"));
+            profile_placeholder.Content(winrt::box_value(Text(L"SetupProfilePlaceholder")));
             profile_placeholder.Tag(box_value(hstring{}));
             SetupProfilePicker().Items().Append(profile_placeholder);
             std::int32_t selected_profile_index{};
@@ -7156,7 +7157,7 @@ namespace winrt::WaypointWindows::implementation
                     continue;
                 }
                 ComboBoxItem profile_item;
-                profile_item.Content(FromUtf8(profile.name) + L" · " + ProfileTargetLabel(profile));
+                profile_item.Content(winrt::box_value(FromUtf8(profile.name) + L" · " + ProfileTargetLabel(profile)));
                 profile_item.Tag(box_value(FromUtf8(profile.id)));
                 SetupProfilePicker().Items().Append(profile_item);
                 if (selected_profile == FromUtf8(profile.id))
@@ -7177,7 +7178,7 @@ namespace winrt::WaypointWindows::implementation
 
             StartSetupButton().IsEnabled(status != L"complete");
             SkipSetupButton().IsEnabled(status != L"complete");
-            AdvanceSetupButton().Content(step == L"ready" ? Text(L"SetupFinishButton") : Text(L"ContinueButton"));
+            AdvanceSetupButton().Content(winrt::box_value(step == L"ready" ? Text(L"SetupFinishButton") : Text(L"ContinueButton")));
             auto can_advance = active && (step == L"welcome" || step == L"compatibility" || step == L"ready"
                 || (step == L"profile-selection" && selected_profile_matches_target)
                 || (step == L"review" && setup_reviewed));
@@ -7296,7 +7297,7 @@ namespace winrt::WaypointWindows::implementation
         if (!error_message.empty())
         {
             PackageRecoveryStatusText().Text(Text(L"PackageRecoveryLoadFailedStatus") + L" " + error_message);
-            return;
+            co_return;
         }
         m_pending_package_operations = std::move(operations);
         if (m_pending_package_operations.empty())
@@ -7363,7 +7364,7 @@ namespace winrt::WaypointWindows::implementation
             if (operation.kind == "interrupted-uninstall" && operation.can_restore)
             {
                 Button restore;
-                restore.Content(Text(L"PackageRecoveryRestoreAction"));
+                restore.Content(winrt::box_value(Text(L"PackageRecoveryRestoreAction")));
                 auto const id = operation.operation_id;
                 restore.Click([this, id](IInspectable const&, RoutedEventArgs const&) {
                     PackageRecoveryActionAsync(id, true);
@@ -7373,7 +7374,7 @@ namespace winrt::WaypointWindows::implementation
             else if (operation.kind == "incomplete-staging")
             {
                 Button discard;
-                discard.Content(Text(L"PackageRecoveryDiscardAction"));
+                discard.Content(winrt::box_value(Text(L"PackageRecoveryDiscardAction")));
                 auto const id = operation.operation_id;
                 discard.Click([this, id](IInspectable const&, RoutedEventArgs const&) {
                     PackageRecoveryActionAsync(id, false);
@@ -7469,7 +7470,7 @@ namespace winrt::WaypointWindows::implementation
 
         ContentDialog confirm;
         confirm.XamlRoot(MainRoot().XamlRoot());
-        confirm.Title(Text(restore ? L"PackageRecoveryConfirmRestoreTitle" : L"PackageRecoveryConfirmDiscardTitle"));
+        confirm.Title(winrt::box_value(Text(restore ? L"PackageRecoveryConfirmRestoreTitle" : L"PackageRecoveryConfirmDiscardTitle")));
         confirm.Content(box_value(confirmation.str()));
         confirm.PrimaryButtonText(Text(restore ? L"PackageRecoveryRestoreAction" : L"PackageRecoveryDiscardAction"));
         confirm.CloseButtonText(Text(L"CancelAction"));
@@ -7482,27 +7483,31 @@ namespace winrt::WaypointWindows::implementation
         auto command = MakeCommand(restore ? L"restore-package-recovery" : L"discard-package-recovery");
         command.Insert(L"operation_id", JsonValue::CreateStringValue(FromUtf8(operation_id)));
         command.Insert(L"confirmed", JsonValue::CreateBooleanValue(true));
+        std::optional<hstring> failure;
         try
         {
             co_await winrt::resume_background();
             (void)m_core->Request(command);
-            co_await ui_thread;
-            PackageRecoveryStatusText().Text(Text(restore ? L"PackageRecoveryRestoreCompleteStatus" : L"PackageRecoveryDiscardCompleteStatus"));
-            RefreshPackageRecovery();
-            RefreshActivity();
         }
         catch (hresult_error const& error)
         {
-            co_await ui_thread;
-            PackageRecoveryStatusText().Text(Text(L"PackageRecoveryActionFailedStatus") + L" " + error.message());
-            RefreshPackageRecovery();
+            failure = error.message();
         }
         catch (std::exception const& error)
         {
-            co_await ui_thread;
-            PackageRecoveryStatusText().Text(Text(L"PackageRecoveryActionFailedStatus") + L" " + to_hstring(error.what()));
-            RefreshPackageRecovery();
+            failure = to_hstring(error.what());
         }
+        co_await ui_thread;
+        if (!failure)
+        {
+            PackageRecoveryStatusText().Text(Text(restore ? L"PackageRecoveryRestoreCompleteStatus" : L"PackageRecoveryDiscardCompleteStatus"));
+            RefreshActivity();
+        }
+        else
+        {
+            PackageRecoveryStatusText().Text(Text(L"PackageRecoveryActionFailedStatus") + L" " + *failure);
+        }
+        RefreshPackageRecovery();
     }
 
     hstring MainWindow::ActivityTitle(hstring const& code) const
@@ -7762,7 +7767,7 @@ namespace winrt::WaypointWindows::implementation
         UpdateNavigationShortcutConflict();
     }
 
-    JsonObject MainWindow::NavigationShortcutsFromControls(JsonObject const& settings) const
+    JsonObject MainWindow::NavigationShortcutsFromControls(JsonObject const& settings)
     {
         auto shortcuts = settings.GetNamedObject(L"shortcuts", JsonObject());
         auto const controls = std::array{
@@ -8239,9 +8244,9 @@ namespace winrt::WaypointWindows::implementation
 
         ContentDialog confirm;
         confirm.XamlRoot(MainRoot().XamlRoot());
-        confirm.Title(Text(L"AppUpdateConfirmTitle"));
-        confirm.Content(Text(L"AppUpdateConfirmDescription") + L"\n\n" + Text(L"AppUpdateTagLabel")
-            + L": " + FromUtf8(m_availableAppUpdate->tag));
+        confirm.Title(winrt::box_value(Text(L"AppUpdateConfirmTitle")));
+        confirm.Content(winrt::box_value(Text(L"AppUpdateConfirmDescription") + L"\n\n" + Text(L"AppUpdateTagLabel")
+            + L": " + FromUtf8(m_availableAppUpdate->tag)));
         confirm.PrimaryButtonText(Text(L"AppUpdateConfirmStage"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);

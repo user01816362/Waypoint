@@ -36,7 +36,7 @@ namespace winrt::WaypointWindows::implementation
             Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const& args);
         void ProfilesSearch_TextChanged(
             IInspectable const& sender,
-            Microsoft::UI::Xaml::Controls::TextBoxTextChangedEventArgs const& args);
+            Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
         void CatalogSourcesList_SelectionChanged(
             IInspectable const& sender,
             Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const& args);
@@ -54,13 +54,13 @@ namespace winrt::WaypointWindows::implementation
             Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const& args);
         void ProfileModsSearch_TextChanged(
             IInspectable const& sender,
-            Microsoft::UI::Xaml::Controls::TextBoxTextChangedEventArgs const& args);
+            Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
         void ConfigurationModsList_SelectionChanged(
             IInspectable const& sender,
             Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const& args);
         void ConfigurationJsonEditor_TextChanged(
             IInspectable const& sender,
-            Microsoft::UI::Xaml::Controls::TextBoxTextChangedEventArgs const& args);
+            Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
         void SyncProfileFolder_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ResolveProfileFolderSync_Click(
             IInspectable const& sender,
@@ -331,7 +331,7 @@ namespace winrt::WaypointWindows::implementation
         winrt::fire_and_forget ResolveUnsavedConfigurationNavigationAsync(winrt::hstring target_page);
         winrt::fire_and_forget CancelLocalPackageReviewAsync(std::string review_id);
         std::optional<ProfileRow> ActiveProfile() const;
-        std::optional<ProfileRow> SelectedProfile() const;
+        std::optional<ProfileRow> SelectedProfile();
         bool ProfileTargetMatchesSelectedInstallation(ProfileRow const& profile) const;
         winrt::hstring ProfileTargetLabel(ProfileRow const& profile) const;
         void BeginProfileFolderSync(
@@ -389,7 +389,7 @@ namespace winrt::WaypointWindows::implementation
         void SetSettingsControls(winrt::Windows::Data::Json::JsonObject const& settings);
         void SetNavigationShortcutControls(winrt::Windows::Data::Json::JsonObject const& settings);
         winrt::Windows::Data::Json::JsonObject NavigationShortcutsFromControls(
-            winrt::Windows::Data::Json::JsonObject const& settings) const;
+            winrt::Windows::Data::Json::JsonObject const& settings);
         void UpdateNavigationShortcutConflict();
         void ConfigureNavigationAccelerators(winrt::Windows::Data::Json::JsonObject const& settings);
         void ReportFailure(winrt::hresult_error const& error);

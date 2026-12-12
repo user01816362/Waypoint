@@ -491,6 +491,10 @@ fn refresh_onboarding(
     });
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn render_onboarding(
     manager: &ManagerClient,
     body: &GtkBox,
@@ -1819,6 +1823,10 @@ fn apply_profiles_filter(list: &GtkBox) {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn change_profile_scope(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
@@ -1932,6 +1940,10 @@ fn change_profile_scope(
     );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn confirm_profile_scope_change(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
@@ -2090,6 +2102,10 @@ fn choose_profile_sync_folder(
     );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn start_profile_sync_request(
     manager: &ManagerClient,
     command: Value,
@@ -2157,6 +2173,10 @@ fn start_profile_sync_request(
     });
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn show_profile_sync_result(
     manager: &ManagerClient,
     response: &Value,
@@ -2231,6 +2251,10 @@ fn show_profile_sync_result(
     status.set_text(&message);
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn show_profile_sync_conflict(
     manager: &ManagerClient,
     sync: &Value,
@@ -3041,6 +3065,10 @@ fn read_profile_archive(path: &std::path::Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| gettext("Could not read the selected profile file."))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn commit_profile_import(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
@@ -3136,6 +3164,10 @@ fn show_profile_history(
     );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn render_profile_history(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
@@ -3293,6 +3325,10 @@ fn update_channel_name(selected: u32) -> &'static str {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn start_app_update_request(
     manager: &ManagerClient,
     command: Value,
@@ -3346,7 +3382,7 @@ fn start_app_update_request(
                     } => render_app_update_check(
                         &manager_for_render,
                         &response,
-                        &expected_channel,
+                        expected_channel,
                         allow_automatic_staging,
                         &current_update,
                         &saved_auto_download,
@@ -3399,6 +3435,10 @@ fn start_app_update_request(
     });
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn render_app_update_check(
     manager: &ManagerClient,
     response: &Value,
@@ -3770,6 +3810,10 @@ fn render_staged_update(
     ));
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn request_app_update_check(
     manager: &ManagerClient,
     update_channel: &DropDown,
@@ -3814,6 +3858,10 @@ fn request_app_update_check(
     );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn confirm_app_update_stage(
     manager: &ManagerClient,
     update_channel: &DropDown,

@@ -33,7 +33,6 @@ struct CatalogUpdateCandidate {
     current_version: String,
     candidate_version: String,
     cache_freshness: String,
-    dependency_count: u64,
     plan_sha256: String,
     artifact: UpdateArtifact,
 }
@@ -1307,6 +1306,10 @@ pub(super) fn add_local_packages_section(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn load_active_profile(
     manager: &ManagerClient,
     active_profile: &Rc<RefCell<Option<ActiveProfile>>>,
@@ -1410,6 +1413,10 @@ fn load_active_profile(
     );
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn load_profile_mods(
     manager: ManagerClient,
     profile: ActiveProfile,
@@ -1707,7 +1714,6 @@ fn update_candidate_display(
                 current_version: current_version.to_owned(),
                 candidate_version: candidate_version.to_owned(),
                 cache_freshness: freshness_code.to_owned(),
-                dependency_count,
                 plan_sha256: plan_sha256.to_owned(),
                 artifact,
             });
@@ -2044,6 +2050,10 @@ fn append_profile_mod_row(
     update_candidate
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn bind_version_policy(
     entry: &Entry,
     save: &Button,
@@ -2088,6 +2098,10 @@ fn bind_version_policy(
     });
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn choose_local_package(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
@@ -2205,6 +2219,10 @@ fn local_package_review_is_valid(review: &Value) -> bool {
         })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 fn show_package_review(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
