@@ -288,7 +288,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install --yes \
             binutils coreutils desktop-file-utils fakeroot gettext gpg python3 \
             libgdk-pixbuf-2.0-dev patchelf squashfs-tools strace util-linux zsync \
-            zstd file tar
+            zstd file tar libgtk-4-common adwaita-icon-theme hicolor-icon-theme
       - name: Install checksum-pinned AppImage tools
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         shell: bash

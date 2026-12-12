@@ -1062,7 +1062,7 @@ namespace winrt::WaypointWindows::implementation
         if (!valid_response)
         {
             GameInstallationsStatusText().Text(Text(L"GameInstallationInvalidResponseStatus"));
-            return;
+            co_return;
         }
 
         m_updating_game_installations = true;
@@ -2144,7 +2144,7 @@ namespace winrt::WaypointWindows::implementation
         if (!valid_result)
         {
             CatalogOperationStatusText().Text(Text(L"CatalogRefreshInvalidResponseStatus"));
-            return;
+            co_return;
         }
         RefreshCatalogs();
         CatalogOperationStatusText().Text(FormatCount(Text(L"CatalogRefreshedStatus"), package_count));
@@ -2272,7 +2272,7 @@ namespace winrt::WaypointWindows::implementation
         if (!valid_result)
         {
             CatalogSearchStatusText().Text(Text(L"CatalogSearchInvalidResponseStatus"));
-            return;
+            co_return;
         }
         m_catalog_results = std::move(results);
         m_catalog_search_has_run = true;
@@ -7303,7 +7303,7 @@ namespace winrt::WaypointWindows::implementation
         if (m_pending_package_operations.empty())
         {
             PackageRecoveryStatusText().Text(Text(L"PackageRecoveryEmptyStatus"));
-            return;
+            co_return;
         }
         PackageRecoveryStatusText().Text(Text(L"PackageRecoveryPendingCountStatus") + L" "
             + to_hstring(m_pending_package_operations.size()));
@@ -8158,12 +8158,12 @@ namespace winrt::WaypointWindows::implementation
         if (malformed_response)
         {
             AppUpdateStatusText().Text(Text(L"AppUpdateCheckFailedStatus") + L" " + Text(L"AppUpdateMalformedResponseError"));
-            return;
+            co_return;
         }
         if (!error_message.empty())
         {
             AppUpdateStatusText().Text(Text(L"AppUpdateCheckFailedStatus") + L" " + error_message);
-            return;
+            co_return;
         }
         if (up_to_date)
         {
@@ -8172,7 +8172,7 @@ namespace winrt::WaypointWindows::implementation
             AppUpdateDetailsText().Text(L"");
             AppUpdateDetailsText().Visibility(Visibility::Collapsed);
             AppUpdateStatusText().Text(Text(L"AppUpdateUpToDateStatus"));
-            return;
+            co_return;
         }
         if (update_available)
         {
@@ -8181,7 +8181,7 @@ namespace winrt::WaypointWindows::implementation
             {
                 BeginAppUpdateStage(update.tag, true);
             }
-            return;
+            co_return;
         }
 
         m_availableAppUpdate.reset();
@@ -8349,18 +8349,18 @@ namespace winrt::WaypointWindows::implementation
         {
             auto const failure_status = automatic ? L"AppUpdateAutoStageFailedStatus" : L"AppUpdateStageFailedStatus";
             AppUpdateStatusText().Text(Text(failure_status) + L" " + Text(L"AppUpdateMalformedResponseError"));
-            return;
+            co_return;
         }
         if (!error_message.empty())
         {
             auto const failure_status = automatic ? L"AppUpdateAutoStageFailedStatus" : L"AppUpdateStageFailedStatus";
             AppUpdateStatusText().Text(Text(failure_status) + L" " + error_message);
-            return;
+            co_return;
         }
         if (staged_path.empty() || verified_hash.empty() || tag.empty())
         {
             AppUpdateStatusText().Text(Text(L"AppUpdateUnavailableStatus"));
-            return;
+            co_return;
         }
 
         m_availableAppUpdate.reset();

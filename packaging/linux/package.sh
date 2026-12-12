@@ -23,7 +23,7 @@ commit_sha="${WAYPOINT_COMMIT_SHA:-}"
 [[ -n "$output_dir" ]] || fail "WAYPOINT_OUTPUT_DIR is required"
 [[ "$commit_sha" =~ ^[0-9a-fA-F]{40}$ ]] || fail "WAYPOINT_COMMIT_SHA must be a full 40-character commit SHA"
 
-for tool in appimage-builder appimagetool ldd dpkg-query tar zstd sha256sum python3 awk sed sort find file readlink msgfmt gpg; do
+for tool in appimage-builder appimagetool ldd dpkg-query tar zstd sha256sum python3 awk sed sort find file readlink msgfmt glib-compile-schemas; do
   require_command "$tool"
 done
 [[ "$(uname -s)" == "Linux" ]] || fail "Linux packaging must run on a Linux GitHub-hosted runner"
@@ -114,18 +114,6 @@ DESKTOP
 # shellcheck disable=SC1091
 . /etc/os-release
 [[ "${ID:-}" == "ubuntu" ]] || fail "AppImage packaging currently requires an Ubuntu runner with signed Ubuntu apt repositories"
-codename="${VERSION_CODENAME:-}"
-[[ "$codename" =~ ^[a-z][a-z0-9-]*$ ]] || fail "could not read a valid Ubuntu VERSION_CODENAME"
-archive_keyring="/usr/share/keyrings/ubuntu-archive-keyring.gpg"
-[[ -s "$archive_keyring" ]] || fail "Ubuntu's host-verified archive keyring is missing: $archive_keyring"
-archive_key_fingerprint="F6ECB3762474EDA9D21B7022871920D1991BC93C"
-archive_key="$temp_dir/ubuntu-archive-signing-key.asc"
-gpg --batch --no-default-keyring --keyring "$archive_keyring" --export --armor "$archive_key_fingerprint" > "$archive_key"
-[[ -s "$archive_key" ]] || fail "could not export Ubuntu archive signing key $archive_key_fingerprint from the verified host keyring"
-exported_fingerprint="$(gpg --batch --show-keys --with-colons "$archive_key" | awk -F: '$1 == "fpr" { print $10; exit }')"
-[[ "$exported_fingerprint" == "$archive_key_fingerprint" ]] \
-  || fail "exported Ubuntu archive key fingerprint does not match the expected $archive_key_fingerprint"
-archive_key_url="file://$archive_key"
 appimage_runtime="${APPIMAGETOOL_RUNTIME_FILE:-}"
 [[ -s "$appimage_runtime" ]] || fail "APPIMAGETOOL_RUNTIME_FILE must point to the checksum-verified AppImage runtime"
 apprun_binary="${WAYPOINT_APPRUN_BINARY:-}"
@@ -168,9 +156,30 @@ grep -qx 'hicolor-icon-theme' "$dependency_packages" \
   || printf '%s\n' 'hicolor-icon-theme' >> "$dependency_packages"
 sort -u "$dependency_packages" -o "$dependency_packages"
 
+# Stage runtime files from the same signed Ubuntu packages used for linking.
+# Avoid a second package resolver and keep libc supplied by the host.
+runtime_files="$temp_dir/runtime-files.txt"
+while IFS= read -r package; do
+  dpkg-query -L "$package" > "$temp_dir/package-files.txt" || fail "missing runtime package: $package"
+  while IFS= read -r path; do
+    case "$path" in
+      /usr/lib/*|/usr/share/glib-2.0/schemas/*|/usr/share/icons/*|/usr/share/gtk-4.0/*|/usr/share/locale/*|/usr/share/doc/*/copyright)
+        if [[ -f "$path" || -L "$path" ]]; then
+          printf '%s\n' "${path#/}"
+        fi
+        ;;
+    esac
+  done < "$temp_dir/package-files.txt"
+done < "$dependency_packages" > "$runtime_files"
+sort -u "$runtime_files" -o "$runtime_files"
+[[ -s "$runtime_files" ]] || fail "no runtime files found"
+tar -C / --no-recursion -cf - -T "$runtime_files" | tar -C "$appdir" -xf -
+if [[ -d "$appdir/usr/share/glib-2.0/schemas" ]]; then
+  glib-compile-schemas "$appdir/usr/share/glib-2.0/schemas"
+fi
+
 recipe="$workdir/AppImageBuilder.yml"
-{
-  cat <<EOF
+cat > "$recipe" <<EOF
 version: 1
 AppDir:
   path: $appdir
@@ -181,32 +190,12 @@ AppDir:
     version: $version
     exec: usr/bin/waypoint
     exec_args: \$@
-  apt:
-    arch: amd64
-    sources:
-      - sourceline: 'deb [arch=amd64] https://archive.ubuntu.com/ubuntu/ $codename main restricted universe multiverse'
-        key_url: '$archive_key_url'
-      - sourceline: 'deb [arch=amd64] https://archive.ubuntu.com/ubuntu/ $codename-updates main restricted universe multiverse'
-        key_url: '$archive_key_url'
-      - sourceline: 'deb [arch=amd64] https://security.ubuntu.com/ubuntu/ $codename-security main restricted universe multiverse'
-        key_url: '$archive_key_url'
-    include:
-EOF
-  while IFS= read -r package; do
-    printf '      - %s\n' "$package"
-  done < "$dependency_packages"
-  cat <<'EOF'
-    exclude:
-      - libc6
   runtime:
     version: v2.0.0
-EOF
-  cat <<EOF
 AppImage:
   arch: x86_64
   file_name: Waypoint-linux-x86_64.AppImage
 EOF
-} > "$recipe"
 
 (
   cd -- "$workdir"
