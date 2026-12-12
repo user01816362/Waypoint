@@ -624,7 +624,6 @@ fn open_editor(
                 let allow_close = Rc::clone(&allow_close);
                 let window = window.clone();
                 let state_label = state_label.clone();
-                let raw = raw.clone();
                 let revision = Rc::clone(&revision);
                 let on_saved = Rc::clone(&on_saved);
                 move || match receiver.try_recv() {
@@ -643,7 +642,7 @@ fn open_editor(
                             {
                                 revision.set(returned_revision);
                             }
-                            *original.borrow_mut() = raw;
+                            original.borrow_mut().clone_from(&raw);
                             if let Some(state_label) = state_label.upgrade() {
                                 state_label.set_text(&gettext("Profile override saved"));
                             }

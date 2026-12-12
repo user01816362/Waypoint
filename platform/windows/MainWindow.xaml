@@ -254,7 +254,7 @@
                                 </StackPanel>
                                 <TextBlock x:Name="CatalogSearchStatusText" x:Uid="CatalogSearchStatusControl" Text="Search cached catalog metadata." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 <ListView x:Name="CatalogResultsList" x:Uid="CatalogResultsList" SelectionMode="Single" SelectionChanged="CatalogResultsList_SelectionChanged" MinHeight="200" />
-                                <TextBox x:Name="CatalogPackageDetailsText" x:Uid="CatalogPackageDetailsText" Text="Select a package to review its metadata." IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="250" MaxHeight="480" IsTextSelectionEnabled="True" />
+                                <TextBox x:Name="CatalogPackageDetailsText" x:Uid="CatalogPackageDetailsText" Text="Select a package to review its metadata." IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="250" MaxHeight="480" />
                                 <ComboBox x:Name="CatalogPackageVersionCombo" x:Uid="CatalogPackageVersionCombo" SelectionChanged="CatalogPackageVersion_SelectionChanged" IsEnabled="False" />
                                 <Button x:Name="DownloadCatalogPackageButton" x:Uid="DownloadCatalogPackageButton" Content="Download to profile" Click="DownloadCatalogPackage_Click" IsEnabled="False" HorizontalAlignment="Left" />
                                 <ProgressRing x:Name="CatalogPackageProgressRing" x:Uid="CatalogPackageProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
