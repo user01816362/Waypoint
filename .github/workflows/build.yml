@@ -343,10 +343,13 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ runner.os }}" == 'Linux' ]] && ! command -v rustup >/dev/null 2>&1; then
+            export RUSTUP_HOME="$HOME/.rustup" CARGO_HOME="$HOME/.cargo"
+            echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+            echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
             curl --fail --location --proto '=https' --tlsv1.2 https://sh.rustup.rs \
-              | sh -s -- -y --profile minimal
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            export PATH="$HOME/.cargo/bin:$PATH"
+              | HOME=/root sh -s -- -y --profile minimal --no-modify-path
+            echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+            export PATH="$CARGO_HOME/bin:$PATH"
           fi
           rustup toolchain install stable --profile minimal
           rustup default stable
@@ -366,7 +369,7 @@ jobs:
         run: cargo clippy --keep-going --locked --workspace --all-targets --target "${{ matrix.target }}" -- -D warnings
       - name: Test
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
-        run: cargo test --keep-going --no-fail-fast --locked --workspace --all-targets --target "${{ matrix.target }}"
+        run: cargo test --no-fail-fast --locked --workspace --all-targets --target "${{ matrix.target }}"
       - name: Check GTK 4 desktop shell
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && runner.os == 'Linux' }}
         run: cargo clippy --keep-going --locked -p waypoint-linux-shell --features native-ui --all-targets --target "${{ matrix.target }}" -- -D warnings

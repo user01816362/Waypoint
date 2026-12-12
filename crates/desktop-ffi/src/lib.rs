@@ -123,6 +123,25 @@ struct ProfileModUpdateRequest {
     expected_plan_sha256: String,
 }
 
+struct PackageTarget {
+    profile_id: ProfileId,
+    expected_revision: u64,
+    package_id: PackageId,
+    version: Version,
+}
+
+struct UpdateContext<'a> {
+    catalog_id: &'a CatalogId,
+    package_id: &'a PackageId,
+    entry: &'a ModEntry,
+    profile: &'a Profile,
+    package: Option<&'a PackageListing>,
+    source_available: bool,
+    source_enabled: bool,
+    freshness: &'a str,
+    resolver: &'a Result<waypoint_catalogs::ResolutionSnapshot, waypoint_catalogs::ResolutionError>,
+}
+
 #[derive(Serialize)]
 struct ReviewedCatalogInstallPlan<'a> {
     packages: &'a [CatalogInstallArtifact],
@@ -881,21 +900,21 @@ impl CatalogStore {
 
     fn profile_mod_update_candidate(
         &self,
-        catalog_id: &CatalogId,
-        package_id: &PackageId,
-        entry: &ModEntry,
-        profile: &Profile,
-        package: Option<&PackageListing>,
-        source_available: bool,
-        source_enabled: bool,
-        freshness: &str,
-        resolver: &Result<
-            waypoint_catalogs::ResolutionSnapshot,
-            waypoint_catalogs::ResolutionError,
-        >,
+        context: UpdateContext<'_>,
         include_plan_details: bool,
         resolved_plan: &mut Option<Vec<CatalogInstallArtifact>>,
     ) -> Value {
+        let UpdateContext {
+            catalog_id,
+            package_id,
+            entry,
+            profile,
+            package,
+            source_available,
+            source_enabled,
+            freshness,
+            resolver,
+        } = context;
         *resolved_plan = None;
         let base = |status: &str, freshness: &str| {
             json!({
@@ -1120,15 +1139,17 @@ impl CatalogStore {
                 updates.insert(
                     package_id.clone(),
                     self.profile_mod_update_candidate(
-                        &catalog_id,
-                        &package_id,
-                        entry,
-                        profile,
-                        package,
-                        source_available,
-                        source_enabled,
-                        freshness,
-                        &resolver,
+                        UpdateContext {
+                            catalog_id: &catalog_id,
+                            package_id: &package_id,
+                            entry,
+                            profile,
+                            package,
+                            source_available,
+                            source_enabled,
+                            freshness,
+                            resolver: &resolver,
+                        },
                         false,
                         &mut resolved_plan,
                     ),
@@ -1248,15 +1269,17 @@ impl CatalogStore {
                 .and_then(|packages| packages.get(&request.package_id).copied());
             let mut _listed_plan = None;
             let listed_candidate = self.profile_mod_update_candidate(
-                catalog_id,
-                &request.package_id,
-                original_entry,
-                profile,
-                package,
-                *source_available,
-                *source_enabled,
-                freshness,
-                &resolver,
+                UpdateContext {
+                    catalog_id,
+                    package_id: &request.package_id,
+                    entry: original_entry,
+                    profile,
+                    package,
+                    source_available: *source_available,
+                    source_enabled: *source_enabled,
+                    freshness,
+                    resolver: &resolver,
+                },
                 false,
                 &mut _listed_plan,
             );
@@ -1289,15 +1312,17 @@ impl CatalogStore {
             }
             let mut plan = None;
             let mut candidate = self.profile_mod_update_candidate(
-                catalog_id,
-                &request.package_id,
-                entry,
-                &simulated_profile,
-                package,
-                *source_available,
-                *source_enabled,
-                freshness,
-                &resolver,
+                UpdateContext {
+                    catalog_id,
+                    package_id: &request.package_id,
+                    entry,
+                    profile: &simulated_profile,
+                    package,
+                    source_available: *source_available,
+                    source_enabled: *source_enabled,
+                    freshness,
+                    resolver: &resolver,
+                },
                 true,
                 &mut plan,
             );
@@ -3913,10 +3938,12 @@ fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
             core,
             request_id,
             catalog_id.clone(),
-            package_id.clone(),
-            version.clone(),
-            profile_id.clone(),
-            *expected_revision,
+            PackageTarget {
+                package_id: package_id.clone(),
+                version: version.clone(),
+                profile_id: profile_id.clone(),
+                expected_revision: *expected_revision,
+            },
             expected_plan_sha256.clone(),
             *confirmed,
         );
@@ -3937,10 +3964,12 @@ fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
                 core,
                 request_id,
                 review_id,
-                profile_id,
-                expected_revision,
-                package_id,
-                version,
+                PackageTarget {
+                    profile_id,
+                    expected_revision,
+                    package_id,
+                    version,
+                },
                 confirmed,
             );
         }
@@ -4080,12 +4109,15 @@ fn dispatch_local_package_import(
     core: &CoreHandle,
     request_id: String,
     review_id: String,
-    profile_id: ProfileId,
-    expected_revision: u64,
-    package_id: PackageId,
-    version: Version,
+    target: PackageTarget,
     confirmed: bool,
 ) -> Vec<u8> {
+    let PackageTarget {
+        profile_id,
+        expected_revision,
+        package_id,
+        version,
+    } = target;
     if !confirmed {
         return local_package_import_error(
             core,
@@ -4398,13 +4430,16 @@ fn dispatch_catalog_package_download(
     core: &CoreHandle,
     request_id: String,
     catalog_id: CatalogId,
-    package_id: PackageId,
-    version: Version,
-    profile_id: ProfileId,
-    expected_revision: u64,
+    target: PackageTarget,
     expected_plan_sha256: String,
     confirmed: bool,
 ) -> Vec<u8> {
+    let PackageTarget {
+        profile_id,
+        expected_revision,
+        package_id,
+        version,
+    } = target;
     if !confirmed {
         return catalog_package_download_error(
             core,
