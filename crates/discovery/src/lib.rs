@@ -728,16 +728,13 @@ fn open_registry_lock(root: &Path) -> Result<File, DiscoveryError> {
     Ok(lock)
 }
 
-fn load_registry(
-    path: &Path,
-) -> Result<
-    (
-        BTreeMap<String, GameInstallation>,
-        Option<String>,
-        Option<[u8; 32]>,
-    ),
-    DiscoveryError,
-> {
+type LoadedRegistry = (
+    BTreeMap<String, GameInstallation>,
+    Option<String>,
+    Option<[u8; 32]>,
+);
+
+fn load_registry(path: &Path) -> Result<LoadedRegistry, DiscoveryError> {
     let Some(bytes) = read_registry_bytes(path)? else {
         return Ok((BTreeMap::new(), None, None));
     };
