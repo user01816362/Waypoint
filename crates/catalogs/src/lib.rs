@@ -474,7 +474,7 @@ impl CatalogFetcher {
         output: &mut W,
     ) -> Result<u64, CatalogFetchError> {
         validate_https_url(&artifact.download_url)?;
-        validate_sha256(&artifact.sha256)?;
+        validate_sha256(&artifact.sha256).map_err(CatalogError::Domain)?;
         if artifact.size_bytes == 0 || artifact.size_bytes > MAX_CATALOG_ARTIFACT_BYTES {
             return Err(
                 CatalogError::InvalidIndex("artifact size is outside the download limit").into(),
