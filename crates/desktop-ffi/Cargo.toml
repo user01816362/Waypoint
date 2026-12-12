@@ -13,7 +13,6 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 serde = { workspace = true }
 serde_json.workspace = true
 semver.workspace = true
-sha2.workspace = true
 waypoint-application = { path = "../application" }
 waypoint-catalogs = { path = "../catalogs" }
 waypoint-compatibility = { path = "../compatibility" }

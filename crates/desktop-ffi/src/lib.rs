@@ -23,7 +23,6 @@ use std::{
 use semver::Version as SemverVersion;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use waypoint_application::OnboardingRecord;
 use waypoint_catalogs::{
     CacheFreshness, CatalogFetcher, CatalogIndex, CatalogManager, CatalogOrigin, CatalogSource,
@@ -149,7 +148,7 @@ fn catalog_install_plan_sha256(
     };
     let bytes =
         serde_json::to_vec(&reviewed).map_err(|_| "update plan cannot be encoded".to_owned())?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(waypoint_packages::sha256_hex(&bytes))
 }
 
 fn catalog_install_plan_preview(plan: &[CatalogInstallArtifact], profile: &Profile) -> Value {
@@ -5112,7 +5111,7 @@ fn profile_id_from_name(
     let scope_suffix = if matches!(target, ProfileTarget::Unassigned) {
         String::new()
     } else {
-        let digest = format!("{:x}", Sha256::digest(target.selection_key().as_bytes()));
+        let digest = waypoint_packages::sha256_hex(target.selection_key().as_bytes());
         format!("-{}", &digest[..16])
     };
     let mut duplicate_index = 1_u64;

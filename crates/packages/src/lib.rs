@@ -1605,8 +1605,13 @@ fn to_hex(bytes: &[u8]) -> String {
     text
 }
 
+/// Return a lowercase SHA-256 digest for package and review identifiers.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    to_hex(&Sha256::digest(bytes))
+}
+
 fn version_key(version: &str) -> String {
-    to_hex(&Sha256::digest(version.as_bytes()))
+    sha256_hex(version.as_bytes())
 }
 
 fn new_operation_id() -> String {
@@ -1827,7 +1832,7 @@ mod tests {
         let root = temp_dir("catalog-stream");
         let store = PackageStore::open(root.join("managed")).expect("open store");
         let archive = make_zip(&[("Assets/mod.json", b"{\"enabled\":true}")]);
-        let expected_sha256 = format!("{:x}", Sha256::digest(&archive));
+        let expected_sha256 = sha256_hex(&archive);
         let (package_id, version) = identity();
 
         let staged = store
@@ -1878,7 +1883,7 @@ mod tests {
         let root = temp_dir("catalog-integrity");
         let store = PackageStore::open(root.join("managed")).expect("open store");
         let archive = make_zip(&[("mod.json", b"safe")]);
-        let expected_sha256 = format!("{:x}", Sha256::digest(&archive));
+        let expected_sha256 = sha256_hex(&archive);
         let (package_id, version) = identity();
 
         let too_short = store.stage_catalog_download(

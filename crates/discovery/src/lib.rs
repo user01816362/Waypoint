@@ -1235,7 +1235,7 @@ mod tests {
 
         let persisted =
             InstallationRegistry::open(root.join("data")).expect("reload verified identity");
-        assert_eq!(persisted.list(), [identified.clone()]);
+        assert_eq!(persisted.list(), [identified]);
 
         let mut registry = persisted;
         let rediscovered = registry
@@ -1286,7 +1286,7 @@ mod tests {
             .expect("record provider observation");
         assert_eq!(discovered.len(), 1);
         let installation = &discovered[0];
-        assert!(validate_record(&installation).is_ok());
+        assert!(validate_record(installation).is_ok());
         assert_ne!(
             installation.id,
             installation_id("steam", &installation.path)
