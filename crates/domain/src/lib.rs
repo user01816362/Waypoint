@@ -90,18 +90,13 @@ identifier_type!(GameId, "game");
 
 /// Profile ownership is independent from runtime compatibility. Installation
 /// scope is the safe default until a verified game identity can be matched.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ProfileTarget {
+    #[default]
     Unassigned,
     Installation { installation_id: String },
     Game { game_id: GameId },
-}
-
-impl Default for ProfileTarget {
-    fn default() -> Self {
-        Self::Unassigned
-    }
 }
 
 impl ProfileTarget {

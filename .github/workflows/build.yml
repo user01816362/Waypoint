@@ -280,7 +280,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install --yes pkg-config libgtk-4-dev libadwaita-1-dev
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes build-essential pkg-config libgtk-4-dev libadwaita-1-dev
       - name: Install Linux package and localization tools
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         run: |
