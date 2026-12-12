@@ -686,18 +686,16 @@ fn pending_shared_branches(
                 "shared profile snapshot failed its integrity check".into(),
             ));
         }
-        if hash != baseline_profile_sha256 {
-            if !hashes.contains(&hash) {
-                if branches.len() >= MAX_SYNC_CONFLICT_BRANCHES {
-                    return Err(ProfileStoreError::CorruptStore(
-                        "too many concurrent shared profile branches need review".into(),
-                    ));
-                }
-                hashes.push(hash);
-                branches.push(SharedProfileBranch {
-                    profile: snapshot.profile,
-                });
+        if hash != baseline_profile_sha256 && !hashes.contains(&hash) {
+            if branches.len() >= MAX_SYNC_CONFLICT_BRANCHES {
+                return Err(ProfileStoreError::CorruptStore(
+                    "too many concurrent shared profile branches need review".into(),
+                ));
             }
+            hashes.push(hash);
+            branches.push(SharedProfileBranch {
+                profile: snapshot.profile,
+            });
         }
     }
     Ok(PendingSharedSnapshots {

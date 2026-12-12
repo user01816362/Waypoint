@@ -251,9 +251,9 @@ impl InstallationRegistry {
         ensure_real_directory(&root)?;
         let file = root.join("installations.json");
         let lock = open_registry_lock(&root)?;
-        lock.lock_shared()?;
+        FileExt::lock_shared(&lock)?;
         let loaded = load_registry(&file);
-        lock.unlock()?;
+        FileExt::unlock(&lock)?;
         let (installations, selected_installation_id, file_digest) = loaded?;
         Ok(Self {
             root,
@@ -284,9 +284,9 @@ impl InstallationRegistry {
     pub fn reload(&mut self) -> Result<(), DiscoveryError> {
         self.ensure_available()?;
         let lock = open_registry_lock(&self.root)?;
-        lock.lock_shared()?;
+        FileExt::lock_shared(&lock)?;
         let loaded = load_registry(&self.file);
-        lock.unlock()?;
+        FileExt::unlock(&lock)?;
         let (installations, selected_installation_id, file_digest) = loaded?;
         self.installations = installations;
         self.selected_installation_id = selected_installation_id;
@@ -658,7 +658,7 @@ impl InstallationRegistry {
             Ok(_) => {}
         }
         let lock = open_registry_lock(&self.root)?;
-        lock.lock()?;
+        FileExt::lock(&lock)?;
         let current_digest =
             read_registry_bytes(&self.file)?.map(|bytes| <[u8; 32]>::from(Sha256::digest(bytes)));
         if current_digest != self.file_digest {
@@ -744,6 +744,7 @@ fn load_registry(
     let schema_version = serde_json::from_slice::<serde_json::Value>(&bytes)?
         .get("schema_version")
         .and_then(serde_json::Value::as_u64)
+        .and_then(|version| u32::try_from(version).ok())
         .ok_or(DiscoveryError::UnsafeRegistry)?;
     let (records, selected_installation_id) = match schema_version {
         1 => migrate_v1(serde_json::from_slice::<RegistryFileV1>(&bytes)?)?,

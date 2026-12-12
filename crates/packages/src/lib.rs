@@ -344,7 +344,6 @@ impl PackageStore {
                 .map_err(|error| PackageError::DownloadFailed(error.to_string()))?;
             bounded_writer.flush()?;
             let streamed_bytes = bounded_writer.bytes_written();
-            drop(bounded_writer);
             archive_file.sync_all()?;
 
             let actual_bytes = archive_file.metadata()?.len();
