@@ -339,6 +339,7 @@ jobs:
           echo "WAYPOINT_APPRUN_BINARY=$asset_dir/AppRun-Release-x86_64" >> "$GITHUB_ENV"
           echo "WAYPOINT_APPRUN_HOOKS=$asset_dir/libapprun_hooks-Release-x86_64.so" >> "$GITHUB_ENV"
       - name: Install current stable Rust toolchain
+        id: toolchain
         shell: bash
         run: |
           if [[ "${{ runner.os }}" == 'Linux' ]] && ! command -v rustup >/dev/null 2>&1; then
@@ -361,9 +362,14 @@ jobs:
       - name: Format check
         run: cargo fmt --all --check
       - name: Lint
-        run: cargo clippy --locked --workspace --all-targets --target "${{ matrix.target }}" -- -D warnings
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: cargo clippy --keep-going --locked --workspace --all-targets --target "${{ matrix.target }}" -- -D warnings
       - name: Test
-        run: cargo test --locked --workspace --all-targets --target "${{ matrix.target }}"
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: cargo test --keep-going --no-fail-fast --locked --workspace --all-targets --target "${{ matrix.target }}"
+      - name: Check GTK 4 desktop shell
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && runner.os == 'Linux' }}
+        run: cargo clippy --keep-going --locked -p waypoint-linux-shell --features native-ui --all-targets --target "${{ matrix.target }}" -- -D warnings
       - name: Build release artifacts
         env:
           WAYPOINT_BUILD_RUN_NUMBER: ${{ needs.release-preflight.outputs.publish_packages == 'true' && github.run_number || '' }}
@@ -407,9 +413,6 @@ jobs:
             /p:AppxPackage=false /p:WindowsPackageType=None `
             "/p:WaypointRustLibrary=$rustLibrary"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Check GTK 4 desktop shell
-        if: runner.os == 'Linux'
-        run: cargo clippy --locked -p waypoint-linux-shell --features native-ui --all-targets --target "${{ matrix.target }}" -- -D warnings
       - name: Build GTK 4 desktop shell
         if: runner.os == 'Linux'
         env:

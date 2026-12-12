@@ -3422,7 +3422,7 @@ impl CoreState {
                         "name": profile.name,
                         "target": profile.target,
                         "target_display_name": target_display_name,
-                        "revision": revision,
+                        "revision": profile.revision,
                         "installed_package_count": profile.installed_package_count,
                         "enabled_package_count": profile.enabled_package_count,
                         "is_active": profile.is_active
