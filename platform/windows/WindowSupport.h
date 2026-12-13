@@ -1,0 +1,458 @@
+#pragma once
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.Storage.h>
+#include <winrt/Microsoft.UI.Text.h>
+#include <winrt/Microsoft.Windows.ApplicationModel.Resources.h>
+#include "MainWindow.xaml.h"
+#include "NativeFileDialogs.h"
+#include <chrono>
+#include <array>
+#include <cmath>
+#include <ctime>
+#include <map>
+#include <set>
+#include <cwctype>
+#include <iomanip>
+#include <limits>
+#include <sstream>
+#include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Windows.System.h>
+
+using namespace winrt;
+using namespace winrt::Windows::Data::Json;
+using namespace winrt::Windows::Foundation;
+using namespace winrt::Microsoft::UI::Xaml;
+using namespace winrt::Microsoft::UI::Xaml::Automation;
+using namespace winrt::Microsoft::UI::Xaml::Controls;
+using namespace winrt::Microsoft::Windows::ApplicationModel::Resources;
+
+namespace waypoint_window_support
+{
+    inline std::wstring SearchKey(hstring const& input)
+    {
+        std::wstring text(input);
+        std::transform(text.begin(), text.end(), text.begin(), [](wchar_t value)
+        {
+            return static_cast<wchar_t>(std::towlower(value));
+        });
+        auto const begin = text.find_first_not_of(L" \t\r\n");
+        if (begin == std::wstring::npos) return {};
+        return text.substr(begin, text.find_last_not_of(L" \t\r\n") - begin + 1);
+    }
+
+    inline constexpr std::array<std::pair<wchar_t const*, wchar_t const*>, 6> NavigationShortcutActions{{
+        { L"open-library", L"library" },
+        { L"open-profiles", L"profiles" },
+        { L"open-mods", L"mods" },
+        { L"open-configuration", L"configuration" },
+        { L"open-activity", L"activity" },
+        { L"open-settings", L"settings" },
+    }};
+
+    inline std::optional<std::pair<std::wstring, std::wstring>> FindNavigationShortcutConflict(
+        JsonObject const& shortcuts)
+    {
+        std::map<std::wstring, std::wstring> assigned;
+        for (auto const& [action, page] : NavigationShortcutActions)
+        {
+            auto const action_value = shortcuts.GetNamedValue(action, nullptr);
+            if (!action_value || action_value.ValueType() != JsonValueType::Object)
+            {
+                continue;
+            }
+            auto const entry = action_value.GetObject();
+            auto const key = entry.GetNamedString(L"key", L"");
+            if (key.empty())
+            {
+                continue;
+            }
+            std::wstring normalized_key(key);
+            std::transform(normalized_key.begin(), normalized_key.end(), normalized_key.begin(),
+                [](wchar_t value) { return static_cast<wchar_t>(std::towlower(value)); });
+            std::vector<std::wstring> modifiers;
+            auto const modifiers_value = entry.GetNamedValue(L"modifiers", nullptr);
+            if (modifiers_value && modifiers_value.ValueType() == JsonValueType::Array)
+            {
+                auto const values = modifiers_value.GetArray();
+                for (std::uint32_t index = 0; index < values.Size(); ++index)
+                {
+                    if (values.GetAt(index).ValueType() == JsonValueType::String)
+                    {
+                        modifiers.emplace_back(values.GetStringAt(index));
+                    }
+                }
+            }
+            std::sort(modifiers.begin(), modifiers.end());
+            std::wstring signature = normalized_key;
+            for (auto const& modifier : modifiers)
+            {
+                signature.push_back(L'+');
+                signature.append(modifier);
+            }
+            auto const [previous, inserted] = assigned.emplace(std::move(signature), page);
+            if (!inserted)
+            {
+                return std::pair{ previous->second, std::wstring(page) };
+            }
+        }
+        return std::nullopt;
+    }
+
+    inline JsonObject StringCommand(hstring const& type, wchar_t const* key, hstring const& value)
+    {
+        JsonObject command;
+        command.Insert(L"type", JsonValue::CreateStringValue(type));
+        command.Insert(key, JsonValue::CreateStringValue(value));
+        return command;
+    }
+
+    inline std::string Utf8(hstring const& value)
+    {
+        if (value.empty())
+        {
+            return {};
+        }
+        auto const required = WideCharToMultiByte(
+            CP_UTF8, WC_ERR_INVALID_CHARS, value.c_str(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        if (required <= 0)
+        {
+            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedValueCannotBeEncoded"));
+        }
+        std::string result(static_cast<std::size_t>(required), '\0');
+        auto const written = WideCharToMultiByte(
+            CP_UTF8, WC_ERR_INVALID_CHARS, value.c_str(), static_cast<int>(value.size()), result.data(), required, nullptr, nullptr);
+        if (written != required)
+        {
+            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedValueCannotBeEncoded"));
+        }
+        return result;
+    }
+
+    inline hstring FromUtf8(std::string_view value)
+    {
+        if (value.empty())
+        {
+            return {};
+        }
+        auto const required = MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0);
+        if (required <= 0)
+        {
+            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileIsNotValidUtf8"));
+        }
+        std::wstring result(static_cast<std::size_t>(required), L'\0');
+        auto const written = MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), required);
+        if (written != required)
+        {
+            throw hresult_error(HRESULT_FROM_WIN32(GetLastError()), winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileIsNotValidUtf8"));
+        }
+        return hstring(result);
+    }
+
+    inline std::optional<JsonArray> TryGetArray(JsonObject const& object, wchar_t const* name)
+    {
+        auto const value = object.GetNamedValue(name, nullptr);
+        if (!value || value.ValueType() != JsonValueType::Array)
+        {
+            return std::nullopt;
+        }
+        return value.GetArray();
+    }
+
+    inline JsonObject TryGetObject(JsonObject const& object, wchar_t const* name)
+    {
+        auto const value = object.GetNamedValue(name, nullptr);
+        if (!value || value.ValueType() != JsonValueType::Object)
+        {
+            return nullptr;
+        }
+        return value.GetObject();
+    }
+
+    inline std::optional<hstring> TryGetString(JsonObject const& object, wchar_t const* name)
+    {
+        auto const value = object.GetNamedValue(name, nullptr);
+        if (!value || value.ValueType() != JsonValueType::String)
+        {
+            return std::nullopt;
+        }
+        return value.GetString();
+    }
+
+    inline std::optional<std::uint64_t> TryGetUnsigned(JsonObject const& object, wchar_t const* name)
+    {
+        auto const value = object.GetNamedValue(name, nullptr);
+        if (!value || value.ValueType() != JsonValueType::Number)
+        {
+            return std::nullopt;
+        }
+        auto const number = value.GetNumber();
+        if (!std::isfinite(number) || number < 0.0
+            || std::floor(number) != number
+            || number >= static_cast<double>(std::numeric_limits<std::int64_t>::max()))
+        {
+            return std::nullopt;
+        }
+        return static_cast<std::uint64_t>(number);
+    }
+
+    inline bool TryGetNullableUnsigned(
+        JsonObject const& object,
+        wchar_t const* name,
+        std::optional<std::uint64_t>& result)
+    {
+        auto const value = object.GetNamedValue(name, nullptr);
+        if (!value)
+        {
+            return false;
+        }
+        if (value.ValueType() == JsonValueType::Null)
+        {
+            result.reset();
+            return true;
+        }
+        result = TryGetUnsigned(object, name);
+        return result.has_value();
+    }
+
+    inline hstring FormatCount(hstring const& format, std::uint64_t count)
+    {
+        auto formatted = std::wstring(format);
+        auto const placeholder = std::wstring(L"{count}");
+        auto const value = std::wstring(to_hstring(count));
+        std::size_t position{};
+        while ((position = formatted.find(placeholder, position)) != std::wstring::npos)
+        {
+            formatted.replace(position, placeholder.size(), value);
+            position += value.size();
+        }
+        return hstring(formatted);
+    }
+
+    inline std::optional<std::uint64_t> TryGetPositiveInteger(JsonObject const& object, wchar_t const* name)
+    {
+        auto const value = object.GetNamedValue(name, nullptr);
+        if (!value || value.ValueType() != JsonValueType::Number)
+        {
+            return std::nullopt;
+        }
+        auto const number = value.GetNumber();
+        if (!std::isfinite(number) || number <= 0.0 || std::floor(number) != number
+            || number >= static_cast<double>(std::numeric_limits<std::int64_t>::max()))
+        {
+            return std::nullopt;
+        }
+        return static_cast<std::uint64_t>(number);
+    }
+
+    inline std::optional<std::uint64_t> TryGetNonnegativeInteger(JsonObject const& object, wchar_t const* name)
+    {
+        auto const value = object.GetNamedValue(name, nullptr);
+        if (!value || value.ValueType() != JsonValueType::Number)
+        {
+            return std::nullopt;
+        }
+        auto const number = value.GetNumber();
+        if (!std::isfinite(number) || number < 0.0 || std::floor(number) != number
+            || number >= static_cast<double>(std::numeric_limits<std::int64_t>::max()))
+        {
+            return std::nullopt;
+        }
+        return static_cast<std::uint64_t>(number);
+    }
+
+    struct CatalogPackageDownloadResult
+    {
+        std::uint64_t revision{};
+        std::uint64_t package_count{};
+        std::uint64_t downloaded_count{};
+        std::uint64_t reused_count{};
+        bool cleanup_pending{};
+    };
+
+    struct ReviewedProfileModArtifact
+    {
+        std::string filename;
+        std::uint64_t size_bytes{};
+        std::string sha256;
+    };
+
+    struct ReviewedProfileModPlanPackage
+    {
+        std::string catalog_id;
+        std::string package_id;
+        std::string version;
+        std::string action;
+        std::optional<std::string> previous_version;
+        std::vector<std::string> dependencies;
+        bool enabled{};
+        ReviewedProfileModArtifact artifact;
+    };
+
+    struct ReviewedProfileModUpdate
+    {
+        std::string catalog_id;
+        std::string package_id;
+        std::string current_version;
+        std::string candidate_version;
+        std::string status;
+        std::string plan_sha256;
+        std::string reason_code;
+        std::vector<ReviewedProfileModPlanPackage> plan_packages;
+    };
+
+    inline std::optional<CatalogPackageDownloadResult> TryParseCatalogPackageDownloadResult(
+        JsonObject const& result,
+        std::string const& expected_profile_id,
+        std::string const& expected_package_id,
+        std::string const& expected_version,
+        std::uint64_t expected_revision)
+    {
+        auto const profile_id = TryGetString(result, L"profile_id");
+        auto const package_id = TryGetString(result, L"root_package_id");
+        auto const version = TryGetString(result, L"root_version");
+        auto const revision = TryGetNonnegativeInteger(result, L"revision");
+        auto const package_count = TryGetPositiveInteger(result, L"package_count");
+        auto const downloaded_count = TryGetNonnegativeInteger(result, L"downloaded_count");
+        auto const reused_count = TryGetNonnegativeInteger(result, L"reused_count");
+        auto const cleanup_pending = result.GetNamedValue(L"cleanup_pending", nullptr);
+        auto const game_files_modified = result.GetNamedValue(L"game_files_modified", nullptr);
+        auto const modded_launch_available = result.GetNamedValue(L"modded_launch_available", nullptr);
+        if (!profile_id || Utf8(*profile_id) != expected_profile_id
+            || !package_id || Utf8(*package_id) != expected_package_id
+            || !version || Utf8(*version) != expected_version
+            || !revision || *revision <= expected_revision
+            || !package_count || !downloaded_count || !reused_count
+            || *downloaded_count > *package_count
+            || *reused_count != *package_count - *downloaded_count
+            || !cleanup_pending || cleanup_pending.ValueType() != JsonValueType::Boolean
+            || !game_files_modified || game_files_modified.ValueType() != JsonValueType::Boolean
+            || game_files_modified.GetBoolean()
+            || !modded_launch_available || modded_launch_available.ValueType() != JsonValueType::Boolean
+            || modded_launch_available.GetBoolean())
+        {
+            return std::nullopt;
+        }
+        return CatalogPackageDownloadResult{
+            *revision,
+            *package_count,
+            *downloaded_count,
+            *reused_count,
+            cleanup_pending.GetBoolean()
+        };
+    }
+
+    inline bool IsSha256Hex(std::string_view value)
+    {
+        return value.size() == 64
+            && std::all_of(value.begin(), value.end(), [](unsigned char ch)
+            {
+                return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+            });
+    }
+
+    inline bool IsTrustedGithubReleaseUrl(std::wstring_view value)
+    {
+        inline constexpr std::wstring_view scheme = L"https://";
+        if (!value.starts_with(scheme))
+        {
+            return false;
+        }
+        auto const authority_and_path = value.substr(scheme.size());
+        auto const path_separator = authority_and_path.find(L'/');
+        if (path_separator == std::wstring_view::npos
+            || authority_and_path.substr(0, path_separator) != L"github.com"
+            || path_separator + 1 >= authority_and_path.size())
+        {
+            return false;
+        }
+        return std::all_of(value.begin(), value.end(), [](wchar_t character)
+        {
+            return character >= 0x21 && character <= 0x7e
+                && character != L'\\' && character != L'#';
+        });
+    }
+
+    inline constexpr std::uint32_t LocalPackagePreviewEntryLimit = 200;
+    inline constexpr std::size_t MaxProfileConfigBytes = 1024U * 1024U;
+
+    inline std::wstring FormatUtcTimestamp(std::uint64_t seconds)
+    {
+        if (seconds > 253402300799ULL)
+        {
+            return {};
+        }
+        auto const time = static_cast<std::time_t>(seconds);
+        std::tm utc{};
+        if (gmtime_s(&utc, &time) != 0)
+        {
+            return {};
+        }
+        std::wostringstream formatted;
+        formatted << std::put_time(&utc, L"%Y-%m-%d %H:%M UTC");
+        return formatted.str();
+    }
+
+    inline std::string ReadTextFile(hstring const& path)
+    {
+        inline constexpr std::uintmax_t maximum_size = 8 * 1024 * 1024;
+        std::error_code error;
+        auto const size = std::filesystem::file_size(std::filesystem::path(path.c_str()), error);
+        if (error || size > maximum_size)
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeReadOrIs"));
+        }
+        std::ifstream file(std::filesystem::path(path.c_str()), std::ios::binary);
+        if (!file)
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeOpened"));
+        }
+        std::string bytes(static_cast<std::size_t>(size), '\0');
+        if (!bytes.empty() && !file.read(bytes.data(), static_cast<std::streamsize>(bytes.size())))
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeRead"));
+        }
+        return bytes;
+    }
+
+    inline void WriteTextFile(hstring const& path, std::string_view contents)
+    {
+        inline constexpr std::size_t maximum_size = 15 * 1024 * 1024;
+        if (contents.size() > maximum_size)
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheExportedDataExceedsTheSupportedFileSize"));
+        }
+        std::ofstream file(std::filesystem::path(path.c_str()), std::ios::binary | std::ios::trunc);
+        if (!file || (!contents.empty() && !file.write(contents.data(), static_cast<std::streamsize>(contents.size()))))
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeWritten"));
+        }
+        file.flush();
+        if (!file)
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeSavedCompletely"));
+        }
+    }
+
+    inline std::string ProfileIdForImport(std::uint64_t value)
+    {
+        return "imported-" + std::to_string(value);
+    }
+
+    inline bool IsRightToLeftLanguage(std::wstring_view locale)
+    {
+        auto const separator = locale.find_first_of(L"-_");
+        auto const language = locale.substr(0, separator);
+        return language == L"ar" || language == L"he" || language == L"fa" || language == L"ur";
+    }
+
+    inline bool SystemLanguageIsRightToLeft()
+    {
+        auto const language_id = GetUserDefaultUILanguage();
+        auto const primary = PRIMARYLANGID(language_id);
+        return primary == LANG_ARABIC || primary == LANG_HEBREW || primary == LANG_PERSIAN || primary == LANG_URDU;
+    }
+}

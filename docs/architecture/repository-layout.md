@@ -42,3 +42,19 @@ The root `Cargo.toml` is a virtual workspace manifest, so it intentionally has n
 - Overlay code owns presentation/state only, not catalogs, installation, profile storage, or desktop navigation.
 - Create a crate only for a stable interface, dependency boundary, or separately built artifact. Keep research reports/downloads outside this repository.
 - Keep Rust source under its Cargo package (`crates/<name>/src` or `platform/linux/src`); never maintain a duplicate root source tree.
+
+## Finding a feature
+
+| Change | Shared Rust | Linux | macOS | Windows |
+| --- | --- | --- | --- | --- |
+| Game library | `discovery`, `desktop-ffi/src/workspace/library.rs` | `library/` | `Library/` | `Library/` |
+| Profile selection and sync | `profiles`, `desktop-ffi/src/workspace/profiles.rs` | `profiles/` | `Profiles/` | `Profiles/` |
+| Import and installed mods | `packages`, `desktop-ffi/src/workspace/local_import.rs` | `local_packages/` | `Mods/` | `Mods/` |
+| Catalog search and installs | `catalogs`, `desktop-ffi/src/catalog/` | `catalogs/` | `Catalogs/` | `Catalogs/` |
+| Configuration | `desktop-ffi/src/config_fields.rs` | `configuration/` | `Configuration/` | `Configuration/` |
+| Preferences and updates | `settings`, `updates` | `settings/` | `Settings/` | `Settings/` |
+| History and diagnostics | `diagnostics`, `desktop-ffi/src/protocol/activity.rs` | `activity/` | `Activity/` | `Activity/` |
+
+Shared paths start in `crates/`. The native source roots are `platform/linux/src/`, `platform/macos/Sources/Waypoint/` and `platform/windows/`. Rust command definitions live in `desktop-ffi/src/protocol/messages.rs`. Swift bridge calls live in `Bridge/` and stored application state in `Navigation/ShellModel.swift`.
+
+Register new GTK sources in `platform/linux/po/POTFILES.in`. SwiftPM discovers Swift files beneath the target directory. Give Swift sources unique filenames throughout the target. Register Windows translation units in `WaypointWindows.vcxproj` with unique object names. Only `MainWindow.xaml.cpp` includes the generated window implementation.

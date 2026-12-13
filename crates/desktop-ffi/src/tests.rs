@@ -1,0 +1,542 @@
+mod catalog;
+
+use super::*;
+use waypoint_application::OnboardingStep;
+use waypoint_catalogs::{
+    CATALOG_SCHEMA_VERSION, DownloadArtifact, GameTarget, PackageDependency, PackageListing,
+    PackageRelease, TargetArchitecture, TargetOperatingSystem,
+};
+use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
+#[test]
+fn abi_version_is_explicit_and_stable() {
+    assert_eq!(waypoint_core_abi_version(), 6);
+}
+
+#[test]
+fn profile_names_generate_safe_ids() {
+    let root = test_root("profile-name");
+    let store = FileProfileStore::open(&root).unwrap();
+    let parse = |name| profile_id_from_name(name, &ProfileTarget::Unassigned, &store);
+    assert_eq!(parse("My Profile").unwrap().as_str(), "my-profile");
+    assert!(parse("---").is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn empty_onboarding_is_initialized_for_each_data_root() {
+    let root = std::env::temp_dir().join(format!(
+        "waypoint-ffi-test-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let state = CoreState::open(root.clone()).unwrap();
+    assert_eq!(state.onboarding.step, OnboardingStep::Welcome);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn legacy_game_selection_migrates_to_installation_selection_without_claiming_completion() {
+    let root = test_root("onboarding-v1-migration");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("onboarding.json");
+    fs::write(
+        &path,
+        br#"{"schema_version":1,"status":"complete","step":"ready","selected_game":"legacy-game","selected_profile":"default","setup_reviewed":true}"#,
+    )
+    .unwrap();
+
+    let migrated = load_onboarding(&path).expect("migrate legacy setup state");
+    assert_eq!(
+        migrated.status,
+        waypoint_application::OnboardingStatus::InProgress
+    );
+    assert_eq!(migrated.step, OnboardingStep::GameSelection);
+    assert_eq!(migrated.selected_installation_id, None);
+    assert_eq!(migrated.selected_profile, None);
+    migrated.validate().expect("migrated record is valid");
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn successful_profile_changes_are_listed_and_persisted_as_activity() {
+    let root = std::env::temp_dir().join(format!(
+        "waypoint-activity-test-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let manager = ManagerClient::open(&root).unwrap();
+
+    manager
+        .request(json!({"type": "create-profile", "name": "Primary"}))
+        .unwrap();
+    let events = manager
+        .request(json!({"type": "list-recent-activity", "limit": 10}))
+        .unwrap();
+    let events = events.as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["code"], "profile_created");
+
+    drop(manager);
+    let reopened = ManagerClient::open(&root).unwrap();
+    let events = reopened
+        .request(json!({"type": "list-recent-activity", "limit": 10}))
+        .unwrap();
+    assert_eq!(events[0]["code"], "profile_created");
+
+    reopened
+        .request(json!({"type":"clear-recent-activity"}))
+        .unwrap();
+    let events = reopened
+        .request(json!({"type":"list-recent-activity","limit":10}))
+        .unwrap();
+    assert_eq!(events, json!([]));
+    drop(reopened);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn opening_mods_reuses_a_default_without_assigning_another_games_mods() {
+    let root = test_root("mods-workspace");
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    for game in ["first", "second"] {
+        let path = root.join(game);
+        fs::create_dir_all(&path).unwrap();
+        let installation = manager
+            .request(json!({"type":"add-game-installation","path":path}))
+            .unwrap();
+        manager
+            .request(
+                json!({"type":"select-game-installation","installation_id":installation["id"]}),
+            )
+            .unwrap();
+        let profiles = manager.request(json!({"type":"open-mods"})).unwrap();
+        let repeated = manager.request(json!({"type":"open-mods"})).unwrap();
+        assert_eq!(profiles, repeated);
+        let mut current = profiles
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["is_current"] == true);
+        let active = current.next().unwrap();
+        assert_eq!(active["target"]["installation_id"], installation["id"]);
+        assert!(current.next().is_none());
+    }
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn profiles_and_active_selection_are_scoped_to_the_selected_installation() {
+    let root = test_root("profile-installation-scope");
+    let game_a = root.join("games/game-a");
+    let game_b = root.join("games/game-b");
+    fs::create_dir_all(&game_a).unwrap();
+    fs::create_dir_all(&game_b).unwrap();
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    let installation_a = manager
+        .request(json!({
+            "type":"add-game-installation",
+            "path":game_a.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_b = manager
+        .request(json!({
+            "type":"add-game-installation",
+            "path":game_b.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_a_id = installation_a["id"].as_str().unwrap();
+    let installation_b_id = installation_b["id"].as_str().unwrap();
+
+    manager
+        .request(json!({
+            "type":"select-game-installation",
+            "installation_id":installation_a_id
+        }))
+        .unwrap();
+    let profile_a = manager
+        .request(json!({"type":"create-profile","name":"Shared setup"}))
+        .unwrap();
+    manager
+        .request(json!({
+            "type":"select-game-installation",
+            "installation_id":installation_b_id
+        }))
+        .unwrap();
+    let profile_b = manager
+        .request(json!({"type":"create-profile","name":"Shared setup"}))
+        .unwrap();
+
+    assert_ne!(profile_a["profile_id"], profile_b["profile_id"]);
+    assert_eq!(profile_a["target"]["installation_id"], installation_a_id);
+    assert_eq!(profile_b["target"]["installation_id"], installation_b_id);
+    let profiles = manager.request(json!({"type":"list-profiles"})).unwrap();
+    let rows = profiles.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["is_active"] == true));
+
+    let scoped = manager.request(json!({"type":"open-mods"})).unwrap();
+    assert_eq!(scoped, profiles);
+    let current: Vec<_> = rows
+        .iter()
+        .filter(|row| row["is_current"] == true)
+        .collect();
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0]["id"], profile_b["profile_id"]);
+
+    let moved = manager
+        .request(json!({
+            "type":"set-profile-target",
+            "profile_id":profile_a["profile_id"],
+            "target":{"kind":"unassigned"},
+            "expected_revision":1,
+            "confirmed":true
+        }))
+        .unwrap();
+    assert_eq!(moved["revision"], 2);
+    assert_eq!(moved["target"]["kind"], "unassigned");
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn local_package_review_import_profile_edits_and_removal_preserve_store_history() {
+    let root = test_root("local-package-lifecycle");
+    fs::create_dir_all(&root).unwrap();
+    let archive_path = root.join("sample-mod.zip");
+    write_test_zip(&archive_path);
+    let data_root = root.join("app-data");
+    let manager = ManagerClient::open(&data_root).unwrap();
+    manager
+        .request(json!({"type":"create-profile","name":"Primary"}))
+        .unwrap();
+
+    let preview = manager
+        .request(json!({
+            "type":"review-local-package",
+            "archive_path":archive_path.to_string_lossy()
+        }))
+        .unwrap();
+    assert_eq!(preview["file_name"], "sample-mod.zip");
+    assert_eq!(preview["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(preview["entries"][0]["relative_path"], "mods/mod.json");
+
+    let imported = manager
+        .request(json!({
+            "type":"import-local-package",
+            "review_id":preview["review_id"],
+            "profile_id":"primary",
+            "expected_revision":1,
+            "package_id":"sample-mod",
+            "version":"1.2.3",
+            "confirmed":true
+        }))
+        .unwrap();
+    assert_eq!(imported["revision"], 2);
+    assert_eq!(imported["enabled"], false);
+    assert_eq!(imported["source_sha256"], preview["archive_sha256"]);
+    assert_eq!(imported["reused_existing"], false);
+
+    let profile_mods = manager
+        .request(json!({"type":"list-profile-mods","profile_id":"primary"}))
+        .unwrap();
+    assert_eq!(profile_mods["revision"], 2);
+    assert_eq!(profile_mods["mods"][0]["source"]["kind"], "local");
+    assert_eq!(profile_mods["mods"][0]["load_order_index"], Value::Null);
+    assert_eq!(profile_mods["mods"][0]["has_config_override"], false);
+    assert_eq!(profile_mods["mods"][0]["config_json"], "{}");
+
+    let config = r#"{"known":true,"future":{"x":1}}"#;
+    let saved_config = manager
+        .request(json!({
+            "type":"set-profile-mod-config",
+            "profile_id":"primary",
+            "package_id":"sample-mod",
+            "config_json":config,
+            "expected_revision":2
+        }))
+        .unwrap();
+    assert_eq!(saved_config["revision"], 3);
+    assert_eq!(saved_config["has_config_override"], true);
+    let configured_mods = manager
+        .request(json!({"type":"list-profile-mods","profile_id":"primary"}))
+        .unwrap();
+    let preserved_config: Value =
+        serde_json::from_str(configured_mods["mods"][0]["config_json"].as_str().unwrap()).unwrap();
+    assert_eq!(preserved_config, json!({"known":true,"future":{"x":1}}));
+
+    let cleared_config = manager
+        .request(json!({
+            "type":"clear-profile-mod-config",
+            "profile_id":"primary",
+            "package_id":"sample-mod",
+            "expected_revision":3
+        }))
+        .unwrap();
+    assert_eq!(cleared_config["revision"], 4);
+    assert_eq!(cleared_config["has_config_override"], false);
+
+    let enabled = manager
+        .request(json!({
+            "type":"set-profile-mod-enabled",
+            "profile_id":"primary",
+            "package_id":"sample-mod",
+            "enabled":true,
+            "expected_revision":4
+        }))
+        .unwrap();
+    assert_eq!(enabled["revision"], 5);
+    assert_eq!(enabled["load_order"], json!(["sample-mod"]));
+    let pinned = manager
+        .request(json!({
+            "type":"set-profile-mod-pin",
+            "profile_id":"primary",
+            "package_id":"sample-mod",
+            "version":"1.2.3",
+            "expected_revision":5
+        }))
+        .unwrap();
+    assert_eq!(pinned["revision"], 6);
+    let ignored = manager
+        .request(json!({
+            "type":"set-profile-mod-ignore",
+            "profile_id":"primary",
+            "package_id":"sample-mod",
+            "version":"1.2.4",
+            "expected_revision":6
+        }))
+        .unwrap();
+    assert_eq!(ignored["revision"], 7);
+    let ordered = manager
+        .request(json!({
+            "type":"set-profile-load-order",
+            "profile_id":"primary",
+            "order":["sample-mod"],
+            "expected_revision":7
+        }))
+        .unwrap();
+    // Reapplying the existing order does not create a new revision.
+    assert_eq!(ordered["revision"], 7);
+    assert!(
+        manager
+            .request(json!({
+                "type":"set-profile-load-order",
+                "profile_id":"primary",
+                "order":[],
+                "expected_revision":7
+            }))
+            .is_err()
+    );
+
+    let removed = manager
+        .request(json!({
+            "type":"remove-profile-mod",
+            "profile_id":"primary",
+            "package_id":"sample-mod",
+            "expected_revision":7,
+            "confirmed":true
+        }))
+        .unwrap();
+    assert_eq!(removed["revision"], 8);
+    assert_eq!(removed["store_cleanup_status"], "retained-profile-history");
+
+    let restored = manager
+        .request(json!({
+            "type":"restore-profile",
+            "profile_id":"primary",
+            "source_revision":2,
+            "expected_current_revision":8,
+            "confirmed":true
+        }))
+        .unwrap();
+    assert_eq!(restored["revision"], 9);
+    let store_package_directory = data_root.join("packages/sample-mod");
+    let version_directory = fs::read_dir(&store_package_directory)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(
+        fs::read_to_string(version_directory.join("mods/mod.json")).unwrap(),
+        "{\"enabled\":true}"
+    );
+
+    assert!(
+        manager
+            .request(json!({
+                "type":"set-profile-mod-enabled",
+                "profile_id":"primary",
+                "package_id":"sample-mod",
+                "enabled":false,
+                "expected_revision":7
+            }))
+            .is_err()
+    );
+
+    manager
+        .request(json!({"type":"create-profile","name":"Second"}))
+        .unwrap();
+    let second_review = manager
+        .request(json!({
+            "type":"review-local-package",
+            "archive_path":archive_path.to_string_lossy()
+        }))
+        .unwrap();
+    let second_import = manager
+        .request(json!({
+            "type":"import-local-package",
+            "review_id":second_review["review_id"],
+            "profile_id":"second",
+            "expected_revision":1,
+            "package_id":"sample-mod",
+            "version":"1.2.3",
+            "confirmed":true
+        }))
+        .unwrap();
+    assert_eq!(second_import["reused_existing"], true);
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn folder_sync_commands_use_an_explicit_selected_path_and_return_status() {
+    let root = std::env::temp_dir().join(format!(
+        "waypoint-folder-sync-ffi-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let sync_folder = root.join("user-selected-sync");
+    fs::create_dir_all(&sync_folder).unwrap();
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    manager
+        .request(json!({"type": "create-profile", "name": "Primary"}))
+        .unwrap();
+
+    let result = manager
+        .request(json!({
+            "type": "sync-profile-folder",
+            "profile_id": "primary",
+            "folder_path": sync_folder.to_string_lossy()
+        }))
+        .unwrap();
+    assert_eq!(result["sync"]["status"], "published");
+    assert_eq!(result["sync"]["shared_revision"], 1);
+    assert!(
+        sync_folder
+            .join("waypoint-sync/waypoint-profile-primary.json")
+            .is_file()
+    );
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn test_root(label: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "waypoint-{label}-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ))
+}
+
+fn write_test_zip(path: &Path) {
+    use std::io::Write as _;
+
+    let file = fs::File::create(path).unwrap();
+    let mut archive = ZipWriter::new(file);
+    archive
+        .start_file(
+            "mods/mod.json",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
+    archive.write_all(b"{\"enabled\":true}").unwrap();
+    archive.finish().unwrap();
+}
+
+fn sample_catalog_index(catalog_id: CatalogId) -> CatalogIndex {
+    CatalogIndex {
+        schema_version: CATALOG_SCHEMA_VERSION,
+        catalog_id,
+        generated_at_unix_seconds: now_unix_seconds(),
+        packages: vec![
+            PackageListing {
+                id: PackageId::new("sample-mod").unwrap(),
+                name: "Sample Mod".to_owned(),
+                author: "Waypoint team".to_owned(),
+                description: "A catalog package used to verify the manager contract.".to_owned(),
+                readme_url: Some("https://mods.example.org/sample-mod/readme".to_owned()),
+                releases: vec![PackageRelease {
+                    version: waypoint_domain::Version::new("1.2.3").unwrap(),
+                    release_notes: "Initial release".to_owned(),
+                    dependencies: vec![PackageDependency {
+                        package_id: PackageId::new("base-library").unwrap(),
+                        version_requirement: ">=1.0.0".to_owned(),
+                    }],
+                    conflicts: Vec::new(),
+                    targets: vec![GameTarget {
+                        game_id: GameId::new("sample-game").unwrap(),
+                        game_builds: vec!["build-1".to_owned()],
+                        runtimes: vec!["mono".to_owned()],
+                        operating_system: TargetOperatingSystem::Linux,
+                        architecture: TargetArchitecture::X86_64,
+                    }],
+                    artifacts: vec![DownloadArtifact {
+                        filename: "sample-mod.zip".to_owned(),
+                        download_url: "https://downloads.example.org/sample-mod.zip".to_owned(),
+                        size_bytes: 1_024,
+                        sha256: "a".repeat(64),
+                        operating_system: TargetOperatingSystem::Linux,
+                        architecture: TargetArchitecture::X86_64,
+                    }],
+                }],
+            },
+            PackageListing {
+                id: PackageId::new("base-library").unwrap(),
+                name: "Base Library".to_owned(),
+                author: "Waypoint team".to_owned(),
+                description: "A required library for catalog detail coverage.".to_owned(),
+                readme_url: None,
+                releases: vec![PackageRelease {
+                    version: waypoint_domain::Version::new("1.0.0").unwrap(),
+                    release_notes: "Initial release".to_owned(),
+                    dependencies: Vec::new(),
+                    conflicts: Vec::new(),
+                    targets: vec![GameTarget {
+                        game_id: GameId::new("sample-game").unwrap(),
+                        game_builds: vec!["build-1".to_owned()],
+                        runtimes: vec!["mono".to_owned()],
+                        operating_system: TargetOperatingSystem::Linux,
+                        architecture: TargetArchitecture::X86_64,
+                    }],
+                    artifacts: vec![DownloadArtifact {
+                        filename: "base-library.zip".to_owned(),
+                        download_url: "https://downloads.example.org/base-library.zip".to_owned(),
+                        size_bytes: 1_024,
+                        sha256: "b".repeat(64),
+                        operating_system: TargetOperatingSystem::Linux,
+                        architecture: TargetArchitecture::X86_64,
+                    }],
+                }],
+            },
+        ],
+    }
+}

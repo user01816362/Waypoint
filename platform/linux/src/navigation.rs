@@ -1,0 +1,164 @@
+use super::*;
+
+pub(super) fn register_navigation_actions(
+    application: &adw::Application,
+    window: &ApplicationWindow,
+    stack: &ViewStack,
+    split_view: &NavigationSplitView,
+    navigation_enabled: &Rc<Cell<bool>>,
+) {
+    for (action_name, page_name) in NAVIGATION_SHORTCUT_ACTIONS {
+        let action = gtk::gio::SimpleAction::new(action_name, None);
+        let stack = stack.clone();
+        let split_view = split_view.clone();
+        let navigation_enabled = Rc::clone(navigation_enabled);
+        action.connect_activate(move |_, _| {
+            if !navigation_enabled.get() {
+                return;
+            }
+            stack.set_visible_child_name(page_name);
+            split_view.set_show_content(true);
+        });
+        window.add_action(&action);
+        application.set_accels_for_action(&format!("win.{action_name}"), &[]);
+    }
+}
+
+pub(super) fn update_navigation_accelerators(application: &adw::Application, settings: &Value) {
+    let shortcuts = settings.get("shortcuts").and_then(Value::as_object);
+    for (action_name, _) in NAVIGATION_SHORTCUT_ACTIONS {
+        let accelerators = shortcuts
+            .and_then(|shortcuts| shortcuts.get(action_name))
+            .and_then(gtk_accelerator)
+            .into_iter()
+            .collect::<Vec<_>>();
+        let references = accelerators.iter().map(String::as_str).collect::<Vec<_>>();
+        application.set_accels_for_action(&format!("win.{action_name}"), &references);
+    }
+}
+
+fn gtk_accelerator(value: &Value) -> Option<String> {
+    let key = value.get("key")?.as_str()?;
+    if key.len() != 1 || !key.as_bytes()[0].is_ascii_alphanumeric() {
+        return None;
+    }
+    let modifiers = value.get("modifiers")?.as_array()?;
+    let mut accelerator = String::new();
+    for modifier in modifiers.iter().filter_map(Value::as_str) {
+        accelerator.push_str(match modifier {
+            "control" => "<Control>",
+            "alt" => "<Alt>",
+            "shift" => "<Shift>",
+            "super" => "<Super>",
+            _ => return None,
+        });
+    }
+    accelerator.push_str(key);
+    Some(accelerator)
+}
+
+pub(super) fn navigation_shortcut_title(action: &str) -> String {
+    match action {
+        "open-library" => gettext("Library"),
+        "open-profiles" => gettext("Profiles"),
+        "open-mods" => gettext("Mods"),
+        "open-configuration" => gettext("Configuration"),
+        "open-activity" => gettext("Activity"),
+        "open-settings" => gettext("Settings"),
+        _ => action.to_owned(),
+    }
+}
+
+pub(super) fn shortcut_conflict(shortcuts: &Value) -> Option<(String, String)> {
+    let shortcuts = shortcuts.as_object()?;
+    let mut assigned = BTreeMap::<String, String>::new();
+    for (action, shortcut) in shortcuts {
+        let key = shortcut.get("key")?.as_str()?.to_ascii_lowercase();
+        let mut modifiers = shortcut
+            .get("modifiers")?
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>();
+        modifiers.sort_unstable();
+        let signature = format!("{}:{key}", modifiers.join("+"));
+        if let Some(previous) = assigned.insert(signature, action.clone()) {
+            return Some((previous, action.clone()));
+        }
+    }
+    None
+}
+
+pub(super) fn shortcut_choice_index(shortcuts: &Value, action: &str) -> u32 {
+    shortcuts
+        .get(action)
+        .and_then(|shortcut| shortcut.get("key"))
+        .and_then(Value::as_str)
+        .and_then(|key| key.parse::<u32>().ok())
+        .filter(|key| (1..=9).contains(key))
+        .unwrap_or(0)
+}
+
+pub(super) fn shortcut_key(index: u32) -> Option<&'static str> {
+    match index {
+        1 => Some("1"),
+        2 => Some("2"),
+        3 => Some("3"),
+        4 => Some("4"),
+        5 => Some("5"),
+        6 => Some("6"),
+        7 => Some("7"),
+        8 => Some("8"),
+        9 => Some("9"),
+        _ => None,
+    }
+}
+
+pub(super) fn navigation_shortcuts_with_choices(
+    settings: &Value,
+    choices: &[(String, DropDown)],
+) -> Value {
+    let mut shortcuts = settings
+        .get("shortcuts")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    for (action, dropdown) in choices {
+        let key = shortcut_key(dropdown.selected());
+        if let Some(key) = key {
+            let mut shortcut = shortcuts
+                .get(action)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_else(|| {
+                    json!({"modifiers": ["control", "shift"]})
+                        .as_object()
+                        .cloned()
+                        .unwrap_or_default()
+                });
+            shortcut.insert("key".to_owned(), Value::String(key.to_owned()));
+            shortcuts.insert(action.to_string(), Value::Object(shortcut));
+        } else {
+            shortcuts.remove(action);
+        }
+    }
+    Value::Object(shortcuts)
+}
+
+pub(super) fn shortcut_hint(modifiers: &[String], key: &str) -> String {
+    if key.is_empty() {
+        return gettext("Off");
+    }
+    let labels = modifiers
+        .iter()
+        .map(|modifier| match modifier.as_str() {
+            "control" => gettext("Ctrl"),
+            "alt" => gettext("Alt"),
+            "shift" => gettext("Shift"),
+            "super" => gettext("Super"),
+            _ => modifier.clone(),
+        })
+        .collect::<Vec<_>>();
+    format!("{}{}", labels.join("+"), key.to_ascii_uppercase())
+}

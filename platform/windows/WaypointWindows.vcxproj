@@ -60,7 +60,7 @@
       <WarningLevel>Level4</WarningLevel>
       <TreatWarningAsError>true</TreatWarningAsError>
       <AdditionalOptions>%(AdditionalOptions) /bigobj</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)..\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
@@ -94,6 +94,28 @@
   <ItemGroup>
     <ClCompile Include="pch.cpp"><PrecompiledHeader>Create</PrecompiledHeader></ClCompile>
     <ClCompile Include="App.xaml.cpp"><DependentUpon>App.xaml</DependentUpon></ClCompile>
+    <ClInclude Include="WindowSupport.h" />
+    <ClCompile Include="Library\Installations.cpp" />
+    <ClCompile Include="Library\GameCards.cpp" />
+    <ClCompile Include="Library\LibraryActions.cpp" />
+    <ClCompile Include="Catalogs\Sources.cpp" />
+    <ClCompile Include="Catalogs\Search.cpp" />
+    <ClCompile Include="Catalogs\Downloads.cpp" />
+    <ClCompile Include="Catalogs\Details.cpp" />
+    <ClCompile Include="Profiles\Selection.cpp" />
+    <ClCompile Include="Profiles\FolderSync.cpp" />
+    <ClCompile Include="Mods\Controls.cpp" />
+    <ClCompile Include="Activity\Diagnostics.cpp" />
+    <ClCompile Include="Mods\InstalledMods.cpp" />
+    <ClCompile Include="Configuration\Editor.cpp" />
+    <ClCompile Include="Configuration\ConfigurationActions.cpp" />
+    <ClCompile Include="Mods\Import.cpp" />
+    <ClCompile Include="Mods\ModsActions.cpp" />
+    <ClCompile Include="Mods\ModsUpdates.cpp" />
+    <ClCompile Include="Profiles\ProfilesActions.cpp" />
+    <ClCompile Include="Activity\Recovery.cpp" />
+    <ClCompile Include="Settings\Preferences.cpp" />
+    <ClCompile Include="Settings\SettingsUpdates.cpp" />
     <ClCompile Include="MainWindow.xaml.cpp"><DependentUpon>MainWindow.xaml</DependentUpon></ClCompile>
     <ClCompile Include="CoreClient.cpp" />
     <ClCompile Include="NativeFileDialogs.cpp" />
