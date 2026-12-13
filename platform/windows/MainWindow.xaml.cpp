@@ -15,6 +15,7 @@
 #include <sstream>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.System.h>
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
