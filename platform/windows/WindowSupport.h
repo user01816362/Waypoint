@@ -356,7 +356,7 @@ namespace waypoint_window_support
 
     inline bool IsTrustedGithubReleaseUrl(std::wstring_view value)
     {
-        inline constexpr std::wstring_view scheme = L"https://";
+        constexpr std::wstring_view scheme = L"https://";
         if (!value.starts_with(scheme))
         {
             return false;
@@ -398,7 +398,7 @@ namespace waypoint_window_support
 
     inline std::string ReadTextFile(hstring const& path)
     {
-        inline constexpr std::uintmax_t maximum_size = 8 * 1024 * 1024;
+        constexpr std::uintmax_t maximum_size = 8 * 1024 * 1024;
         std::error_code error;
         auto const size = std::filesystem::file_size(std::filesystem::path(path.c_str()), error);
         if (error || size > maximum_size)
@@ -420,7 +420,7 @@ namespace waypoint_window_support
 
     inline void WriteTextFile(hstring const& path, std::string_view contents)
     {
-        inline constexpr std::size_t maximum_size = 15 * 1024 * 1024;
+        constexpr std::size_t maximum_size = 15 * 1024 * 1024;
         if (contents.size() > maximum_size)
         {
             throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheExportedDataExceedsTheSupportedFileSize"));
