@@ -5308,6 +5308,9 @@ namespace winrt::WaypointWindows::implementation
             struct Preview
             {
                 std::string review_id;
+                hstring suggested_id;
+                hstring suggested_version;
+                hstring details;
                 std::string file_name;
                 std::string archive_sha256;
                 std::uint64_t archive_bytes{};
@@ -5328,6 +5331,12 @@ namespace winrt::WaypointWindows::implementation
                 auto const result = m_core->Request(review_command).GetObject();
                 preview.review_id = Utf8(result.GetNamedString(L"review_id", L""));
                 pending_review_id = preview.review_id;
+                if (auto const fields = result.GetNamedObject(L"suggestions", nullptr))
+                {
+                    preview.suggested_id = fields.GetNamedString(L"package_id", L"");
+                    preview.suggested_version = fields.GetNamedString(L"version", L"");
+                    preview.details = fields.GetNamedString(L"details", L"");
+                }
                 preview.file_name = Utf8(result.GetNamedString(L"file_name", L""));
                 preview.archive_sha256 = Utf8(result.GetNamedString(L"archive_sha256", L""));
                 auto const archive_bytes = result.GetNamedNumber(L"archive_bytes", -1.0);
@@ -5416,7 +5425,9 @@ namespace winrt::WaypointWindows::implementation
             version_box.PlaceholderText(Text(L"LocalPackageVersionPlaceholder"));
             AutomationProperties::SetName(version_box, Text(L"LocalPackageVersionLabel"));
             TextBlock summary;
-            summary.Text(Text(L"LocalPackageFileLabel") + L": " + FromUtf8(preview.file_name) + L"\n"
+            package_id_box.Text(preview.suggested_id);
+            version_box.Text(preview.suggested_version);
+            summary.Text((preview.details.empty() ? hstring{} : preview.details + L"\n") + Text(L"LocalPackageFileLabel") + L": " + FromUtf8(preview.file_name) + L"\n"
                 + Text(L"LocalPackageArchiveBytesLabel") + L": " + to_hstring(preview.archive_bytes) + L"\n"
                 + Text(L"LocalPackageUncompressedBytesLabel") + L": " + to_hstring(preview.uncompressed_bytes) + L"\n"
                 + Text(L"LocalPackageSha256Label") + L": " + FromUtf8(preview.archive_sha256));

@@ -4051,6 +4051,7 @@ fn dispatch_local_package_review(
         now,
         NEXT_PACKAGE_REVIEW_ID.fetch_add(1, Ordering::Relaxed)
     );
+    let suggestions = waypoint_packages::local_suggestions(&archive_path, &preview);
     let entries = match serde_json::to_value(&preview.entries) {
         Ok(entries) => entries,
         Err(_) => {
@@ -4084,6 +4085,7 @@ fn dispatch_local_package_review(
                 );
                 Ok(json!({
                     "review_id": review_id,
+                    "suggestions": suggestions,
                     "file_name": file_name,
                     "archive_sha256": preview.archive_sha256,
                     "archive_bytes": preview.archive_bytes,

@@ -468,6 +468,7 @@ struct LocalPackageArchiveEntry: Identifiable, Sendable {
 }
 
 struct LocalPackageArchiveReview: Sendable {
+    let suggestions: [String: String]
     let reviewID: String
     let fileName: String
     let archiveSHA256: String
@@ -1419,6 +1420,7 @@ private final class CoreBridge: @unchecked Sendable {
             throw CoreBridgeError.invalidResponse
         }
         return LocalPackageArchiveReview(
+            suggestions: review["suggestions"] as? [String: String] ?? [:],
             reviewID: reviewID,
             fileName: fileName,
             archiveSHA256: archiveSHA256,

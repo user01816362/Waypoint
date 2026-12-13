@@ -2131,6 +2131,9 @@ private struct LocalPackageReviewSheet: View {
                 GroupBox(waypointString("mods.local_package_archive")) {
                     VStack(alignment: .leading, spacing: 8) {
                         LabeledContent(waypointString("common.name"), value: review.review.fileName)
+                        if let details = review.review.suggestions["details"], !details.isEmpty {
+                            Text(verbatim: details).textSelection(.enabled)
+                        }
                         Text(waypointString("profile.active_named", review.profileName))
                         Text(waypointString("profile.revision", String(review.expectedRevision)))
                         LabeledContent(
@@ -2209,6 +2212,11 @@ private struct LocalPackageReviewSheet: View {
             }
         }
         .padding(22)
+        .onAppear {
+            let fields = model.localPackageReview?.review.suggestions
+            packageID = fields?["package_id"] ?? ""
+            version = fields?["version"] ?? ""
+        }
         .onDisappear {
             model.cancelLocalPackageReview(reviewID: reviewID)
         }

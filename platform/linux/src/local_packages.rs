@@ -2357,6 +2357,19 @@ fn show_package_review(
     version.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Package version",
     ))]);
+    if let Some(fields) = review.get("suggestions") {
+        id.set_text(fields["package_id"].as_str().unwrap_or_default());
+        version.set_text(fields["version"].as_str().unwrap_or_default());
+        if let Some(text) = fields["details"].as_str().filter(|text| !text.is_empty()) {
+            let details = Label::builder()
+                .label(text)
+                .wrap(true)
+                .selectable(true)
+                .xalign(0.0)
+                .build();
+            layout.append(&details);
+        }
+    }
     layout.append(&id);
     layout.append(&version);
     let disabled_note = Label::builder()
