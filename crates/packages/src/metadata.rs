@@ -14,9 +14,9 @@ struct LocalManifest {
 
 #[derive(Default, Serialize)]
 pub struct LocalSuggestions {
-    package_id: String,
-    version: String,
-    details: String,
+    pub(super) package_id: String,
+    pub(super) version: String,
+    pub(super) details: String,
 }
 
 fn read_local_manifest(path: &Path, preview: &ArchivePreview) -> Option<LocalManifest> {
