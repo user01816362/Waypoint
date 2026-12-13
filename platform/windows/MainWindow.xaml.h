@@ -76,6 +76,7 @@ namespace winrt::WaypointWindows::implementation
         void SearchCatalogs_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ImportLocalPackage_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void RefreshProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void UpdateAllProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ProfileModAction_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget EditConfigFields_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget SaveProfileConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -314,7 +315,6 @@ namespace winrt::WaypointWindows::implementation
         void UpdateProfileModControls();
         winrt::hstring FormatProfileModUpdateStatus(ProfileModUpdateCandidate const& candidate) const;
         void ProfileModUpdate_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void UpdateAllProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ReviewProfileModUpdatesAsync(std::vector<std::string> package_ids);
         winrt::fire_and_forget RunProfileModUpdatesAsync(
             std::vector<ProfileModUpdateCandidate> candidates,

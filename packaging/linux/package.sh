@@ -219,7 +219,7 @@ appimage_output="$output_dir/Waypoint-linux-x86_64.AppImage"
 install -m 755 "$appimage" "$appimage_output"
 archive="$output_dir/Waypoint-linux-x86_64.tar.zst"
 
-source_epoch="$(git -C "$repo_root" show -s --format=%ct "$commit_sha")" \
+source_epoch="$(git -c "safe.directory=$repo_root" -C "$repo_root" show -s --format=%ct "$commit_sha")" \
   || fail "could not read the source commit timestamp for reproducible archive metadata"
 [[ "$source_epoch" =~ ^[0-9]+$ ]] || fail "source commit timestamp is not numeric"
 tar \
