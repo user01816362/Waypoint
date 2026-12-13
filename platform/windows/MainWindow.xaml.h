@@ -76,7 +76,10 @@ namespace winrt::WaypointWindows::implementation
         void SetCatalogEnabled_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget RemoveCustomCatalog_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void SearchCatalogs_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        winrt::fire_and_forget ImportLocalPackage_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void Mods_DragOver(IInspectable const&, Microsoft::UI::Xaml::DragEventArgs const& args);
+        winrt::fire_and_forget Mods_Drop(IInspectable const&, Microsoft::UI::Xaml::DragEventArgs args);
+        winrt::fire_and_forget ReviewModFile(winrt::hstring dropped);
+        void ImportLocalPackage_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void RefreshProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void UpdateAllProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ProfileModAction_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -84,13 +87,6 @@ namespace winrt::WaypointWindows::implementation
         winrt::fire_and_forget SaveProfileConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ClearProfileConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ReloadProfileConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void BeginSetup_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void AdvanceSetup_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void ChooseSetupInstallation_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void ChooseSetupProfile_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void ConfirmSetupReview_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void SkipSetup_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        winrt::fire_and_forget ResetSetup_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void RefreshActivity_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void RefreshPackageRecovery_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget RefreshDiagnostics_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -298,7 +294,7 @@ namespace winrt::WaypointWindows::implementation
         void RequestNavigationToPage(winrt::hstring const& page);
         void RefreshLibrary();
         void RefreshGameInstallations();
-        winrt::fire_and_forget RefreshGameInstallationsAsync(winrt::hstring completion_status = {});
+        winrt::fire_and_forget RefreshGameInstallationsAsync(winrt::hstring completion_status = {}, bool open_mods = false);
         winrt::fire_and_forget AddGameInstallationAsync(std::string path);
         bool ParseGameInstallation(
             winrt::Windows::Data::Json::JsonObject const& value,
@@ -371,8 +367,6 @@ namespace winrt::WaypointWindows::implementation
         void SetCatalogOperationBusy(bool busy);
         void EnableProfileActions(bool enabled);
         void RefreshSettings();
-        void RefreshOnboarding();
-        void RunSetupCommand(winrt::hstring const& type, wchar_t const* success_resource_key);
         void RefreshActivity();
         void RefreshPackageRecovery();
         winrt::fire_and_forget RefreshPackageRecoveryAsync();

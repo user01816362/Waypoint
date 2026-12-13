@@ -23,7 +23,7 @@
   <data name="GameInstallationsStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game installations status</value></data>
   <data name="GameInstallationsEmptyControl.Text" xml:space="preserve"><value>No game installations have been added.</value></data>
   <data name="GameInstallationsList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game installations</value></data>
-  <data name="SelectGameInstallationButton.Content" xml:space="preserve"><value>Set active installation</value></data>
+  <data name="SelectGameInstallationButton.Content" xml:space="preserve"><value>Manage Mods</value></data>
   <data name="LaunchStandardGameButton.Content" xml:space="preserve"><value>Standard launch</value></data>
   <data name="RemoveGameInstallationButton.Content" xml:space="preserve"><value>Remove from Waypoint</value></data>
   <data name="GameInstallationSourceSteam" xml:space="preserve"><value>Steam</value></data>
@@ -175,7 +175,7 @@
   <data name="ProfileFolderSyncUseSharedDescription" xml:space="preserve"><value>Waypoint will replace this profile’s contents with the selected shared copy and publish a resolved revision. This device keeps its own installation scope; installation IDs are not transferred between devices. The local and shared conflict copies remain preserved.</value></data>
   <data name="ProfileModsHeadingControl.Text" xml:space="preserve"><value>Mods in the active profile</value></data>
   <data name="ProfileModsDescriptionControl.Text" xml:space="preserve"><value>Review packages in the active profile and update catalog packages when a verified candidate is available. Package changes stay in Waypoint's private store and profile; game files are not changed.</value></data>
-  <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Import local ZIP</value></data>
+  <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Import local mod</value></data>
   <data name="RefreshProfileModsButton.Content" xml:space="preserve"><value>Refresh profile mods</value></data>
   <data name="UpdateAllProfileModsButton.Content" xml:space="preserve"><value>Update all available</value></data>
   <data name="UpdateAllProfileModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review and update every profile package with an available candidate</value></data>
@@ -304,8 +304,8 @@
   <data name="RemoveProfileModTitle" xml:space="preserve"><value>Remove this package from the profile?</value></data>
   <data name="RemoveProfileModDescription" xml:space="preserve"><value>This removes the package entry from the selected profile. Package files remain in Waypoint's private store so this profile's history can be restored.</value></data>
   <data name="RemoveProfileModConfirmAction" xml:space="preserve"><value>Remove from profile</value></data>
-  <data name="ChooseLocalPackageTitle" xml:space="preserve"><value>Choose a local ZIP package</value></data>
-  <data name="ZipArchiveFileType" xml:space="preserve"><value>ZIP archives</value></data>
+  <data name="ChooseLocalPackageTitle" xml:space="preserve"><value>Choose a local mod</value></data>
+  <data name="ZipArchiveFileType" xml:space="preserve"><value>Mod files (ZIP, DLL, dylib, SO)</value></data>
   <data name="LocalPackageReviewTitle" xml:space="preserve"><value>Review local package archive</value></data>
   <data name="LocalPackageIdLabel" xml:space="preserve"><value>Package ID</value></data>
   <data name="LocalPackageIdPlaceholder" xml:space="preserve"><value>Enter the package's stable ID</value></data>
@@ -322,7 +322,7 @@
   <data name="LocalPackageBytesSuffix" xml:space="preserve"><value>bytes</value></data>
   <data name="LocalPackageImportBoundaryNotice" xml:space="preserve"><value>After confirmation, Waypoint stores this archive in its private package store and adds it disabled to the selected profile. This does not install game files or run package code. Modded launch remains unavailable without a runtime-verified game adapter.</value></data>
   <data name="LocalPackageImportConfirmAction" xml:space="preserve"><value>Import into profile</value></data>
-  <data name="LocalPackageReviewingStatus" xml:space="preserve"><value>Validating the ZIP archive…</value></data>
+  <data name="LocalPackageReviewingStatus" xml:space="preserve"><value>Checking the mod file…</value></data>
   <data name="LocalPackageReviewFailedStatus" xml:space="preserve"><value>Could not review the local package.</value></data>
   <data name="LocalPackageReviewInvalidStatus" xml:space="preserve"><value>The manager returned an incomplete archive review. Nothing was imported.</value></data>
   <data name="LocalPackageImportCancelledStatus" xml:space="preserve"><value>Package import was cancelled.</value></data>
@@ -803,7 +803,7 @@
   <data name="ActivityPackageStagingDiscarded" xml:space="preserve"><value>Incomplete package staging discarded</value></data>
   <data name="ActivityPackageUninstallRestored" xml:space="preserve"><value>Interrupted package removal restored</value></data>
   <data name="SettingsAvailabilityControl.Text" xml:space="preserve"><value>Text scaling, high contrast, reduced motion, and keyboard accessibility follow Windows settings. Waypoint does not override these system preferences. In-app language selection is not available yet.</value></data>
-  <data name="NavigationShortcutsHeading.Text" xml:space="preserve"><value>Navigation shortcuts</value></data>
+  <data name="NavigationShortcutsExpander.Header" xml:space="preserve"><value>Navigation shortcuts</value></data>
   <data name="NavigationShortcutsDescription.Text" xml:space="preserve"><value>Choose a number for each section. The shortcut uses Control+Alt; duplicate assignments are blocked.</value></data>
   <data name="LibraryShortcutLabel.Text" xml:space="preserve"><value>Library</value></data>
   <data name="LibraryShortcutCombo.AutomationProperties.Name" xml:space="preserve"><value>Library navigation shortcut</value></data>
@@ -876,4 +876,5 @@
   <data name="ModsInstalledOption.Content" xml:space="preserve"><value>Installed</value></data>
   <data name="ModsBrowseOption.Content" xml:space="preserve"><value>Browse</value></data>
   <data name="ModsSourcesOption.Content" xml:space="preserve"><value>Sources</value></data>
+  <data name="DropOneMod" xml:space="preserve"><value>Drop one local mod on the active profile.</value></data>
 </root>

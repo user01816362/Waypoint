@@ -233,8 +233,8 @@
 /* Catalogs, mods, and configuration. */
 "mods.subtitle" = "Catalog and installed-package management.";
 "mods.local_package_heading" = "Import a Local Package";
-"mods.local_package_description" = "Review a ZIP package and add it to the active Waypoint profile. The package stays in Waypoint’s private store; this does not install it into a game or enable modded launching.";
-"mods.local_package_import" = "Choose ZIP Package…";
+"mods.local_package_description" = "Drop a ZIP, DLL, dylib or SO file here to review it for the active profile. Imported mods start disabled.";
+"mods.local_package_import" = "Choose Mod File…";
 "mods.local_package_profile_required" = "Select an active profile before importing a package.";
 "mods.local_package_reviewing" = "Reviewing %1$@…";
 "mods.local_package_review_failed" = "Waypoint could not review the selected package.";
@@ -332,7 +332,7 @@
 "mods.profile_loaded" = "Loaded %2$@ package(s) for %1$@.";
 "mods.profile_load_failed" = "Waypoint could not load this profile’s package list.";
 "mods.no_profile_packages" = "No packages in this profile";
-"mods.no_profile_packages_description" = "Import a ZIP package or add packages from an enabled catalog.";
+"mods.no_profile_packages_description" = "Choose a local mod or browse the catalog.";
 "mods.no_active_profile" = "No active profile";
 "mods.no_active_profile_description" = "Create or select a profile to manage its packages.";
 "mods.load_order_heading" = "Stored Load Order";
@@ -642,7 +642,7 @@
 "activity.redacted_preview_accessibility" = "Redacted support bundle preview";
 
 /* Settings. */
-"settings.subtitle" = "Choose how Waypoint appears on this Mac.";
+"settings.subtitle" = "Appearance, updates and keyboard shortcuts.";
 "settings.appearance" = "Appearance";
 "settings.color_scheme" = "Color scheme";
 "settings.appearance_system" = "System";
@@ -660,8 +660,8 @@
 "settings.update_channel_stable" = "Stable";
 "settings.update_channel_nightly" = "Nightly";
 "settings.check_updates_on_start" = "Check for updates when Waypoint opens";
-"settings.automatic_update_staging" = "Auto-Update · Download and Verify at Startup";
-"settings.automatic_update_staging_description" = "When enabled with startup checks, Waypoint downloads and verifies an update found at startup. Manual checks always require confirmation before downloading. Waypoint never installs, replaces, or restarts from the package.";
+"settings.automatic_update_staging" = "Automatically download updates";
+"settings.automatic_update_staging_description" = "Downloads are verified. You choose when to install.";
 "settings.automatic_update_staging_unsaved" = "Save Settings or run Check for Updates to apply this automatic staging preference.";
 "settings.update_channel_description" = "Stable is the default. Select Nightly to opt in to preview releases. Save startup-check and automatic-staging choices to make them take effect. Check for Updates saves the current preferences before checking.";
 "settings.update_status_heading" = "Update Status";
@@ -739,7 +739,7 @@
 "error.invalid_profile_archive" = "The selected profile archive is not valid UTF-8.";
 "error.profile_sync_folder_access" = "Waypoint could not access the selected folder. Choose a folder you can access and try again.";
 "error.game_folder_access" = "Waypoint could not access the selected game folder. Choose it again and retry.";
-"error.local_package_file_access" = "Waypoint could not access the selected ZIP file. Choose the package again and retry.";
+"error.local_package_file_access" = "Could not read the selected mod. Choose the file again.";
 "configuration.edit_fields" = "Edit fields";
 "configuration.apply_fields" = "Apply to draft";
 "configuration.fields_error" = "Use a JSON object with simple fields. Check numbers and field sizes, or edit the JSON directly.";
@@ -757,3 +757,8 @@
 "mods.installed" = "Installed";
 "mods.browse" = "Browse";
 "mods.sources" = "Sources";
+"mods.drop_one" = "Drop one local mod at a time.";
+"library.running" = "Running";
+"library.starting" = "Starting…";
+"library.manage_mods" = "Manage Mods";
+"library.enabled_count" = "%1$@ of %2$@ mods enabled";

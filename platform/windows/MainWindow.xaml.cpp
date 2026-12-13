@@ -1,4 +1,6 @@
 #include "pch.h"
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.Storage.h>
 #include <winrt/Microsoft.UI.Text.h>
 #include <winrt/Microsoft.Windows.ApplicationModel.Resources.h>
 #include "MainWindow.xaml.h"
@@ -499,7 +501,6 @@ namespace winrt::WaypointWindows::implementation
         {
             m_core = std::make_unique<CoreClient>();
             RefreshLibrary();
-            RefreshOnboarding();
             RefreshProfiles();
             RefreshSettings();
         }
@@ -584,7 +585,6 @@ namespace winrt::WaypointWindows::implementation
             PageTitle().Text(Text(L"LibraryHeading"));
             PageSummary().Text(Text(L"LibrarySummary"));
             RefreshLibrary();
-            RefreshOnboarding();
         }
         else if (page == L"profiles")
         {
@@ -730,21 +730,7 @@ namespace winrt::WaypointWindows::implementation
         try
         {
             auto const overview = m_core->Request(MakeCommand(L"get-overview")).GetObject();
-            auto const verified_cells = overview.GetNamedNumber(L"runtime_verified_cells", 0);
-            auto const app_version = overview.GetNamedString(L"app_version", L"");
-            auto const modded_launch_available = overview.GetNamedBoolean(L"modded_launch_available", false);
-            if (verified_cells > 0)
-            {
-                SupportSummary().Text(Text(L"VerifiedCompatibilityCellsPrefix") + L" " + to_hstring(verified_cells));
-            }
-            else
-            {
-                SupportSummary().Text(Text(L"NoVerifiedGameSupport"));
-            }
-            auto version_text = Text(L"AppVersionPrefix") + L" " + app_version;
-            auto const launch_text = modded_launch_available ? Text(L"ModdedLaunchAvailable") : Text(L"ModdedLaunchUnavailable");
-            CompatibilitySummary().Text(launch_text);
-            SetStatus(version_text);
+            SetStatus(Text(L"AppVersionPrefix") + L" " + overview.GetNamedString(L"app_version", L""));
         }
         catch (hresult_error const& error)
         {
@@ -1054,7 +1040,7 @@ namespace winrt::WaypointWindows::implementation
         RefreshGameInstallationsAsync();
     }
 
-    winrt::fire_and_forget MainWindow::RefreshGameInstallationsAsync(hstring completion_status)
+    winrt::fire_and_forget MainWindow::RefreshGameInstallationsAsync(hstring completion_status, bool open_mods)
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_game_installation_operation_running)
@@ -1207,7 +1193,7 @@ namespace winrt::WaypointWindows::implementation
                 });
                 actions.Children().Append(button);
             };
-            if (row.present && !row.selected)
+            if (row.present)
                 add_action(L"SelectGameInstallationButton.Content", &MainWindow::SelectGameInstallation_Click);
             if (row.present && row.selected && row.standard_launch_available)
                 add_action(L"LaunchStandardGameButton.Content", &MainWindow::LaunchStandardGame_Click);
@@ -1237,6 +1223,8 @@ namespace winrt::WaypointWindows::implementation
             ? completion_status
             : Text(L"GameInstallationsCountPrefix") + L" " + to_hstring(m_game_installations.size()));
         RefreshProfiles();
+        if (open_mods)
+            RootNavigation().SelectedItem(ModsNavigationItem());
     }
 
     void MainWindow::GameInstallationsList_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
@@ -1465,7 +1453,7 @@ namespace winrt::WaypointWindows::implementation
             GameInstallationsStatusText().Text(Text(L"GameInstallationInvalidResponseStatus"));
             co_return;
         }
-        RefreshGameInstallationsAsync(Text(L"GameInstallationSelectedStatus"));
+        RefreshGameInstallationsAsync(Text(L"GameInstallationSelectedStatus"), true);
     }
 
     winrt::fire_and_forget MainWindow::RemoveGameInstallation_Click(IInspectable const&, RoutedEventArgs const&)
@@ -3434,7 +3422,6 @@ namespace winrt::WaypointWindows::implementation
             m_updating_profiles = false;
             ApplyProfilesFilter();
             UpdateProfileFolderSyncControls();
-            RefreshOnboarding();
         }
         catch (hresult_error const& error)
         {
@@ -5253,7 +5240,43 @@ namespace winrt::WaypointWindows::implementation
         BeginProfileModsRefresh();
     }
 
-    winrt::fire_and_forget MainWindow::ImportLocalPackage_Click(IInspectable const&, RoutedEventArgs const&)
+    void MainWindow::Mods_DragOver(IInspectable const&, DragEventArgs const& args)
+    {
+        using namespace winrt::Windows::ApplicationModel::DataTransfer;
+        if (ImportLocalPackageButton().IsEnabled() && args.DataView().Contains(StandardDataFormats::StorageItems()))
+            args.AcceptedOperation(DataPackageOperation::Copy);
+    }
+
+    winrt::fire_and_forget MainWindow::Mods_Drop(IInspectable const&, DragEventArgs args)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        auto const profile = ActiveProfile();
+        if (!profile || !ImportLocalPackageButton().IsEnabled()) co_return;
+        auto const id = profile->id;
+        auto const deferral = args.GetDeferral();
+        try
+        {
+            auto const items = co_await args.DataView().GetStorageItemsAsync();
+            auto const active = ActiveProfile();
+            if (active && active->id == id && items.Size() == 1 && !items.GetAt(0).Path().empty()
+                && items.GetAt(0).IsOfType(winrt::Windows::Storage::StorageItemTypes::File))
+                ReviewModFile(items.GetAt(0).Path());
+            else
+                ProfileModsStatusText().Text(Text(L"DropOneMod"));
+        }
+        catch (hresult_error const& error)
+        {
+            ReportFailure(error);
+        }
+        deferral.Complete();
+    }
+
+    void MainWindow::ImportLocalPackage_Click(IInspectable const&, RoutedEventArgs const&)
+    {
+        ReviewModFile({});
+    }
+
+    winrt::fire_and_forget MainWindow::ReviewModFile(hstring dropped)
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_profile_mods_loading || m_profile_mod_operation_running)
@@ -5270,7 +5293,7 @@ namespace winrt::WaypointWindows::implementation
         std::string pending_review_id;
         try
         {
-            auto const selected_path = ShowOpenZipFile(Text(L"ChooseLocalPackageTitle"), Text(L"ZipArchiveFileType"));
+            auto const selected_path = !dropped.empty() ? std::optional<hstring>{dropped} : ShowOpenZipFile(Text(L"ChooseLocalPackageTitle"), Text(L"ZipArchiveFileType"));
             if (!selected_path)
             {
                 co_return;
@@ -6950,286 +6973,6 @@ namespace winrt::WaypointWindows::implementation
     void MainWindow::ManageProfiles_Click(IInspectable const&, RoutedEventArgs const&)
     {
         RootNavigation().SelectedItem(ProfilesNavigationItem());
-    }
-
-    void MainWindow::RunSetupCommand(hstring const& type, wchar_t const* success_resource_key)
-    {
-        if (!m_core)
-        {
-            SetStatus(Text(L"CoreUnavailableStatus"));
-            return;
-        }
-        try
-        {
-            m_core->Request(MakeCommand(type));
-            SetStatus(Text(success_resource_key));
-            RefreshOnboarding();
-        }
-        catch (hresult_error const& error)
-        {
-            ReportFailure(error);
-            RefreshOnboarding();
-        }
-    }
-
-    void MainWindow::BeginSetup_Click(IInspectable const&, RoutedEventArgs const&)
-    {
-        RunSetupCommand(L"begin-or-resume-onboarding", L"SetupResumedStatus");
-    }
-
-    void MainWindow::AdvanceSetup_Click(IInspectable const&, RoutedEventArgs const&)
-    {
-        RunSetupCommand(L"advance-onboarding", L"SetupAdvancedStatus");
-    }
-
-    void MainWindow::ChooseSetupInstallation_Click(IInspectable const&, RoutedEventArgs const&)
-    {
-        if (!m_core)
-        {
-            SetStatus(Text(L"CoreUnavailableStatus"));
-            return;
-        }
-        auto const item = SetupGamePicker().SelectedItem().try_as<ComboBoxItem>();
-        if (!item || !item.Tag())
-        {
-            SetStatus(Text(L"SetupChooseInstallationFirstStatus"));
-            return;
-        }
-        auto const installation_id = unbox_value<hstring>(item.Tag());
-        if (installation_id.empty())
-        {
-            SetStatus(Text(L"SetupChooseInstallationFirstStatus"));
-            return;
-        }
-        try
-        {
-            auto command = MakeCommand(L"choose-onboarding-installation");
-            command.Insert(L"installation_id", JsonValue::CreateStringValue(installation_id));
-            m_core->Request(command);
-            SetStatus(Text(L"SetupInstallationSelectedStatus"));
-            RefreshOnboarding();
-        }
-        catch (hresult_error const& error)
-        {
-            ReportFailure(error);
-            RefreshOnboarding();
-        }
-    }
-
-    void MainWindow::ChooseSetupProfile_Click(IInspectable const&, RoutedEventArgs const&)
-    {
-        if (!m_core)
-        {
-            SetStatus(Text(L"CoreUnavailableStatus"));
-            return;
-        }
-        auto const item = SetupProfilePicker().SelectedItem().try_as<ComboBoxItem>();
-        if (!item || !item.Tag())
-        {
-            SetStatus(Text(L"SetupChooseProfileFirstStatus"));
-            return;
-        }
-        auto const profile_id = unbox_value<hstring>(item.Tag());
-        if (profile_id.empty())
-        {
-            SetStatus(Text(L"SetupChooseProfileFirstStatus"));
-            return;
-        }
-        try
-        {
-            auto command = MakeCommand(L"choose-onboarding-profile");
-            command.Insert(L"profile_id", JsonValue::CreateStringValue(profile_id));
-            m_core->Request(command);
-            SetStatus(Text(L"SetupProfileSelectedStatus"));
-            RefreshOnboarding();
-        }
-        catch (hresult_error const& error)
-        {
-            ReportFailure(error);
-            RefreshOnboarding();
-        }
-    }
-
-    void MainWindow::ConfirmSetupReview_Click(IInspectable const&, RoutedEventArgs const&)
-    {
-        RunSetupCommand(L"mark-setup-reviewed", L"SetupReviewedStatus");
-    }
-
-    void MainWindow::SkipSetup_Click(IInspectable const&, RoutedEventArgs const&)
-    {
-        RunSetupCommand(L"skip-onboarding", L"SetupSkippedStatus");
-    }
-
-    winrt::fire_and_forget MainWindow::ResetSetup_Click(IInspectable const&, RoutedEventArgs const&)
-    {
-        [[maybe_unused]] auto lifetime = get_strong();
-        if (!m_core)
-        {
-            SetStatus(Text(L"CoreUnavailableStatus"));
-            co_return;
-        }
-
-        ContentDialog confirm;
-        confirm.XamlRoot(MainRoot().XamlRoot());
-        confirm.Title(winrt::box_value(Text(L"SetupResetTitle")));
-        confirm.Content(winrt::box_value(Text(L"SetupResetDescription")));
-        confirm.PrimaryButtonText(Text(L"SetupResetActionLabel"));
-        confirm.CloseButtonText(Text(L"CancelButton"));
-        confirm.DefaultButton(ContentDialogButton::Close);
-        if (co_await confirm.ShowAsync() != ContentDialogResult::Primary)
-        {
-            co_return;
-        }
-        RunSetupCommand(L"reset-onboarding", L"SetupResetStatus");
-    }
-
-    void MainWindow::RefreshOnboarding()
-    {
-        if (!m_core)
-        {
-            return;
-        }
-        try
-        {
-            auto const onboarding = m_core->Request(MakeCommand(L"get-onboarding")).GetObject();
-            auto const status = onboarding.GetNamedString(L"status", L"not-started");
-            auto const step = onboarding.GetNamedString(L"step", L"welcome");
-            auto const selected_installation_id = TryGetString(onboarding, L"selected_installation_id").value_or(L"");
-            auto const selected_profile = TryGetString(onboarding, L"selected_profile").value_or(L"");
-            auto const review_value = onboarding.GetNamedValue(L"setup_reviewed", nullptr);
-            auto const setup_reviewed = review_value && review_value.ValueType() == JsonValueType::Boolean
-                && review_value.GetBoolean();
-            auto status_text = status == L"in-progress" ? Text(L"SetupStatusInProgress")
-                : status == L"skipped" ? Text(L"SetupStatusSkipped")
-                : status == L"complete" ? Text(L"SetupStatusComplete")
-                : Text(L"SetupStatusNotStarted");
-            auto step_text = step == L"game-selection" ? Text(L"SetupStepGameSelection")
-                : step == L"compatibility" ? Text(L"SetupStepCompatibility")
-                : step == L"profile-selection" ? Text(L"SetupStepProfileSelection")
-                : step == L"review" ? Text(L"SetupStepReview")
-                : step == L"ready" ? Text(L"SetupStepReady")
-                : Text(L"SetupStepWelcome");
-            SetupStatusText().Text(status_text + L" · " + step_text);
-            auto const description_key = step == L"game-selection" ? L"SetupStepGameDescription"
-                : step == L"compatibility" ? L"SetupStepCompatibilityDescription"
-                : step == L"profile-selection" ? L"SetupStepProfileDescription"
-                : step == L"review" ? L"SetupStepReviewDescription"
-                : step == L"ready" ? L"SetupStepReadyDescription"
-                : L"SetupStepWelcomeDescription";
-            SetupStepDescription().Text(Text(description_key));
-
-            auto const active = status == L"in-progress";
-            SetupGameSelectionPanel().Visibility(active && step == L"game-selection"
-                ? Visibility::Visible : Visibility::Collapsed);
-            SetupProfileSelectionPanel().Visibility(active && step == L"profile-selection"
-                ? Visibility::Visible : Visibility::Collapsed);
-            SetupReviewPanel().Visibility(active && step == L"review"
-                ? Visibility::Visible : Visibility::Collapsed);
-
-            SetupGamePicker().Items().Clear();
-            ComboBoxItem game_placeholder;
-            game_placeholder.Content(winrt::box_value(Text(L"SetupGamePlaceholder")));
-            game_placeholder.Tag(box_value(hstring{}));
-            SetupGamePicker().Items().Append(game_placeholder);
-            std::set<std::string> seen_installations;
-            std::int32_t selected_installation_index{};
-            for (auto const& installation : m_game_installations)
-            {
-                if (!installation.present || !seen_installations.emplace(installation.id).second)
-                {
-                    continue;
-                }
-                ComboBoxItem game_item;
-                game_item.Content(winrt::box_value(FromUtf8(installation.display_name)));
-                game_item.Tag(box_value(FromUtf8(installation.id)));
-                SetupGamePicker().Items().Append(game_item);
-                if (selected_installation_id == FromUtf8(installation.id))
-                {
-                    selected_installation_index = static_cast<std::int32_t>(SetupGamePicker().Items().Size() - 1);
-                }
-            }
-            SetupGamePicker().SelectedIndex(selected_installation_index);
-            SetupNoPresentGameText().Visibility(SetupGamePicker().Items().Size() <= 1
-                ? Visibility::Visible : Visibility::Collapsed);
-            ChooseSetupGameButton().IsEnabled(active && SetupGamePicker().Items().Size() > 1);
-
-            SetupProfilePicker().Items().Clear();
-            ComboBoxItem profile_placeholder;
-            profile_placeholder.Content(winrt::box_value(Text(L"SetupProfilePlaceholder")));
-            profile_placeholder.Tag(box_value(hstring{}));
-            SetupProfilePicker().Items().Append(profile_placeholder);
-            std::int32_t selected_profile_index{};
-            bool selected_profile_matches_target{};
-            auto const selected_setup_installation = std::find_if(
-                m_game_installations.begin(), m_game_installations.end(), [&](auto const& installation)
-                {
-                    return installation.id == Utf8(selected_installation_id) && installation.present;
-                });
-            std::string expected_target_kind = selected_installation_id.empty()
-                ? "unassigned" : "installation";
-            std::optional<std::string> expected_target_id;
-            if (selected_setup_installation != m_game_installations.end())
-            {
-                if (selected_setup_installation->identity_status == "game-validated"
-                    && selected_setup_installation->game_id)
-                {
-                    expected_target_kind = "game";
-                    expected_target_id = selected_setup_installation->game_id;
-                }
-                else
-                {
-                    expected_target_kind = "installation";
-                    expected_target_id = selected_setup_installation->id;
-                }
-            }
-            else if (!selected_installation_id.empty())
-            {
-                expected_target_id = Utf8(selected_installation_id);
-            }
-            for (auto const& profile : m_profiles)
-            {
-                auto const matches_target = profile.target_kind == expected_target_kind
-                    && (expected_target_kind == "unassigned" || profile.target_id == expected_target_id);
-                if (!matches_target)
-                {
-                    continue;
-                }
-                ComboBoxItem profile_item;
-                profile_item.Content(winrt::box_value(FromUtf8(profile.name) + L" · " + ProfileTargetLabel(profile)));
-                profile_item.Tag(box_value(FromUtf8(profile.id)));
-                SetupProfilePicker().Items().Append(profile_item);
-                if (selected_profile == FromUtf8(profile.id))
-                {
-                    selected_profile_index = static_cast<std::int32_t>(SetupProfilePicker().Items().Size() - 1);
-                    selected_profile_matches_target = true;
-                }
-            }
-            SetupProfilePicker().SelectedIndex(selected_profile_index);
-            ChooseSetupProfileButton().IsEnabled(active && selected_profile_matches_target);
-            SetupManageProfilesButton().Visibility(active && step == L"profile-selection"
-                ? Visibility::Visible : Visibility::Collapsed);
-            ConfirmSetupReviewButton().Visibility(setup_reviewed
-                ? Visibility::Collapsed : Visibility::Visible);
-            ConfirmSetupReviewButton().IsEnabled(active && step == L"review");
-            SetupReviewConfirmedText().Visibility(setup_reviewed
-                ? Visibility::Visible : Visibility::Collapsed);
-
-            StartSetupButton().IsEnabled(status != L"complete");
-            SkipSetupButton().IsEnabled(status != L"complete");
-            AdvanceSetupButton().Content(winrt::box_value(step == L"ready" ? Text(L"SetupFinishButton") : Text(L"ContinueButton")));
-            auto can_advance = active && (step == L"welcome" || step == L"compatibility" || step == L"ready"
-                || (step == L"profile-selection" && selected_profile_matches_target)
-                || (step == L"review" && setup_reviewed));
-            if (active && step == L"game-selection")
-            {
-                can_advance = !selected_installation_id.empty() && SetupGamePicker().Items().Size() > 1;
-            }
-            AdvanceSetupButton().IsEnabled(can_advance);
-        }
-        catch (hresult_error const& error)
-        {
-            ReportFailure(error);
-        }
     }
 
     void MainWindow::RefreshActivity_Click(IInspectable const&, RoutedEventArgs const&)

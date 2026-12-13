@@ -1054,7 +1054,7 @@ pub(super) fn add_local_packages_section(
 
     let explanation = Label::builder()
         .label(gettext(
-            "Review and store local ZIP packages in Waypoint. Imported packages start disabled. This does not install files into a game or enable modded launch.",
+            "Drop a ZIP, DLL, dylib or SO file here to review it for the active profile. Imported mods start disabled.",
         ))
         .wrap(true)
         .xalign(0.0)
@@ -1068,10 +1068,10 @@ pub(super) fn add_local_packages_section(
     group.append(&profile_label);
 
     let actions = super::responsive_row();
-    let import = Button::with_label(&gettext("Review local ZIP…"));
+    let import = Button::with_label(&gettext("Choose mod file…"));
     import.add_css_class("suggested-action");
     import.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Review a local ZIP package for import",
+        "Review a local mod for import",
     ))]);
     import.set_sensitive(false);
     let refresh = Button::with_label(&gettext("Refresh packages"));
@@ -1270,7 +1270,10 @@ pub(super) fn add_local_packages_section(
             let import_for_import = import.clone();
             let refresh_for_import = refresh.clone();
             let updates_for_import = updates.clone();
-            import.connect_clicked(move |_| {
+            let review_file = Rc::new(move |file: Option<gtk::gio::File>| {
+                if !import_for_import.is_sensitive() {
+                    return;
+                }
                 let Some(profile) = active_for_import.borrow().clone() else {
                     profile_for_import.set_text(&gettext(
                         "Create and select a profile before importing a local package.",
@@ -1278,6 +1281,7 @@ pub(super) fn add_local_packages_section(
                     return;
                 };
                 choose_local_package(
+                    file,
                     &parent_for_import,
                     &manager_for_import,
                     profile,
@@ -1290,6 +1294,18 @@ pub(super) fn add_local_packages_section(
                     &updates_for_import,
                 );
             });
+            let picker = Rc::clone(&review_file);
+            import.connect_clicked(move |_| picker(None));
+            let drop =
+                gtk::DropTarget::new(gtk::gio::File::static_type(), gtk::gdk::DragAction::COPY);
+            drop.connect_drop(move |_, value, _, _| {
+                let Ok(file) = value.get::<gtk::gio::File>() else {
+                    return false;
+                };
+                review_file(Some(file));
+                true
+            });
+            group.add_controller(drop);
         }
         Err(error) => {
             *active_profile.borrow_mut() = None;
@@ -2103,6 +2119,7 @@ fn bind_version_policy(
     reason = "GTK callbacks pass individual widget handles and operation state"
 )]
 fn choose_local_package(
+    dropped: Option<gtk::gio::File>,
     parent: &ApplicationWindow,
     manager: &ManagerClient,
     profile: ActiveProfile,
@@ -2115,7 +2132,7 @@ fn choose_local_package(
     updates: &UpdateControls,
 ) {
     let dialog = FileDialog::builder()
-        .title(gettext("Choose a local package ZIP"))
+        .title(gettext("Choose a local mod"))
         .build();
     let manager = manager.clone();
     let profile = profile.clone();
@@ -2128,67 +2145,67 @@ fn choose_local_package(
     let updates = updates.clone();
     let dialog_parent = parent.clone();
     let parent = parent.clone();
-    dialog.open(
-        Some(&dialog_parent),
-        None::<&gtk::gio::Cancellable>,
-        move |result| {
-            let path = match result {
-                Ok(file) => match file.path() {
-                    Some(path) => path,
-                    None => {
-                        status.set_text(&gettext("The selected package is not a local file."));
-                        return;
-                    }
-                },
-                Err(error) => {
-                    status.set_text(&interpolate(
-                        gettext("Package selection canceled or failed: {detail}"),
-                        &[("detail", &error.to_string())],
-                    ));
+    let review = move |result: Result<gtk::gio::File, gtk::glib::Error>| {
+        let path = match result {
+            Ok(file) => match file.path() {
+                Some(path) => path,
+                None => {
+                    status.set_text(&gettext("The selected package is not a local file."));
                     return;
                 }
-            };
-            let Some(path) = path.to_str().map(str::to_owned) else {
-                status.set_text(&gettext(
-                    "The selected package path cannot be represented safely for Waypoint.",
+            },
+            Err(error) => {
+                status.set_text(&interpolate(
+                    gettext("Package selection canceled or failed: {detail}"),
+                    &[("detail", &error.to_string())],
                 ));
                 return;
-            };
-            run_request(
-                manager.clone(),
-                json!({"type":"review-local-package","archive_path":path}),
-                Some(import_button.clone()),
-                status.clone(),
-                gettext("Inspecting package archive without installing it…"),
-                move |response| match response {
-                    Ok(review) => {
-                        if !local_package_review_is_valid(&review) {
-                            status
-                                .set_text(&gettext("Manager returned an invalid package review."));
-                            return;
-                        }
-                        show_package_review(
-                            &parent,
-                            &manager,
-                            &profile,
-                            review,
-                            &active_profile,
-                            &profile_label,
-                            &rows,
-                            &status,
-                            &import_button,
-                            &refresh,
-                            &updates,
-                        );
+            }
+        };
+        let Some(path) = path.to_str().map(str::to_owned) else {
+            status.set_text(&gettext(
+                "The selected package path cannot be represented safely for Waypoint.",
+            ));
+            return;
+        };
+        run_request(
+            manager.clone(),
+            json!({"type":"review-local-package","archive_path":path}),
+            Some(import_button.clone()),
+            status.clone(),
+            gettext("Inspecting package archive without installing it…"),
+            move |response| match response {
+                Ok(review) => {
+                    if !local_package_review_is_valid(&review) {
+                        status.set_text(&gettext("Manager returned an invalid package review."));
+                        return;
                     }
-                    Err(error) => status.set_text(&interpolate(
-                        gettext("Could not inspect package archive: {detail}"),
-                        &[("detail", &error)],
-                    )),
-                },
-            );
-        },
-    );
+                    show_package_review(
+                        &parent,
+                        &manager,
+                        &profile,
+                        review,
+                        &active_profile,
+                        &profile_label,
+                        &rows,
+                        &status,
+                        &import_button,
+                        &refresh,
+                        &updates,
+                    );
+                }
+                Err(error) => status.set_text(&interpolate(
+                    gettext("Could not inspect package archive: {detail}"),
+                    &[("detail", &error)],
+                )),
+            },
+        );
+    };
+    if let Some(file) = dropped {
+        review(Ok(file));
+    } else {
+        dialog.open(Some(&dialog_parent), None::<&gtk::gio::Cancellable>, review);
+    }
 }
 
 fn local_package_review_is_valid(review: &Value) -> bool {

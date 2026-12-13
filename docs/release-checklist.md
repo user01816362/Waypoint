@@ -26,7 +26,7 @@
 ## UI and support
 
 - [ ] Native UI, accessibility, keyboard, high contrast, scaling, RTL, and system dialogs pass per OS.
-- [ ] Update, onboarding skip/resume, diagnostics preview, and log redaction pass.
+- [ ] Update, game selection and profile switching, diagnostics preview, and log redaction pass.
 - [ ] User guide, supported-platform reference, release notes, and security contact are current.
 - [ ] License and third-party notices are selected and reviewed before distribution.
 - [ ] Performance measurements and known limitations are published without unsupported claims.

@@ -2102,7 +2102,7 @@ fn validate_local_archive_path(value: &str) -> Result<(PathBuf, String), String>
     }
     let path = PathBuf::from(value);
     if !path.is_absolute() {
-        return Err("select the ZIP from an absolute file path".to_owned());
+        return Err("select a local package using an absolute path".to_owned());
     }
     let file_name = path
         .file_name()
@@ -2116,12 +2116,13 @@ fn validate_local_archive_path(value: &str) -> Result<(PathBuf, String), String>
     {
         return Err("selected archive file name is invalid".to_owned());
     }
-    if !Path::new(file_name)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+    if !waypoint_packages::is_local_library(&path)
+        && !Path::new(file_name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
     {
-        return Err("select a ZIP archive".to_owned());
+        return Err("select a ZIP, DLL, dylib or SO file".to_owned());
     }
     let file_name = file_name.to_owned();
     Ok((path, file_name))

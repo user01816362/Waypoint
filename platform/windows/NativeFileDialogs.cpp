@@ -91,7 +91,7 @@ std::optional<hstring> ShowOpenJsonFile(hstring const& title, hstring const& fil
 
 std::optional<hstring> ShowOpenZipFile(hstring const& title, hstring const& file_type_label)
 {
-    COMDLG_FILTERSPEC filter{ file_type_label.c_str(), zip_file_pattern };
+    COMDLG_FILTERSPEC filter{ file_type_label.c_str(), L"*.zip;*.dll;*.dylib;*.so" };
     return ShowOpenDialog(title, &filter, FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
 }
 

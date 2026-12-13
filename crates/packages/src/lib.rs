@@ -246,7 +246,18 @@ impl PackageStore {
         if hashed_bytes != file_size {
             return Err(PackageError::IntegrityMismatch);
         }
-        let entries = inspect_archive(path)?;
+        let entries = if is_local_library(path) {
+            if file_size > MAX_FILE_BYTES {
+                return Err(PackageError::UncompressedLimitExceeded);
+            }
+            vec![ArchiveEntryPreview {
+                relative_path: library_name(path)?,
+                uncompressed_bytes: file_size,
+                is_directory: false,
+            }]
+        } else {
+            inspect_archive(path)?
+        };
         let uncompressed_bytes = entries
             .iter()
             .filter(|entry| !entry.is_directory)
@@ -439,6 +450,35 @@ impl PackageStore {
             return Err(PackageError::IntegrityMismatch);
         }
 
+        if is_local_library(archive_path) {
+            let relative_path = library_name(archive_path)?;
+            let [entry] = review.entries.as_slice() else {
+                return Err(PackageError::IntegrityMismatch);
+            };
+            if entry.relative_path != relative_path
+                || entry.is_directory
+                || entry.uncompressed_bytes != archive_bytes
+                || archive_bytes > MAX_FILE_BYTES
+            {
+                return Err(PackageError::IntegrityMismatch);
+            }
+            let payload = operation_directory.join("payload");
+            fs::create_dir(&payload)?;
+            fs::rename(archive_copy, payload.join(&relative_path))?;
+            return Self::finish_payload(
+                package_id,
+                version,
+                operation_id,
+                &payload,
+                vec![OwnedFile {
+                    relative_path,
+                    size_bytes: archive_bytes,
+                    sha256: archive_sha256,
+                }],
+                Vec::new(),
+            );
+        }
+
         Self::finish_stage_archive(
             &archive_copy,
             review,
@@ -468,6 +508,24 @@ impl PackageStore {
             return Err(PackageError::TooManyEntries);
         }
         fs::remove_file(archive_path)?;
+        Self::finish_payload(
+            package_id,
+            version,
+            operation_id,
+            &payload_directory,
+            files,
+            directories,
+        )
+    }
+
+    fn finish_payload(
+        package_id: PackageId,
+        version: Version,
+        operation_id: &str,
+        payload_directory: &Path,
+        files: Vec<OwnedFile>,
+        directories: Vec<String>,
+    ) -> Result<StagedPackage, PackageError> {
         let manifest = OwnershipManifest {
             schema_version: OWNERSHIP_SCHEMA_VERSION,
             package_id: package_id.clone(),
@@ -487,7 +545,7 @@ impl PackageStore {
             .open(&manifest_path)?;
         manifest_file.write_all(&manifest_bytes)?;
         manifest_file.sync_all()?;
-        verify_package_tree(&payload_directory, &manifest)?;
+        verify_package_tree(payload_directory, &manifest)?;
         Ok(StagedPackage {
             operation_id: operation_id.to_owned(),
             package_id,
@@ -848,6 +906,24 @@ impl PackageStore {
             .join(package_id.as_str())
             .join(version_key(version.as_str()))
     }
+}
+
+pub fn is_local_library(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["dll", "dylib", "so"]
+                .iter()
+                .any(|kind| ext.eq_ignore_ascii_case(kind))
+        })
+}
+
+fn library_name(path: &Path) -> Result<String, PackageError> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(PackageError::InvalidArchive("invalid library filename"))?;
+    validate_archive_path(name, false)
 }
 
 fn inspect_archive(path: &Path) -> Result<Vec<ArchiveEntryPreview>, PackageError> {
@@ -1720,6 +1796,35 @@ mod tests {
             PackageId::new("sample-mod").expect("valid package ID"),
             Version::new("1.2.0+build.3").expect("valid version"),
         )
+    }
+
+    #[test]
+    fn loose_libraries_are_copied_only_after_matching_review() {
+        for name in ["mod.DLL", "mod.dylib", "mod.so"] {
+            let root = temp_dir("local-library");
+            let path = root.join(name);
+            fs::write(&path, b"original").expect("local package fixture");
+            let store = PackageStore::open(root.join("managed")).expect("local package fixture");
+            let preview = PackageStore::review_archive(&path).expect("local package fixture");
+            let (id, version) = identity();
+            fs::write(&path, b"modified").expect("local package fixture");
+            assert!(
+                store
+                    .stage_archive(&path, &preview, id.clone(), version.clone())
+                    .is_err()
+            );
+            fs::write(&path, b"original").expect("local package fixture");
+            let staged = store
+                .stage_archive(&path, &preview, id, version)
+                .expect("local package fixture");
+            let package = store.commit(staged).expect("local package fixture");
+            assert_eq!(
+                fs::read(package.installed_directory.join(name)).expect("local package fixture"),
+                b"original"
+            );
+            assert!(path.is_file());
+            fs::remove_dir_all(root).expect("local package fixture");
+        }
     }
 
     #[test]

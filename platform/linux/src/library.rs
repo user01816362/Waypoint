@@ -320,17 +320,11 @@ pub(super) fn add_library_page(
     )));
     let choose_folder = Button::with_label(&gettext("Choose Game Folder"));
     let refresh = Button::with_label(&gettext("Refresh"));
-    let manage_profiles = Button::with_label(&gettext("Manage Profiles"));
-    manage_profiles.update_property(&[gtk::accessible::Property::Label(&gettext("Open profiles"))]);
-    let stack_for_profiles = stack.clone();
-    manage_profiles.connect_clicked(move |_| {
-        stack_for_profiles.set_visible_child_name("profiles");
-    });
+
     choose_folder.add_css_class("suggested-action");
     actions.append(&choose_folder);
     actions.append(&discover);
     actions.append(&refresh);
-    actions.append(&manage_profiles);
     content.append(&actions);
 
     let status = Label::builder()
@@ -352,6 +346,7 @@ pub(super) fn add_library_page(
     content.append(&search);
     content.append(&empty);
     let rows = Rc::new(LibraryRows {
+        stack: stack.downgrade(),
         container: GtkBox::new(Orientation::Vertical, 10),
         search: search.downgrade(),
         empty,
@@ -773,17 +768,20 @@ fn render_installations(
         location.add_css_class("dim-label");
         let actions = super::responsive_row();
 
-        if !selected && present {
-            let select = Button::with_label(&gettext("Set Active"));
-            select.set_tooltip_text(Some(&gettext(
-                "Use this installation as the active library entry.",
-            )));
+        if present {
+            let select = Button::with_label(&gettext("Manage Mods"));
             let manager_for_select = manager.clone();
             let status_for_select = status.clone();
             let rows_for_select = Rc::downgrade(rows);
             let button_for_select = refresh_button.clone();
             let installation_id = id.clone();
             select.connect_clicked(move |button| {
+                if selected {
+                    if let Some(stack) = rows_for_select.upgrade().and_then(|rows| rows.stack.upgrade()) {
+                        stack.set_visible_child_name("mods");
+                    }
+                    return;
+                }
                 button.set_sensitive(false);
                 let button_for_result = button.clone();
                 let manager_for_render = manager_for_select.clone();
@@ -807,7 +805,10 @@ fn render_installations(
                                     == Some(installation_id_for_validation.as_str())
                                     && response.get("selected").and_then(Value::as_bool) == Some(true) =>
                             {
-                                refresh_installations(&manager_for_render, &rows_for_render, &status_for_render, &refresh_for_render, None)
+                                refresh_installations(&manager_for_render, &rows_for_render, &status_for_render, &refresh_for_render, None);
+                                if let Some(stack) = rows_for_render.stack.upgrade() {
+                                    stack.set_visible_child_name("mods");
+                                }
                             }
                             Ok(_) => set_live_status(&status_for_render, &gettext("The manager returned an unexpected selection result; refresh the library.")),
                             Err(error) => status_for_render.set_text(&format_message(
@@ -1180,6 +1181,7 @@ pub(super) fn submit_command(
 }
 
 struct LibraryRows {
+    stack: gtk::glib::WeakRef<ViewStack>,
     container: GtkBox,
     search: gtk::glib::WeakRef<gtk::Entry>,
     empty: Label,

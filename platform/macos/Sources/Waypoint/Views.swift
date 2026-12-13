@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -120,12 +121,11 @@ struct ContentView: View {
     @State private var profileEditMode: ProfileEditMode = .rename
     @State private var showProfileEdit = false
     @State private var showDeleteConfirmation = false
-    @State private var showSetupResetConfirmation = false
     @State private var showImportReview = false
 
     var body: some View {
         NavigationSplitView {
-            List(DesktopSection.allCases, id: \.self, selection: $selection) { section in
+            List(DesktopSection.allCases.filter { $0 != .profiles }, id: \.self, selection: $selection) { section in
                 NavigationLink(value: section) {
                     Label(section.title, systemImage: section.symbol)
                 }
@@ -138,7 +138,8 @@ struct ContentView: View {
                 case .library:
                     LibraryScreen(
                         model: model,
-                        onManageProfiles: { selection = .profiles }
+                        onManageProfiles: { selection = .profiles },
+                        onManageMods: { selection = .mods }
                     )
                 case .profiles:
                     ProfilesScreen(
@@ -156,6 +157,17 @@ struct ContentView: View {
                     )
                 case .mods:
                     ModsScreen(model: model, onImportLocalPackage: beginLocalPackageImport)
+                        .dropDestination(for: URL.self, isEnabled: !model.localPackageReviewIsRunning && !model.localPackageImportIsRunning) { urls, _ in
+                            guard urls.count == 1, let url = urls.first, url.isFileURL else {
+                                model.reportLocalPackageError(waypointString("mods.drop_one"))
+                                return
+                            }
+                            guard let profile = model.activeProfile else {
+                                model.reportLocalPackageError(waypointString("mods.local_package_profile_required"))
+                                return
+                            }
+                            model.reviewLocalPackage(at: url, for: profile)
+                        }
                 case .configuration:
                     ConfigurationScreen(model: model)
                 case .activity:
@@ -165,14 +177,16 @@ struct ContentView: View {
                         onSave: saveDiagnosticPreview
                     )
                 case .settings:
-                    SettingsScreen(onManageProfiles: { selection = .profiles }, onResetSetup: { showSetupResetConfirmation = true }, model: model)
+                    SettingsScreen(model: model)
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .principal) {
+                ToolbarItem(placement: .primaryAction) {
                     ActiveProfileToolbar(
                         profiles: model.profiles.filter { $0.target == model.selectedProfileTarget },
-                        onSelect: model.selectProfile
+                        onSelect: model.selectProfile,
+                        onCreate: beginProfileCreation,
+                        onManage: { selection = .profiles }
                     )
                 }
             }
@@ -209,18 +223,6 @@ struct ContentView: View {
         } message: {
             Text(waypointString("profile.delete_confirmation_message"))
         }
-        .confirmationDialog(
-            waypointString("setup.reset_confirmation_title"),
-            isPresented: $showSetupResetConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(waypointString("setup.reset"), role: .destructive) {
-                model.resetSetup()
-            }
-            Button(waypointString("action.cancel"), role: .cancel) {}
-        } message: {
-            Text(waypointString("setup.reset_confirmation_message"))
-        }
         .fileImporter(isPresented: $showProfileImporter, allowedContentTypes: profilePickerPurpose.contentTypes) { result in
             switch result {
             case .success(let url):
@@ -246,7 +248,7 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showLocalPackageImporter,
-            allowedContentTypes: [.zip],
+            allowedContentTypes: [.zip] + ["dll", "dylib", "so"].compactMap { UTType(filenameExtension: $0) },
             allowsMultipleSelection: false
         ) { result in
             switch result {
@@ -360,9 +362,11 @@ struct ContentView: View {
 private struct ActiveProfileToolbar: View {
     let profiles: [ProfileSummary]
     let onSelect: (ProfileSummary) -> Void
+    var onCreate: (() -> Void)?
+    var onManage: (() -> Void)?
 
     var body: some View {
-        if !profiles.isEmpty {
+        if !profiles.isEmpty || onManage != nil {
             Menu {
                 ForEach(profiles) { profile in
                     Button {
@@ -374,6 +378,13 @@ private struct ActiveProfileToolbar: View {
                             Text(profile.name)
                         }
                     }
+                }
+                if !profiles.isEmpty && onManage != nil { Divider() }
+                if let onCreate {
+                    Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
+                }
+                if let onManage {
+                    Button(waypointString("library.manage_profiles"), systemImage: "person.2", action: onManage)
                 }
             } label: {
                 Label(
@@ -390,171 +401,19 @@ private struct ActiveProfileToolbar: View {
 private struct LibraryScreen: View {
     @Bindable var model: ShellModel
     let onManageProfiles: () -> Void
+    let onManageMods: () -> Void
 
     var body: some View {
         PageScaffold(title: waypointString("navigation.library"), subtitle: waypointString("library.subtitle")) {
-            GameInstallationsSection(model: model, onManageProfiles: onManageProfiles)
+            GameInstallationsSection(model: model, onManageProfiles: onManageProfiles, onManageMods: onManageMods)
         }
-    }
-}
-
-private struct SetupPreferences: View {
-    @Bindable var model: ShellModel
-    let onManageProfiles: () -> Void
-    let onResetSetup: () -> Void
-
-    var body: some View {
-        DisclosureGroup(waypointString("setup.heading")) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(waypointString(
-                    "setup.status",
-                    setupStatusLabel(model.onboardingStatus),
-                    setupStepLabel(model.onboardingStep)
-                ))
-                .font(.headline)
-                Text(waypointString(setupDescriptionKey))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if model.onboardingStatus == "in-progress" {
-                    switch model.onboardingStep {
-                    case "game-selection":
-                        if setupInstallations.isEmpty {
-                            Text(waypointString("setup.no_present_installations"))
-                                .foregroundStyle(.secondary)
-                            Button(waypointString("setup.refresh_game_list"), action: model.refreshGameInstallations)
-                                .disabled(model.gameInstallationsIsLoading)
-                        } else {
-                            Picker(waypointString("setup.installation_picker"), selection: $model.onboardingSelectedInstallationID) {
-                                Text(waypointString("setup.choose_installation_placeholder")).tag("")
-                                ForEach(setupInstallations) { installation in
-                                    Text(installation.displayName).tag(installation.id)
-                                }
-                            }
-                            .accessibilityLabel(waypointString("setup.installation_picker"))
-                            Button(waypointString("setup.use_selected_installation"), action: model.chooseOnboardingInstallation)
-                                .disabled(!setupInstallations.contains { $0.id == model.onboardingSelectedInstallationID })
-                        }
-                    case "review":
-                        Text(waypointString("setup.no_changes_review"))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if model.onboardingSetupReviewed {
-                            Label(waypointString("setup.review_confirmed"), systemImage: "checkmark.circle")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Button(waypointString("setup.confirm_review"), action: model.markSetupReviewed)
-                        }
-                    case "ready":
-                        Text(waypointString("setup.manager_complete_not_game_ready"))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    default:
-                        EmptyView()
-                    }
-
-                    if model.onboardingStep == "profile-selection" {
-                        if model.onboardingProfileCandidates.isEmpty {
-                            Text(waypointString("setup.no_profiles"))
-                                .foregroundStyle(.secondary)
-                            Button(waypointString("profile.create"), action: onManageProfiles)
-                        } else {
-                            Picker(waypointString("setup.profile_picker"), selection: $model.onboardingSelectedProfileID) {
-                                Text(waypointString("setup.choose_profile_placeholder")).tag("")
-                                ForEach(model.onboardingProfileCandidates) { profile in
-                                    Text("\(profile.name) · \(model.profileScopeLabel(profile.target, displayName: profile.targetDisplayName))")
-                                        .tag(profile.id)
-                                }
-                            }
-                            .accessibilityLabel(waypointString("setup.profile_picker"))
-                            Button(waypointString("setup.use_selected_profile"), action: model.chooseOnboardingProfile)
-                                .disabled(!model.onboardingProfileCandidates.contains { $0.id == model.onboardingSelectedProfileID })
-                        }
-                    }
-                } else if model.onboardingStatus == "complete" {
-                    Text(waypointString("setup.manager_complete_not_game_ready"))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        setupStartButton
-                        setupContinueButton
-                        setupSkipButton
-                        setupResetButton
-                    }
-                    VStack(alignment: .leading) {
-                        setupStartButton
-                        HStack {
-                            setupContinueButton
-                            setupSkipButton
-                            setupResetButton
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var setupStartButton: some View {
-        Button(waypointString("setup.start_or_resume"), systemImage: "play", action: model.beginSetup)
-            .buttonStyle(.glassProminent)
-            .disabled(model.onboardingStatus == "complete")
-    }
-
-    private var setupContinueButton: some View {
-        Button(waypointString(model.onboardingStep == "ready" ? "setup.finish" : "setup.continue"), systemImage: "arrow.right", action: model.advanceSetup)
-            .disabled(!canAdvanceSetup)
-            .help(waypointString(setupContinueHintKey))
-            .accessibilityHint(waypointString(setupContinueHintKey))
-    }
-
-    private var setupContinueHintKey: String {
-        canAdvanceSetup ? "setup.continue_hint" : "setup.continue_unavailable_hint"
-    }
-
-    private var setupDescriptionKey: String {
-        return switch model.onboardingStep {
-        case "game-selection": "setup.game_selection_description"
-        case "compatibility": "setup.compatibility_description"
-        case "profile-selection": "setup.profile_selection_description"
-        case "review": "setup.review_description"
-        case "ready": "setup.ready_description"
-        default: "setup.welcome_description"
-        }
-    }
-
-    private var setupInstallations: [GameInstallation] {
-        model.gameInstallations.filter(\.present)
-    }
-
-    private var canAdvanceSetup: Bool {
-        guard model.onboardingStatus == "in-progress" else { return false }
-        return switch model.onboardingStep {
-        case "welcome", "compatibility": true
-        case "game-selection": setupInstallations.contains { $0.id == model.onboardingSelectedInstallationID }
-        case "profile-selection": model.onboardingProfileCandidates.contains { $0.id == model.onboardingSelectedProfileID }
-        case "review": model.onboardingSetupReviewed
-        case "ready": true
-        default: false
-        }
-    }
-
-    private var setupSkipButton: some View {
-        Button(waypointString("setup.skip"), action: model.skipSetup)
-            .disabled(model.onboardingStatus == "complete")
-    }
-
-    private var setupResetButton: some View {
-        Button(waypointString("setup.reset"), role: .destructive, action: onResetSetup)
     }
 }
 
 private struct GameInstallationsSection: View {
     @Bindable var model: ShellModel
     let onManageProfiles: () -> Void
+    let onManageMods: () -> Void
 
     @State private var query = ""
     @State private var isChoosingGameFolder = false
@@ -603,10 +462,17 @@ private struct GameInstallationsSection: View {
                         GameInstallationRow(
                             installation: installation,
                             isBusy: model.gameLibraryIsOperating,
-                            onSelect: { model.selectGameInstallation(installation) },
+                            profiles: model.profiles.filter { $0.target == model.profileTarget(for: installation) },
+                            isRunning: model.runningBundles.contains(installation.path),
+                            opening: model.openingBundles.contains(installation.path),
+                            onSelect: { model.selectGameInstallation(installation) {} },
                             onLaunchStandard: { model.launchStandardGame(installation) },
-                            onManageProfiles: onManageProfiles,
-                            onFailure: model.reportGameLibraryError,
+                            onManageProfiles: { model.selectGameInstallation(installation, then: onManageProfiles) },
+                            onManageMods: { model.selectGameInstallation(installation, then: onManageMods) },
+                            onLaunchLocal: { model.openLocalGame(installation) },
+                            onProfile: { profile in
+                                model.selectGameInstallation(installation) { model.selectProfile(profile) }
+                            },
                             onRemove: {
                                 installationPendingRemoval = installation
                                 isShowingRemoveConfirmation = true
@@ -639,6 +505,13 @@ private struct GameInstallationsSection: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .searchable(text: $query, prompt: waypointString("library.search"))
+        .onAppear { model.updateRunningGames() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
+            model.updateRunningGames()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
+            model.updateRunningGames()
+        }
         .task {
             model.refreshGameInstallations()
         }
@@ -721,12 +594,16 @@ private struct EmptyGameLibrary: View {
 private struct GameInstallationRow: View {
     let installation: GameInstallation
     let isBusy: Bool
+    let profiles: [ProfileSummary]
+    let isRunning: Bool
+    let opening: Bool
     let onSelect: () -> Void
     let onLaunchStandard: () -> Void
     let onManageProfiles: () -> Void
-    let onFailure: (String) -> Void
+    let onManageMods: () -> Void
+    let onLaunchLocal: () -> Void
+    let onProfile: (ProfileSummary) -> Void
     let onRemove: () -> Void
-    @State private var opening = false
 
     private var location: URL { URL(fileURLWithPath: installation.path) }
 
@@ -738,10 +615,15 @@ private struct GameInstallationRow: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(installation.displayName).font(.headline).lineLimit(2)
-                    Text(waypointString(sourceLocalizationKey)).font(.caption).foregroundStyle(.secondary)
+                    Text(waypointString(installation.isSelected ? "library.selected_installation" : sourceLocalizationKey)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Menu {
+                    if !installation.isSelected { selectionButton }
+                    if !profiles.isEmpty {
+                        Button(waypointString("library.manage_profiles"), systemImage: "person.2", action: onManageProfiles)
+                            .disabled(isBusy || !installation.present)
+                    }
                     Button(waypointString("library.reveal"), systemImage: "folder") {
                         NSWorkspace.shared.activateFileViewerSelecting([location])
                     }.disabled(!installation.present)
@@ -750,6 +632,14 @@ private struct GameInstallationRow: View {
                 } label: {
                     Label(waypointString("library.actions"), systemImage: "ellipsis.circle")
                 }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+            }
+            if !profiles.isEmpty {
+                ActiveProfileToolbar(profiles: profiles, onSelect: onProfile)
+                    .disabled(isBusy || !installation.present)
+                if let active = profiles.first(where: \.isActive) {
+                    Text(waypointString("library.enabled_count", String(active.enabledCount), String(active.installedCount)))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             ViewThatFits(in: .horizontal) {
                 HStack { cardActions }
@@ -770,25 +660,23 @@ private struct GameInstallationRow: View {
         if installation.present, installation.source == "manual",
            location.pathExtension.lowercased() == "app",
            Bundle(url: location)?.executableURL != nil {
-            Button(waypointString("library.play"), systemImage: "play.fill") {
-                opening = true
-                Task { @MainActor in
-                    defer { opening = false }
-                    do {
-                        _ = try await NSWorkspace.shared.openApplication(at: location, configuration: .init())
-                    } catch { onFailure(error.localizedDescription) }
-                }
-            }.buttonStyle(.glassProminent).disabled(isBusy || opening)
+            if isRunning {
+                Label(waypointString("library.running"), systemImage: "play.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Button(waypointString(opening ? "library.starting" : "library.play"),
+                       systemImage: "play.fill", action: onLaunchLocal)
+                    .buttonStyle(.glassProminent).disabled(isBusy || opening)
+            }
         } else if installation.isSelected && installation.standardLaunchAvailable {
             Button(waypointString("library.play"), systemImage: "play.fill", action: onLaunchStandard)
                 .buttonStyle(.glassProminent).disabled(isBusy)
                 .accessibilityHint(waypointString("library.standard_launch_hint"))
         }
-        if installation.isSelected {
-            Button(waypointString("library.manage_profiles"), systemImage: "person.2", action: onManageProfiles)
-        } else {
-            selectionButton
-        }
+        Button(waypointString(profiles.isEmpty ? "library.manage_profiles" : "library.manage_mods"),
+               systemImage: profiles.isEmpty ? "person.2" : "shippingbox",
+               action: profiles.isEmpty ? onManageProfiles : onManageMods)
+            .disabled(isBusy || !installation.present)
     }
 
     @ViewBuilder
@@ -876,26 +764,6 @@ private struct GameInstallationRow: View {
             return waypointString(key)
         }
         .formatted(.list(type: .and))
-    }
-}
-
-private func setupStatusLabel(_ status: String) -> String {
-    switch status {
-    case "in-progress": waypointString("setup.status_in_progress")
-    case "skipped": waypointString("setup.status_skipped")
-    case "complete": waypointString("setup.status_complete")
-    default: waypointString("setup.status_not_started")
-    }
-}
-
-private func setupStepLabel(_ step: String) -> String {
-    switch step {
-    case "game-selection": waypointString("setup.step_game_selection")
-    case "compatibility": waypointString("setup.step_compatibility")
-    case "profile-selection": waypointString("setup.step_profile_selection")
-    case "review": waypointString("setup.step_review")
-    case "ready": waypointString("setup.step_ready")
-    default: waypointString("setup.step_welcome")
     }
 }
 
@@ -3899,15 +3767,12 @@ private func updateIntegrityLabel(_ status: String) -> String {
 }
 
 struct SettingsScreen: View {
-    let onManageProfiles: () -> Void
-    let onResetSetup: () -> Void
     @Bindable var model: ShellModel
     @State private var showStageConfirmation = false
 
     var body: some View {
         PageScaffold(title: waypointString("navigation.settings"), subtitle: waypointString("settings.subtitle")) {
             Form {
-                SetupPreferences(model: model, onManageProfiles: onManageProfiles, onResetSetup: onResetSetup)
                 Section(waypointString("settings.appearance")) {
                     Picker(waypointString("settings.color_scheme"), selection: $model.appearance) {
                         ForEach(AppearancePreference.allCases) { preference in
@@ -3940,12 +3805,7 @@ struct SettingsScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
-                Section(waypointString("settings.more_preferences")) {
-                    Label(waypointString("settings.system_accessibility"), systemImage: "accessibility")
-                    Text(waypointString("settings.more_preferences_unavailable"))
-                        .foregroundStyle(.secondary)
-                }
-                Section(waypointString("settings.shortcuts_heading")) {
+                DisclosureGroup(waypointString("settings.shortcuts_heading")) {
                     Text(waypointString("settings.shortcuts_description"))
                         .foregroundStyle(.secondary)
                     ForEach(NavigationShortcutAction.allCases) { action in
@@ -3983,7 +3843,7 @@ struct SettingsScreen: View {
                     }
                 }
             }
-            .formStyle(.grouped)
+            .formStyle(.columns)
             Button(waypointString("settings.save"), systemImage: "square.and.arrow.down") { model.saveSettings() }
                 .buttonStyle(.glassProminent)
                 .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)

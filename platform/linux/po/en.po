@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Waypoint\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 22:41+0300\n"
+"POT-Creation-Date: 2026-12-13 15:16+0300\n"
 "PO-Revision-Date: 2026-12-12 22:07+0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: English\n"
@@ -16,6 +16,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Manage profiles"
+msgstr "Manage profiles"
 
 msgid "Library"
 msgstr "Library"
@@ -49,194 +52,6 @@ msgstr "Shift"
 
 msgid "Super"
 msgstr "Super"
-
-msgid "Setup"
-msgstr "Setup"
-
-msgid "Review setup status and resume when game support becomes available."
-msgstr "Review setup status and resume when game support becomes available."
-
-msgid ""
-"Waypoint does not have a runtime-verified game integration in this release. "
-"Setup will not install files or claim a game is ready."
-msgstr ""
-"Waypoint does not have a runtime-verified game integration in this release. "
-"Setup will not install files or claim a game is ready."
-
-msgid "Loading setup…"
-msgstr "Loading setup…"
-
-#, rust-format
-msgid "Could not load setup information: {detail}"
-msgstr "Could not load setup information: {detail}"
-
-msgid "Setup information stopped before returning a result."
-msgstr "Setup information stopped before returning a result."
-
-msgid "The manager returned invalid setup status."
-msgstr "The manager returned invalid setup status."
-
-#, rust-format
-msgid "Status: {status} · Current step: {step}"
-msgstr "Status: {status} · Current step: {step}"
-
-#, rust-format
-msgid ""
-"Selected installation: {installation}. Game identity and mod support are not "
-"verified."
-msgstr ""
-"Selected installation: {installation}. Game identity and mod support are not "
-"verified."
-
-#, rust-format
-msgid "Selected profile: {profile}"
-msgstr "Selected profile: {profile}"
-
-msgid "Start setup"
-msgstr "Start setup"
-
-msgid "Resume setup"
-msgstr "Resume setup"
-
-msgid "Skip for now"
-msgstr "Skip for now"
-
-msgid "Choose a profile"
-msgstr "Choose a profile"
-
-#, rust-format
-msgid "Profiles must match setup target: {target}"
-msgstr "Profiles must match setup target: {target}"
-
-#, rust-format
-msgid "{name} · {scope}"
-msgstr "{name} · {scope}"
-
-msgid "Create a profile before continuing setup."
-msgstr "Create a profile before continuing setup."
-
-msgid ""
-"No profiles match this setup target. Create a profile for this installation "
-"or change an existing profile's scope."
-msgstr ""
-"No profiles match this setup target. Create a profile for this installation "
-"or change an existing profile's scope."
-
-msgid ""
-"Profiles assigned to other installations are hidden here. Change a profile's "
-"scope in Profiles first."
-msgstr ""
-"Profiles assigned to other installations are hidden here. Change a profile's "
-"scope in Profiles first."
-
-msgid "Setup profile"
-msgstr "Setup profile"
-
-msgid "Use selected profile"
-msgstr "Use selected profile"
-
-msgid "Choose a profile first."
-msgstr "Choose a profile first."
-
-msgid "Saving setup profile…"
-msgstr "Saving setup profile…"
-
-#, rust-format
-msgid "Could not select setup profile: {detail}"
-msgstr "Could not select setup profile: {detail}"
-
-msgid "Reset setup"
-msgstr "Reset setup"
-
-msgid "Reset setup?"
-msgstr "Reset setup?"
-
-msgid ""
-"This resets setup progress only. Profiles and game files are left untouched."
-msgstr ""
-"This resets setup progress only. Profiles and game files are left untouched."
-
-msgid "Resetting setup…"
-msgstr "Resetting setup…"
-
-#, rust-format
-msgid "Could not reset setup: {detail}"
-msgstr "Could not reset setup: {detail}"
-
-msgid ""
-"No present installations are available. Add a folder or scan an available "
-"source in the Library. Compatibility remains unverified."
-msgstr ""
-"No present installations are available. Add a folder or scan an available "
-"source in the Library. Compatibility remains unverified."
-
-msgid "Open Library"
-msgstr "Open Library"
-
-msgid "Choose an installation"
-msgstr "Choose an installation"
-
-msgid "Setup installation"
-msgstr "Setup installation"
-
-msgid "Use selected installation"
-msgstr "Use selected installation"
-
-msgid "Choose an installation first."
-msgstr "Choose an installation first."
-
-msgid "Saving setup installation…"
-msgstr "Saving setup installation…"
-
-#, rust-format
-msgid "Could not select setup installation: {detail}"
-msgstr "Could not select setup installation: {detail}"
-
-msgid "Manage profiles"
-msgstr "Manage profiles"
-
-msgid ""
-"No loader or game files will be changed. This release has no runtime-"
-"verified game route, so modded launch remains unavailable."
-msgstr ""
-"No loader or game files will be changed. This release has no runtime-"
-"verified game route, so modded launch remains unavailable."
-
-msgid "Confirm review"
-msgstr "Confirm review"
-
-msgid "Review confirmed. No game files were changed."
-msgstr "Review confirmed. No game files were changed."
-
-msgid ""
-"Manager setup is complete. Game launch support is still unavailable until an "
-"exact game route passes runtime verification."
-msgstr ""
-"Manager setup is complete. Game launch support is still unavailable until an "
-"exact game route passes runtime verification."
-
-msgid ""
-"Manager setup is complete. Modded launch remains unavailable because no game "
-"route has passed runtime verification."
-msgstr ""
-"Manager setup is complete. Modded launch remains unavailable because no game "
-"route has passed runtime verification."
-
-msgid "Finish setup"
-msgstr "Finish setup"
-
-msgid "Continue"
-msgstr "Continue"
-
-msgid "Refresh setup"
-msgstr "Refresh setup"
-
-msgid "Updating setup…"
-msgstr "Updating setup…"
-
-#, rust-format
-msgid "Could not update setup: {detail}"
-msgstr "Could not update setup: {detail}"
 
 msgid "Unassigned"
 msgstr "Unassigned"
@@ -397,6 +212,9 @@ msgstr "Save"
 msgid "Saving profile name…"
 msgstr "Saving profile name…"
 
+msgid "Export portable ZIP…"
+msgstr "Export portable ZIP…"
+
 #, rust-format
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
@@ -433,6 +251,9 @@ msgid ""
 msgstr ""
 "The selected installation is missing or ambiguous; choose one in Library "
 "first."
+
+msgid "Choose an installation first."
+msgstr "Choose an installation first."
 
 msgid "This profile already has the selected scope."
 msgstr "This profile already has the selected scope."
@@ -540,11 +361,17 @@ msgstr "Preparing profile export…"
 msgid "Manager returned an invalid profile archive."
 msgstr "Manager returned an invalid profile archive."
 
-msgid "Export profile"
-msgstr "Export profile"
+msgid "Select local packages to include. Save to a new ZIP file."
+msgstr "Select local packages to include. Save to a new ZIP file."
 
 msgid "Saving profile archive…"
 msgstr "Saving profile archive…"
+
+msgid "Portable profile saved."
+msgstr "Portable profile saved."
+
+msgid "Export profile"
+msgstr "Export profile"
 
 msgid "Profile exported."
 msgstr "Profile exported."
@@ -563,6 +390,9 @@ msgstr "The selected export location is not a local file."
 msgid "Profile export canceled or failed: {detail}"
 msgstr "Profile export canceled or failed: {detail}"
 
+msgid "Validating profile archive…"
+msgstr "Validating profile archive…"
+
 msgid "Reading profile archive…"
 msgstr "Reading profile archive…"
 
@@ -575,9 +405,6 @@ msgstr "The selected profile file is not a local file."
 #, rust-format
 msgid "Profile import canceled or failed: {detail}"
 msgstr "Profile import canceled or failed: {detail}"
-
-msgid "Validating profile archive…"
-msgstr "Validating profile archive…"
 
 #, rust-format
 msgid ""
@@ -626,6 +453,9 @@ msgstr "Validated profile archive"
 
 msgid "Validated profile archive contents"
 msgstr "Validated profile archive contents"
+
+msgid "Only import packages from a source you trust."
+msgstr "Only import packages from a source you trust."
 
 msgid "Keep both"
 msgstr "Keep both"
@@ -924,23 +754,6 @@ msgstr "Dark"
 msgid "Color scheme"
 msgstr "Color scheme"
 
-msgid "System behavior"
-msgstr "System behavior"
-
-msgid ""
-"Text scaling, contrast, reduced motion, and keyboard accessibility follow "
-"the desktop environment. Waypoint does not override these system "
-"preferences. In-app language selection is not available yet. Waypoint stages "
-"verified update packages but does not install them."
-msgstr ""
-"Text scaling, contrast, reduced motion, and keyboard accessibility follow "
-"the desktop environment. Waypoint does not override these system "
-"preferences. In-app language selection is not available yet. Waypoint stages "
-"verified update packages but does not install them."
-
-msgid "Navigation shortcuts"
-msgstr "Navigation shortcuts"
-
 msgid ""
 "Choose a number for each section. The shortcut uses Control+Shift; duplicate "
 "assignments are blocked."
@@ -955,17 +768,11 @@ msgstr "{section} navigation shortcut"
 msgid "Two navigation sections cannot share the same shortcut."
 msgstr "Two navigation sections cannot share the same shortcut."
 
+msgid "Navigation shortcuts"
+msgstr "Navigation shortcuts"
+
 msgid "Waypoint app updates"
 msgstr "Waypoint app updates"
-
-msgid ""
-"Choose the stable or nightly release channel. A saved opt-in can stage an "
-"update found by the startup check; downloads from manual checks always "
-"require confirmation. Waypoint stages packages and never installs them."
-msgstr ""
-"Choose the stable or nightly release channel. A saved opt-in can stage an "
-"update found by the startup check; downloads from manual checks always "
-"require confirmation. Waypoint stages packages and never installs them."
 
 msgid "Stable"
 msgstr "Stable"
@@ -1125,6 +932,13 @@ msgstr ""
 msgid "Refresh recovery items"
 msgstr "Refresh recovery items"
 
+msgid "Cancel download"
+msgstr "Cancel download"
+
+#, rust-format
+msgid "{title} · {done} of {total} bytes"
+msgstr "{title} · {done} of {total} bytes"
+
 msgid "Checking Waypoint's package store…"
 msgstr "Checking Waypoint's package store…"
 
@@ -1251,6 +1065,33 @@ msgstr "Manager"
 msgid "Information"
 msgstr "Information"
 
+msgid "Catalog"
+msgstr "Catalog"
+
+msgid "Package"
+msgstr "Package"
+
+msgid "Profile"
+msgstr "Profile"
+
+msgid "Loader"
+msgstr "Loader"
+
+msgid "Game integration"
+msgstr "Game integration"
+
+msgid "Update"
+msgstr "Update"
+
+msgid "Recovery"
+msgstr "Recovery"
+
+msgid "Warning"
+msgstr "Warning"
+
+msgid "Error"
+msgstr "Error"
+
 msgid "Cannot locate the user data directory. Set HOME or XDG_DATA_HOME."
 msgstr "Cannot locate the user data directory. Set HOME or XDG_DATA_HOME."
 
@@ -1359,6 +1200,9 @@ msgstr "Reload this package's configuration from the current profile"
 msgid "Save to profile"
 msgstr "Save to profile"
 
+msgid "Edit fields"
+msgstr "Edit fields"
+
 msgid "Discard unsaved configuration?"
 msgstr "Discard unsaved configuration?"
 
@@ -1451,6 +1295,16 @@ msgstr "Could not reload profile JSON"
 msgid "Profile JSON reload worker stopped unexpectedly."
 msgstr "Profile JSON reload worker stopped unexpectedly."
 
+msgid ""
+"Use a JSON object with simple fields. Check numbers and field sizes, or edit "
+"the JSON directly."
+msgstr ""
+"Use a JSON object with simple fields. Check numbers and field sizes, or edit "
+"the JSON directly."
+
+msgid "Apply to draft"
+msgstr "Apply to draft"
+
 msgid "Discover installed games"
 msgstr "Discover installed games"
 
@@ -1467,14 +1321,14 @@ msgstr "Choose Game Folder"
 msgid "Refresh"
 msgstr "Refresh"
 
-msgid "Manage Profiles"
-msgstr "Manage Profiles"
-
-msgid "Open profiles"
-msgstr "Open profiles"
-
 msgid "Loading saved game installations…"
 msgstr "Loading saved game installations…"
+
+msgid "Search games or folders"
+msgstr "Search games or folders"
+
+msgid "No matching games"
+msgstr "No matching games"
 
 msgid "Could not connect to the Waypoint manager."
 msgstr "Could not connect to the Waypoint manager."
@@ -1534,6 +1388,9 @@ msgstr "The manager returned an invalid installation list."
 msgid "No game installations yet"
 msgstr "No game installations yet"
 
+msgid "Choose a game folder or scan installed games from your stores."
+msgstr "Choose a game folder or scan installed games from your stores."
+
 msgid "No saved game installations."
 msgstr "No saved game installations."
 
@@ -1551,6 +1408,9 @@ msgstr "Heroic · Epic Games Store"
 
 msgid "Heroic · GOG"
 msgstr "Heroic · GOG"
+
+msgid "Epic Games Launcher"
+msgstr "Epic Games Launcher"
 
 msgid "Manually added installation"
 msgstr "Manually added installation"
@@ -1603,11 +1463,8 @@ msgstr "Available installation"
 msgid "Identity evidence: {detail}"
 msgstr "Identity evidence: {detail}"
 
-msgid "Set Active"
-msgstr "Set Active"
-
-msgid "Use this installation as the active library entry."
-msgstr "Use this installation as the active library entry."
+msgid "Manage Mods"
+msgstr "Manage Mods"
 
 msgid "Selecting the active installation…"
 msgstr "Selecting the active installation…"
@@ -1746,6 +1603,9 @@ msgstr ""
 "Catalogs are added by you. Waypoint does not assume or enable a catalog "
 "source."
 
+msgid "Installed"
+msgstr "Installed"
+
 msgid "Catalog sources"
 msgstr "Catalog sources"
 
@@ -1833,6 +1693,12 @@ msgstr ""
 "them privately; no game files are changed and modded launch remains "
 "unavailable."
 
+msgid "Browse"
+msgstr "Browse"
+
+msgid "Sources"
+msgstr "Sources"
+
 msgid "Enter a source ID, name, and HTTPS index URL."
 msgstr "Enter a source ID, name, and HTTPS index URL."
 
@@ -1863,6 +1729,9 @@ msgstr "Catalog source updated."
 
 msgid "Refreshing catalog metadata…"
 msgstr "Refreshing catalog metadata…"
+
+msgid "Catalog refresh failed. Existing cached data was preserved."
+msgstr "Catalog refresh failed. Existing cached data was preserved."
 
 msgid "Manager returned an invalid catalog refresh result."
 msgstr "Manager returned an invalid catalog refresh result."
@@ -1923,6 +1792,9 @@ msgstr "Catalog request stopped before returning a result."
 msgid "Catalogs changed. Search again to refresh package results."
 msgstr "Catalogs changed. Search again to refresh package results."
 
+msgid "Catalog sources loaded."
+msgstr "Catalog sources loaded."
+
 msgid "Loading catalog sources…"
 msgstr "Loading catalog sources…"
 
@@ -1932,9 +1804,6 @@ msgstr "Manager returned an invalid catalog source list."
 #, rust-format
 msgid "{name} (disabled)"
 msgstr "{name} (disabled)"
-
-msgid "Catalog sources loaded."
-msgstr "Catalog sources loaded."
 
 msgid ""
 "Choose a catalog to inspect its origin, cache freshness, and package count."
@@ -1965,17 +1834,24 @@ msgstr "System clock differs from cache timestamp"
 msgid "No cached metadata"
 msgstr "No cached metadata"
 
-msgid "Last refresh this session"
-msgstr "Last refresh this session"
-
-msgid "Not checked this session"
-msgstr "Not checked this session"
+msgid "In progress this session"
+msgstr "In progress this session"
 
 msgid "Succeeded this session"
 msgstr "Succeeded this session"
 
 msgid "Failed this session"
 msgstr "Failed this session"
+
+msgid "Not checked this session"
+msgstr "Not checked this session"
+
+#, rust-format
+msgid "{label}: {status} · {time}"
+msgstr "{label}: {status} · {time}"
+
+msgid "Last refresh this session"
+msgstr "Last refresh this session"
 
 #, rust-format
 msgid ""
@@ -2321,9 +2197,6 @@ msgstr ""
 msgid "Add"
 msgstr "Add"
 
-msgid "Update"
-msgstr "Update"
-
 msgid "Keep"
 msgstr "Keep"
 
@@ -2555,20 +2428,20 @@ msgid "Packages in the active profile"
 msgstr "Packages in the active profile"
 
 msgid ""
-"Review and store local ZIP packages in Waypoint. Imported packages start "
-"disabled. This does not install files into a game or enable modded launch."
+"Drop a ZIP, DLL, dylib or SO file here to review it for the active profile. "
+"Imported mods start disabled."
 msgstr ""
-"Review and store local ZIP packages in Waypoint. Imported packages start "
-"disabled. This does not install files into a game or enable modded launch."
+"Drop a ZIP, DLL, dylib or SO file here to review it for the active profile. "
+"Imported mods start disabled."
 
 msgid "Loading active profile…"
 msgstr "Loading active profile…"
 
-msgid "Review local ZIP…"
-msgstr "Review local ZIP…"
+msgid "Choose mod file…"
+msgstr "Choose mod file…"
 
-msgid "Review a local ZIP package for import"
-msgstr "Review a local ZIP package for import"
+msgid "Review a local mod for import"
+msgstr "Review a local mod for import"
 
 msgid "Refresh packages"
 msgstr "Refresh packages"
@@ -2827,8 +2700,8 @@ msgstr "Removing profile package…"
 msgid "Package removed from profile."
 msgstr "Package removed from profile."
 
-msgid "Choose a local package ZIP"
-msgstr "Choose a local package ZIP"
+msgid "Choose a local mod"
+msgstr "Choose a local mod"
 
 msgid "The selected package is not a local file."
 msgstr "The selected package is not a local file."
@@ -2936,130 +2809,3 @@ msgstr "Package import failed: {detail}. The profile was refreshed."
 
 msgid "Package request stopped before returning a result."
 msgstr "Package request stopped before returning a result."
-
-#: src/library.rs:617
-msgid "Epic Games Launcher"
-msgstr "Epic Games Launcher"
-
-#: src/catalogs.rs:394
-msgid "Catalog refresh failed. Existing cached data was preserved."
-msgstr "Catalog refresh failed. Existing cached data was preserved."
-
-#: src/catalogs.rs:996
-msgid "In progress this session"
-msgstr "In progress this session"
-
-#: src/catalogs.rs:1008
-msgid "{label}: {status} · {time}"
-msgstr "{label}: {status} · {time}"
-
-#: src/configuration.rs
-msgid "Edit fields"
-msgstr "Edit fields"
-
-#: src/configuration.rs
-msgid "Apply to draft"
-msgstr "Apply to draft"
-
-#: src/configuration.rs
-msgid "Use a JSON object with simple fields. Check numbers and field sizes, or edit the JSON directly."
-msgstr "Use a JSON object with simple fields. Check numbers and field sizes, or edit the JSON directly."
-
-msgid "Export portable ZIP…"
-msgstr "Export portable ZIP…"
-
-msgid "Select local packages to include. Save to a new ZIP file."
-msgstr "Select local packages to include. Save to a new ZIP file."
-
-msgid "Portable profile saved."
-msgstr "Portable profile saved."
-
-msgid "Only import packages from a source you trust."
-msgstr "Only import packages from a source you trust."
-
-msgid "Cancel download"
-msgstr "Cancel download"
-
-msgid "{title} · {done} of {total} bytes"
-msgstr "{title} · {done} of {total} bytes"
-
-msgid "In progress"
-msgstr "In progress"
-
-msgid "Skipped for now"
-msgstr "Skipped for now"
-
-msgid "Manager setup complete"
-msgstr "Manager setup complete"
-
-msgid "Not started"
-msgstr "Not started"
-
-msgid "Verify game support"
-msgstr "Verify game support"
-
-msgid "Review changes"
-msgstr "Review changes"
-
-msgid "Welcome"
-msgstr "Welcome"
-
-msgid "Choose a present installation from the Library. This records a location; game identity and mod support remain unverified."
-msgstr "Choose a present installation from the Library. This records a location; game identity and mod support remain unverified."
-
-msgid "No exact game, operating system, runtime, and loader combination has passed runtime verification. Modded launch remains unavailable, but you can still finish manager setup."
-msgstr "No exact game, operating system, runtime, and loader combination has passed runtime verification. Modded launch remains unavailable, but you can still finish manager setup."
-
-msgid "Choose a profile assigned to the installation selected in setup. Legacy profiles stay unassigned until you assign them explicitly."
-msgstr "Choose a profile assigned to the installation selected in setup. Legacy profiles stay unassigned until you assign them explicitly."
-
-msgid "Review the current setup. No loader or game-file changes are available because no game route is runtime verified."
-msgstr "Review the current setup. No loader or game-file changes are available because no game route is runtime verified."
-
-msgid "Manager setup is complete. This does not mean game launch is ready; no game route has passed runtime verification."
-msgstr "Manager setup is complete. This does not mean game launch is ready; no game route has passed runtime verification."
-
-msgid "Waypoint keeps setup progress separate from profiles and game files. You can skip now and resume later."
-msgstr "Waypoint keeps setup progress separate from profiles and game files. You can skip now and resume later."
-
-msgid "Catalog"
-msgstr "Catalog"
-
-msgid "Package"
-msgstr "Package"
-
-msgid "Profile"
-msgstr "Profile"
-
-msgid "Loader"
-msgstr "Loader"
-
-msgid "Game integration"
-msgstr "Game integration"
-
-msgid "Recovery"
-msgstr "Recovery"
-
-msgid "Warning"
-msgstr "Warning"
-
-msgid "Error"
-msgstr "Error"
-
-msgid "Choose a game folder or scan installed games from your stores."
-msgstr "Choose a game folder or scan installed games from your stores."
-
-msgid "Search games or folders"
-msgstr "Search games or folders"
-
-msgid "No matching games"
-msgstr "No matching games"
-
-msgid "Installed"
-msgstr "Installed"
-
-msgid "Browse"
-msgstr "Browse"
-
-msgid "Sources"
-msgstr "Sources"

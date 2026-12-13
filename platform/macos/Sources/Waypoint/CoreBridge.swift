@@ -2452,11 +2452,6 @@ final class ShellModel {
     var localPackageImportIsRunning = false
     var localPackageStatusMessage = ""
     var localPackageErrorMessage: String?
-    var onboardingStatus = "not-started"
-    var onboardingStep = "welcome"
-    var onboardingSelectedInstallationID = ""
-    var onboardingSelectedProfileID = ""
-    var onboardingSetupReviewed = false
     var profileFolderSyncStatus = ""
     var profileFolderSyncIsRunning = false
     var profileFolderSyncFolderPath = ""
@@ -2505,14 +2500,7 @@ final class ShellModel {
         return profileTarget(for: installation)
     }
 
-    var onboardingProfileCandidates: [ProfileSummary] {
-        let target = gameInstallations.first {
-            $0.id == onboardingSelectedInstallationID && $0.present
-        }.map { profileTarget(for: $0) } ?? .unassigned
-        return profiles.filter { $0.target == target }
-    }
-
-    private func profileTarget(for installation: GameInstallation) -> ProfileTarget {
+    func profileTarget(for installation: GameInstallation) -> ProfileTarget {
         if installation.identityStatus == "game-validated",
            let gameID = installation.gameID,
            !gameID.isEmpty {
@@ -2617,13 +2605,6 @@ final class ShellModel {
                 shortcuts = Self.shortcutPreferences(from: settings["shortcuts"])
                 didLoadSavedSettings = true
             }
-            if let onboarding = try bridge?.request(["type": "get-onboarding"]) as? [String: Any] {
-                onboardingStatus = onboarding["status"] as? String ?? "not-started"
-                onboardingStep = onboarding["step"] as? String ?? "welcome"
-                onboardingSelectedInstallationID = onboarding["selected_installation_id"] as? String ?? ""
-                onboardingSelectedProfileID = onboarding["selected_profile"] as? String ?? ""
-                onboardingSetupReviewed = onboarding["setup_reviewed"] as? Bool ?? false
-            }
             refreshActivity()
         } catch {
             statusMessage = error.localizedDescription
@@ -2707,7 +2688,40 @@ final class ShellModel {
         }
     }
 
-    func selectGameInstallation(_ installation: GameInstallation) {
+    var runningBundles: Set<String> = []
+    var openingBundles: Set<String> = []
+
+    func updateRunningGames() {
+        runningBundles = Set(NSWorkspace.shared.runningApplications.compactMap { app -> String? in
+            guard !app.isTerminated else { return nil }
+            return app.bundleURL?.standardizedFileURL.path
+        })
+    }
+
+    func openLocalGame(_ installation: GameInstallation) {
+        let url = URL(fileURLWithPath: installation.path).standardizedFileURL
+        updateRunningGames()
+        guard installation.present, installation.source == "manual",
+              url.pathExtension.lowercased() == "app", Bundle(url: url)?.executableURL != nil,
+              !runningBundles.contains(url.path), openingBundles.insert(url.path).inserted else { return }
+        gameLibraryErrorMessage = nil
+        Task {
+            defer { openingBundles.remove(url.path) }
+            do {
+                let app = try await NSWorkspace.shared.openApplication(at: url, configuration: .init())
+                updateRunningGames()
+                if !app.isTerminated, app.bundleURL?.standardizedFileURL.path == url.path {
+                    runningBundles.insert(url.path)
+                }
+            } catch { reportGameLibraryError(error.localizedDescription) }
+        }
+    }
+
+    func selectGameInstallation(_ installation: GameInstallation, then completion: @escaping () -> Void) {
+        if installation.isSelected {
+            completion()
+            return
+        }
         guard !installation.isSelected,
               !gameInstallationsIsLoading,
               !gameLibraryIsOperating else { return }
@@ -2730,6 +2744,10 @@ final class ShellModel {
             }.value
             self.gameLibraryIsOperating = false
             self.finishGameLibraryTask(result)
+            if case .selected(let rows) = result,
+               rows.contains(where: { $0.id == installationID && $0.isSelected && $0.present }) {
+                completion()
+            }
         }
     }
 
@@ -3222,10 +3240,11 @@ final class ShellModel {
             : profile.revision
         Task {
             let result = await Task.detached(priority: .utility) {
-                guard url.startAccessingSecurityScopedResource() else {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard scoped || FileManager.default.isReadableFile(atPath: url.path) else {
                     return LocalPackageReviewTaskResult.failure(fileAccessError)
                 }
-                defer { url.stopAccessingSecurityScopedResource() }
                 do {
                     return LocalPackageReviewTaskResult.success(try bridge.reviewLocalPackage(archivePath: url.path))
                 } catch {
@@ -3260,6 +3279,10 @@ final class ShellModel {
               !profileUpdatePreviewIsRunning,
               !profileUpdateIsRunning,
               let review = localPackageReview else { return }
+        guard activeProfile?.id == review.profileID else {
+            reportLocalPackageError(waypointString("mods.local_package_profile_required"))
+            return
+        }
         guard let bridge else {
             reportLocalPackageError(waypointString("error.manager_unavailable"))
             return
@@ -3278,10 +3301,11 @@ final class ShellModel {
         let fileAccessError = waypointString("error.local_package_file_access")
         Task {
             let result = await Task.detached(priority: .utility) {
-                guard archiveURL.startAccessingSecurityScopedResource() else {
+                let scoped = archiveURL.startAccessingSecurityScopedResource()
+                defer { if scoped { archiveURL.stopAccessingSecurityScopedResource() } }
+                guard scoped || FileManager.default.isReadableFile(atPath: archiveURL.path) else {
                     return LocalPackageImportTaskResult.failure(fileAccessError)
                 }
-                defer { archiveURL.stopAccessingSecurityScopedResource() }
                 do {
                     return LocalPackageImportTaskResult.success(try bridge.importLocalPackage(
                         reviewID: review.review.reviewID,
@@ -3665,48 +3689,6 @@ final class ShellModel {
                 break
             }
         }
-    }
-
-    func beginSetup() {
-        perform(["type": "begin-or-resume-onboarding"], success: waypointString("status.setup_resumed"))
-    }
-
-    func advanceSetup() {
-        perform(["type": "advance-onboarding"], success: waypointString("status.setup_advanced"))
-    }
-
-    func chooseOnboardingInstallation() {
-        guard !onboardingSelectedInstallationID.isEmpty else {
-            statusMessage = waypointString("setup.choose_installation_first")
-            return
-        }
-        perform([
-            "type": "choose-onboarding-installation",
-            "installation_id": onboardingSelectedInstallationID,
-        ], success: waypointString("status.setup_installation_selected"))
-    }
-
-    func chooseOnboardingProfile() {
-        guard !onboardingSelectedProfileID.isEmpty else {
-            statusMessage = waypointString("setup.choose_profile_first")
-            return
-        }
-        perform([
-            "type": "choose-onboarding-profile",
-            "profile_id": onboardingSelectedProfileID,
-        ], success: waypointString("status.setup_profile_selected"))
-    }
-
-    func markSetupReviewed() {
-        perform(["type": "mark-setup-reviewed"], success: waypointString("status.setup_reviewed"))
-    }
-
-    func skipSetup() {
-        perform(["type": "skip-onboarding"], success: waypointString("status.setup_skipped"))
-    }
-
-    func resetSetup() {
-        perform(["type": "reset-onboarding"], success: waypointString("status.setup_reset"))
     }
 
     func createProfile(name: String) {

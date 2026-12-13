@@ -99,7 +99,17 @@ fn build_window(application: &adw::Application) {
         .build();
 
     let content_toolbar = adw::ToolbarView::new();
-    content_toolbar.add_top_bar(&adw::HeaderBar::new());
+    let header = adw::HeaderBar::new();
+    let profiles = Button::from_icon_name("avatar-default-symbolic");
+    profiles.set_tooltip_text(Some(&gettext("Manage profiles")));
+    let profile_stack = stack.downgrade();
+    profiles.connect_clicked(move |_| {
+        if let Some(stack) = profile_stack.upgrade() {
+            stack.set_visible_child_name("profiles");
+        }
+    });
+    header.pack_end(&profiles);
+    content_toolbar.add_top_bar(&header);
     content_toolbar.set_content(Some(&stack));
     let content_page = NavigationPage::builder()
         .title(gettext("Library"))
@@ -175,8 +185,6 @@ fn build_window(application: &adw::Application) {
             gtk::glib::ControlFlow::Break
         });
     }
-    // Onboarding is optional and resumable. Start on the Library consistently
-    // with the other shells; Setup is available in Settings.
     stack.set_visible_child_name("library");
     synchronize_navigation_state(&stack, &content_page, &split_view);
 
@@ -373,753 +381,6 @@ fn responsive_row() -> adw::WrapBox {
         .build()
 }
 
-fn onboarding_preferences(
-    stack: &ViewStack,
-    manager: Result<ManagerClient, String>,
-    window: &ApplicationWindow,
-) -> gtk::Expander {
-    let content = page_content(
-        gettext("Setup"),
-        gettext("Review setup status and resume when game support becomes available."),
-    );
-    let explanation = Label::builder()
-        .label(gettext(
-            "Waypoint does not have a runtime-verified game integration in this release. Setup will not install files or claim a game is ready.",
-        ))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    let body = GtkBox::new(Orientation::Vertical, 12);
-    let status = Label::builder().wrap(true).xalign(0.0).build();
-    content.append(&explanation);
-    content.append(&body);
-    content.append(&status);
-
-    match manager {
-        Ok(manager) => refresh_onboarding(&manager, &body, &status, window, stack),
-        Err(error) => status.set_text(&error),
-    }
-    let expander = gtk::Expander::new(Some(&gettext("Setup")));
-    expander.set_child(Some(&content));
-    expander
-}
-
-fn refresh_onboarding(
-    manager: &ManagerClient,
-    body: &GtkBox,
-    status: &Label,
-    parent: &ApplicationWindow,
-    stack: &ViewStack,
-) {
-    while let Some(child) = body.first_child() {
-        body.remove(&child);
-    }
-    body.set_sensitive(false);
-    let manager = manager.clone();
-    let manager_for_render = manager.clone();
-    let body = body.clone();
-    let status = status.clone();
-    let parent = parent.clone();
-    let stack = stack.clone();
-    status.set_text(&gettext("Loading setup…"));
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let loaded: Result<_, String> = (|| {
-            let record = manager.request(json!({"type": "get-onboarding"}))?;
-            let status_code = record
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("not-started");
-            let step_code = record
-                .get("step")
-                .and_then(Value::as_str)
-                .unwrap_or("welcome");
-            let profiles = if step_code == "profile-selection" && status_code == "in-progress" {
-                Some(manager.request(json!({"type": "list-profiles"}))?)
-            } else {
-                None
-            };
-            let installations = if matches!(step_code, "game-selection" | "profile-selection")
-                && status_code == "in-progress"
-            {
-                Some(manager.request(json!({"type": "list-game-installations"}))?)
-            } else {
-                None
-            };
-            Ok((record, profiles, installations))
-        })();
-        let _ = sender.send(loaded);
-    });
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(Ok((record, profiles, installations))) => {
-                body.set_sensitive(true);
-                render_onboarding(
-                    &manager_for_render,
-                    &body,
-                    &status,
-                    &parent,
-                    &stack,
-                    record,
-                    profiles,
-                    installations,
-                );
-                gtk::glib::ControlFlow::Break
-            }
-            Ok(Err(error)) => {
-                body.set_sensitive(true);
-                status.set_text(&interpolate(
-                    gettext("Could not load setup information: {detail}"),
-                    &[("detail", &error)],
-                ));
-                gtk::glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                body.set_sensitive(true);
-                status.set_text(&gettext(
-                    "Setup information stopped before returning a result.",
-                ));
-                gtk::glib::ControlFlow::Break
-            }
-        }
-    });
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "GTK callbacks pass individual widget handles and operation state"
-)]
-fn render_onboarding(
-    manager: &ManagerClient,
-    body: &GtkBox,
-    status: &Label,
-    parent: &ApplicationWindow,
-    stack: &ViewStack,
-    record: Value,
-    profiles: Option<Value>,
-    installations: Option<Value>,
-) {
-    status.set_text("");
-    let Some(record) = record.as_object() else {
-        status.set_text(&gettext("The manager returned invalid setup status."));
-        return;
-    };
-    let status_code = record
-        .get("status")
-        .and_then(Value::as_str)
-        .unwrap_or("not-started");
-    let step_code = record
-        .get("step")
-        .and_then(Value::as_str)
-        .unwrap_or("welcome");
-    let selected_installation_id = record
-        .get("selected_installation_id")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let selected_profile = record
-        .get("selected_profile")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let setup_reviewed = record
-        .get("setup_reviewed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-
-    let step_label = onboarding_step_label(step_code);
-    let state_label = onboarding_status_label(status_code);
-    let summary = Label::builder()
-        .label(interpolate(
-            gettext("Status: {status} · Current step: {step}"),
-            &[("status", &state_label), ("step", &step_label)],
-        ))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    summary.add_css_class("title-3");
-    body.append(&summary);
-
-    let description = Label::builder()
-        .label(onboarding_step_description(step_code))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    body.append(&description);
-
-    if !selected_installation_id.is_empty() {
-        let selected_installation_name = installations
-            .as_ref()
-            .and_then(|response| response.get("installations"))
-            .and_then(Value::as_array)
-            .and_then(|rows| {
-                rows.iter().find(|row| {
-                    row.get("id").and_then(Value::as_str) == Some(selected_installation_id)
-                })
-            })
-            .and_then(|row| row.get("display_name"))
-            .and_then(Value::as_str)
-            .unwrap_or(selected_installation_id);
-        let selected_installation_text = interpolate(
-            gettext(
-                "Selected installation: {installation}. Game identity and mod support are not verified.",
-            ),
-            &[("installation", selected_installation_name)],
-        );
-        body.append(
-            &Label::builder()
-                .label(selected_installation_text)
-                .wrap(true)
-                .xalign(0.0)
-                .build(),
-        );
-    }
-    if !selected_profile.is_empty() && step_code != "profile-selection" {
-        body.append(
-            &Label::builder()
-                .label(interpolate(
-                    gettext("Selected profile: {profile}"),
-                    &[("profile", selected_profile)],
-                ))
-                .wrap(true)
-                .xalign(0.0)
-                .build(),
-        );
-    }
-
-    let actions = responsive_row();
-    if status_code == "not-started" || status_code == "skipped" || status_code == "in-progress" {
-        let start_label = if status_code == "not-started" {
-            gettext("Start setup")
-        } else {
-            gettext("Resume setup")
-        };
-        actions.append(&onboarding_command_button(
-            manager,
-            body,
-            status,
-            parent,
-            stack,
-            start_label,
-            json!({"type": "begin-or-resume-onboarding"}),
-        ));
-        if status_code != "skipped" {
-            actions.append(&onboarding_command_button(
-                manager,
-                body,
-                status,
-                parent,
-                stack,
-                gettext("Skip for now"),
-                json!({"type": "skip-onboarding"}),
-            ));
-        }
-    }
-
-    if step_code == "profile-selection" && status_code == "in-progress" {
-        if let Some(profiles) = profiles {
-            let profiles = profiles.as_array().cloned().unwrap_or_default();
-            let mut labels = vec![gettext("Choose a profile")];
-            let mut profile_ids = Vec::new();
-            let mut selected_index = 0;
-            let expected_target = onboarding_target_for_installation(
-                installations.as_ref(),
-                selected_installation_id,
-            );
-            let expected_target_name = installations
-                .as_ref()
-                .and_then(|response| response.get("installations"))
-                .and_then(Value::as_array)
-                .and_then(|rows| {
-                    rows.iter().find(|row| {
-                        row.get("id").and_then(Value::as_str) == Some(selected_installation_id)
-                    })
-                })
-                .and_then(|row| row.get("display_name"))
-                .and_then(Value::as_str);
-            let expected_target_label = expected_target.label(expected_target_name);
-            body.append(
-                &Label::builder()
-                    .label(interpolate(
-                        gettext("Profiles must match setup target: {target}"),
-                        &[("target", &expected_target_label)],
-                    ))
-                    .wrap(true)
-                    .xalign(0.0)
-                    .build(),
-            );
-            let total_profile_count = profiles.len();
-            for profile in profiles {
-                let (Some(id), Some(name)) = (
-                    profile.get("id").and_then(Value::as_str),
-                    profile.get("name").and_then(Value::as_str),
-                ) else {
-                    continue;
-                };
-                let profile_target = ProfileTargetUi::from_json(profile.get("target"));
-                if profile_target != expected_target {
-                    continue;
-                }
-                let profile_target_name =
-                    profile.get("target_display_name").and_then(Value::as_str);
-                let scope_label = profile_target.label(profile_target_name);
-                profile_ids.push(id.to_owned());
-                labels.push(interpolate(
-                    gettext("{name} · {scope}"),
-                    &[("name", name), ("scope", &scope_label)],
-                ));
-                if id == selected_profile {
-                    selected_index = profile_ids.len() as u32;
-                }
-            }
-            if profile_ids.is_empty() {
-                body.append(
-                    &Label::builder()
-                        .label(if total_profile_count == 0 {
-                            gettext("Create a profile before continuing setup.")
-                        } else {
-                            gettext("No profiles match this setup target. Create a profile for this installation or change an existing profile's scope.")
-                        })
-                        .wrap(true)
-                        .xalign(0.0)
-                        .build(),
-                );
-            } else {
-                if profile_ids.len() < total_profile_count {
-                    body.append(
-                        &Label::builder()
-                            .label(gettext(
-                                "Profiles assigned to other installations are hidden here. Change a profile's scope in Profiles first.",
-                            ))
-                            .wrap(true)
-                            .xalign(0.0)
-                            .build(),
-                    );
-                }
-                let options = labels.iter().map(String::as_str).collect::<Vec<_>>();
-                let selector = DropDown::from_strings(&options);
-                selector.set_selected(selected_index);
-                selector.update_property(&[gtk::accessible::Property::Label(&gettext(
-                    "Setup profile",
-                ))]);
-                body.append(&selector);
-                let save_profile = Button::with_label(&gettext("Use selected profile"));
-                let manager_for_select = manager.clone();
-                let body_for_select = body.clone();
-                let status_for_select = status.clone();
-                let parent_for_select = parent.clone();
-                let stack_for_select = stack.clone();
-                let save_profile_for_select = save_profile.clone();
-                save_profile.connect_clicked(move |_| {
-                    let index = selector.selected() as usize;
-                    let Some(profile_id) = index
-                        .checked_sub(1)
-                        .and_then(|index| profile_ids.get(index))
-                    else {
-                        status_for_select.set_text(&gettext("Choose a profile first."));
-                        return;
-                    };
-                    let button_for_completion = save_profile_for_select.clone();
-                    let body_for_completion = body_for_select.clone();
-                    let status_for_completion = status_for_select.clone();
-                    let parent_for_completion = parent_for_select.clone();
-                    let stack_for_completion = stack_for_select.clone();
-                    let manager_for_request = manager_for_select.clone();
-                    let manager_for_completion = manager_for_select.clone();
-                    button_for_completion.set_sensitive(false);
-                    library::submit_command(
-                        &manager_for_request,
-                        json!({
-                            "type": "choose-onboarding-profile",
-                            "profile_id": profile_id
-                        }),
-                        &status_for_select,
-                        gettext("Saving setup profile…"),
-                        move |result| match result {
-                            Ok(_) => refresh_onboarding(
-                                &manager_for_completion,
-                                &body_for_completion,
-                                &status_for_completion,
-                                &parent_for_completion,
-                                &stack_for_completion,
-                            ),
-                            Err(error) => {
-                                button_for_completion.set_sensitive(true);
-                                status_for_completion.set_text(&interpolate(
-                                    gettext("Could not select setup profile: {detail}"),
-                                    &[("detail", &error)],
-                                ));
-                            }
-                        },
-                    );
-                });
-                body.append(&save_profile);
-            }
-        }
-    }
-
-    let reset = Button::with_label(&gettext("Reset setup"));
-    let manager_for_reset = manager.clone();
-    let body_for_reset = body.clone();
-    let status_for_reset = status.clone();
-    let parent_for_reset = parent.clone();
-    let stack_for_reset = stack.clone();
-    reset.connect_clicked(move |_| {
-        let manager = manager_for_reset.clone();
-        let body = body_for_reset.clone();
-        let status = status_for_reset.clone();
-        let parent = parent_for_reset.clone();
-        let stack = stack_for_reset.clone();
-        confirm_action(
-            &parent_for_reset,
-            &gettext("Reset setup?"),
-            &gettext(
-                "This resets setup progress only. Profiles and game files are left untouched.",
-            ),
-            &gettext("Reset setup"),
-            move || {
-                let status_for_completion = status.clone();
-                let manager_for_request = manager.clone();
-                let manager_for_completion = manager.clone();
-                library::submit_command(
-                    &manager_for_request,
-                    json!({"type": "reset-onboarding"}),
-                    &status,
-                    gettext("Resetting setup…"),
-                    move |result| match result {
-                        Ok(_) => refresh_onboarding(
-                            &manager_for_completion,
-                            &body,
-                            &status_for_completion,
-                            &parent,
-                            &stack,
-                        ),
-                        Err(error) => status_for_completion.set_text(&interpolate(
-                            gettext("Could not reset setup: {detail}"),
-                            &[("detail", &error)],
-                        )),
-                    },
-                );
-            },
-        );
-    });
-    actions.append(&reset);
-
-    if step_code == "game-selection" && status_code == "in-progress" {
-        if let Some(response) = installations {
-            let installations = response
-                .get("installations")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            let mut options = Vec::<(String, String)>::new();
-            let mut known_installation_ids = std::collections::BTreeSet::new();
-            for installation in installations {
-                let (Some(installation_id), Some(display_name)) = (
-                    installation.get("id").and_then(Value::as_str),
-                    installation.get("display_name").and_then(Value::as_str),
-                ) else {
-                    continue;
-                };
-                if installation.get("present").and_then(Value::as_bool) != Some(true)
-                    || !known_installation_ids.insert(installation_id.to_owned())
-                {
-                    continue;
-                }
-                options.push((installation_id.to_owned(), display_name.to_owned()));
-            }
-
-            if options.is_empty() {
-                body.append(
-                    &Label::builder()
-                        .label(gettext("No present installations are available. Add a folder or scan an available source in the Library. Compatibility remains unverified."))
-                        .wrap(true)
-                        .xalign(0.0)
-                        .build(),
-                );
-                let library = Button::with_label(&gettext("Open Library"));
-                let stack_for_library = stack.clone();
-                library.connect_clicked(move |_| {
-                    stack_for_library.set_visible_child_name("library");
-                });
-                actions.append(&library);
-            } else {
-                let mut labels = vec![gettext("Choose an installation")];
-                let mut installation_ids = Vec::with_capacity(options.len());
-                let mut selected_index = 0;
-                for (installation_id, display_name) in options {
-                    installation_ids.push(installation_id.clone());
-                    labels.push(display_name);
-                    if installation_id == selected_installation_id {
-                        selected_index = installation_ids.len() as u32;
-                    }
-                }
-                let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
-                let selector = DropDown::from_strings(&labels);
-                selector.set_selected(selected_index);
-                selector.update_property(&[gtk::accessible::Property::Label(&gettext(
-                    "Setup installation",
-                ))]);
-                body.append(&selector);
-                let choose_installation = Button::with_label(&gettext("Use selected installation"));
-                let manager_for_select = manager.clone();
-                let body_for_select = body.clone();
-                let status_for_select = status.clone();
-                let parent_for_select = parent.clone();
-                let stack_for_select = stack.clone();
-                let choose_installation_for_select = choose_installation.clone();
-                choose_installation.connect_clicked(move |_| {
-                    let Some(installation_id) = selector
-                        .selected()
-                        .checked_sub(1)
-                        .and_then(|index| installation_ids.get(index as usize))
-                    else {
-                        status_for_select.set_text(&gettext("Choose an installation first."));
-                        return;
-                    };
-                    let button_for_completion = choose_installation_for_select.clone();
-                    let body_for_completion = body_for_select.clone();
-                    let status_for_completion = status_for_select.clone();
-                    let parent_for_completion = parent_for_select.clone();
-                    let stack_for_completion = stack_for_select.clone();
-                    let manager_for_request = manager_for_select.clone();
-                    let manager_for_completion = manager_for_select.clone();
-                    button_for_completion.set_sensitive(false);
-                    library::submit_command(
-                        &manager_for_request,
-                        json!({
-                            "type": "choose-onboarding-installation",
-                            "installation_id": installation_id
-                        }),
-                        &status_for_select,
-                        gettext("Saving setup installation…"),
-                        move |result| match result {
-                            Ok(_) => refresh_onboarding(
-                                &manager_for_completion,
-                                &body_for_completion,
-                                &status_for_completion,
-                                &parent_for_completion,
-                                &stack_for_completion,
-                            ),
-                            Err(error) => {
-                                button_for_completion.set_sensitive(true);
-                                status_for_completion.set_text(&interpolate(
-                                    gettext("Could not select setup installation: {detail}"),
-                                    &[("detail", &error)],
-                                ));
-                            }
-                        },
-                    );
-                });
-                body.append(&choose_installation);
-            }
-        }
-    }
-
-    if matches!(
-        step_code,
-        "game-selection" | "compatibility" | "profile-selection"
-    ) {
-        let profiles_button = Button::with_label(&gettext("Manage profiles"));
-        let stack_for_profiles = stack.clone();
-        profiles_button.connect_clicked(move |_| {
-            stack_for_profiles.set_visible_child_name("profiles");
-        });
-        actions.append(&profiles_button);
-    }
-
-    if step_code == "review" && status_code == "in-progress" {
-        body.append(
-            &Label::builder()
-                .label(gettext(
-                    "No loader or game files will be changed. This release has no runtime-verified game route, so modded launch remains unavailable.",
-                ))
-                .wrap(true)
-                .xalign(0.0)
-                .build(),
-        );
-        if !setup_reviewed {
-            let review = onboarding_command_button(
-                manager,
-                body,
-                status,
-                parent,
-                stack,
-                gettext("Confirm review"),
-                json!({"type": "mark-setup-reviewed"}),
-            );
-            actions.append(&review);
-        } else {
-            body.append(
-                &Label::builder()
-                    .label(gettext("Review confirmed. No game files were changed."))
-                    .wrap(true)
-                    .xalign(0.0)
-                    .build(),
-            );
-        }
-    }
-
-    if step_code == "ready" && status_code == "in-progress" {
-        body.append(
-            &Label::builder()
-                .label(gettext(
-                    "Manager setup is complete. Game launch support is still unavailable until an exact game route passes runtime verification.",
-                ))
-                .wrap(true)
-                .xalign(0.0)
-                .build(),
-        );
-    }
-
-    if step_code == "ready" && status_code == "complete" {
-        body.append(
-            &Label::builder()
-                .label(gettext(
-                    "Manager setup is complete. Modded launch remains unavailable because no game route has passed runtime verification.",
-                ))
-                .wrap(true)
-                .xalign(0.0)
-                .build(),
-        );
-    }
-
-    if status_code == "in-progress"
-        && ((step_code == "welcome")
-            || (step_code == "compatibility")
-            || (step_code == "profile-selection" && !selected_profile.is_empty())
-            || (step_code == "review" && setup_reviewed)
-            || step_code == "ready")
-    {
-        let label = if step_code == "ready" {
-            gettext("Finish setup")
-        } else {
-            gettext("Continue")
-        };
-        actions.append(&onboarding_command_button(
-            manager,
-            body,
-            status,
-            parent,
-            stack,
-            label,
-            json!({"type": "advance-onboarding"}),
-        ));
-    }
-
-    let refresh = Button::with_label(&gettext("Refresh setup"));
-    let manager_for_refresh = manager.clone();
-    let body_for_refresh = body.clone();
-    let status_for_refresh = status.clone();
-    let parent_for_refresh = parent.clone();
-    let stack_for_refresh = stack.clone();
-    refresh.connect_clicked(move |_| {
-        refresh_onboarding(
-            &manager_for_refresh,
-            &body_for_refresh,
-            &status_for_refresh,
-            &parent_for_refresh,
-            &stack_for_refresh,
-        );
-    });
-    actions.append(&refresh);
-
-    body.append(&actions);
-}
-
-fn onboarding_command_button(
-    manager: &ManagerClient,
-    body: &GtkBox,
-    status: &Label,
-    parent: &ApplicationWindow,
-    stack: &ViewStack,
-    label: String,
-    command: Value,
-) -> Button {
-    let button = Button::with_label(&label);
-    let manager = manager.clone();
-    let body = body.clone();
-    let status = status.clone();
-    let parent = parent.clone();
-    let stack = stack.clone();
-    let button_for_request = button.clone();
-    button.connect_clicked(move |_| {
-        let manager_for_request = manager.clone();
-        let manager_for_refresh = manager.clone();
-        let body_for_refresh = body.clone();
-        let status_for_completion = status.clone();
-        let parent_for_refresh = parent.clone();
-        let stack_for_refresh = stack.clone();
-        let button_for_completion = button_for_request.clone();
-        button_for_completion.set_sensitive(false);
-        library::submit_command(
-            &manager_for_request,
-            command.clone(),
-            &status,
-            gettext("Updating setup…"),
-            move |result| match result {
-                Ok(_) => refresh_onboarding(
-                    &manager_for_refresh,
-                    &body_for_refresh,
-                    &status_for_completion,
-                    &parent_for_refresh,
-                    &stack_for_refresh,
-                ),
-                Err(error) => {
-                    button_for_completion.set_sensitive(true);
-                    status_for_completion.set_text(&interpolate(
-                        gettext("Could not update setup: {detail}"),
-                        &[("detail", &error)],
-                    ));
-                }
-            },
-        );
-    });
-    button
-}
-
-fn onboarding_status_label(status: &str) -> String {
-    match status {
-        "in-progress" => gettext("In progress"),
-        "skipped" => gettext("Skipped for now"),
-        "complete" => gettext("Manager setup complete"),
-        _ => gettext("Not started"),
-    }
-}
-
-fn onboarding_step_label(step: &str) -> String {
-    match step {
-        "game-selection" => gettext("Choose an installation"),
-        "compatibility" => gettext("Verify game support"),
-        "profile-selection" => gettext("Choose a profile"),
-        "review" => gettext("Review changes"),
-        "ready" => gettext("Finish setup"),
-        _ => gettext("Welcome"),
-    }
-}
-
-fn onboarding_step_description(step: &str) -> String {
-    match step {
-        "game-selection" => gettext(
-            "Choose a present installation from the Library. This records a location; game identity and mod support remain unverified.",
-        ),
-        "compatibility" => gettext(
-            "No exact game, operating system, runtime, and loader combination has passed runtime verification. Modded launch remains unavailable, but you can still finish manager setup.",
-        ),
-        "profile-selection" => gettext(
-            "Choose a profile assigned to the installation selected in setup. Legacy profiles stay unassigned until you assign them explicitly.",
-        ),
-        "review" => gettext(
-            "Review the current setup. No loader or game-file changes are available because no game route is runtime verified.",
-        ),
-        "ready" => gettext(
-            "Manager setup is complete. This does not mean game launch is ready; no game route has passed runtime verification.",
-        ),
-        _ => gettext(
-            "Waypoint keeps setup progress separate from profiles and game files. You can skip now and resume later.",
-        ),
-    }
-}
-
 fn valid_installation_id(value: &str) -> bool {
     let Some(digest) = value.strip_prefix("install-") else {
         return false;
@@ -1186,38 +447,6 @@ impl ProfileTargetUi {
                 interpolate(gettext("Game: {name}"), &[("name", name)])
             }
         }
-    }
-}
-
-fn onboarding_target_for_installation(
-    installations: Option<&Value>,
-    installation_id: &str,
-) -> ProfileTargetUi {
-    if installation_id.is_empty() {
-        return ProfileTargetUi::Unassigned;
-    }
-    let selected = installations
-        .and_then(|response| response.get("installations"))
-        .and_then(Value::as_array)
-        .and_then(|rows| {
-            rows.iter()
-                .find(|row| row.get("id").and_then(Value::as_str) == Some(installation_id))
-        });
-    if let Some(row) = selected {
-        if row.get("identity_status").and_then(Value::as_str) == Some("game-validated") {
-            if let Some(game_id) = row
-                .get("game_id")
-                .and_then(Value::as_str)
-                .filter(|game_id| library::valid_game_id(game_id))
-            {
-                return ProfileTargetUi::Game {
-                    game_id: game_id.to_owned(),
-                };
-            }
-        }
-    }
-    ProfileTargetUi::Installation {
-        installation_id: installation_id.to_owned(),
     }
 }
 
@@ -4007,7 +3236,6 @@ fn add_settings_page(
         gettext("Choose how Waypoint looks and when it checks for app updates."),
     );
 
-    content.append(&onboarding_preferences(stack, manager.clone(), window));
     let appearance_group = GtkBox::new(Orientation::Vertical, 10);
     appearance_group.add_css_class("card");
     appearance_group.set_margin_top(12);
@@ -4034,32 +3262,12 @@ fn add_settings_page(
     appearance_group.append(&appearance_row);
     content.append(&appearance_group);
 
-    let behavior_heading = Label::new(Some(&gettext("System behavior")));
-    behavior_heading.add_css_class("heading");
-    behavior_heading.set_xalign(0.0);
-    content.append(&behavior_heading);
-    let note = Label::builder()
-        .label(gettext(
-            "Text scaling, contrast, reduced motion, and keyboard accessibility follow the desktop environment. Waypoint does not override these system preferences. In-app language selection is not available yet. Waypoint stages verified update packages but does not install them.",
-        ))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    note.add_css_class("card");
-    note.set_margin_start(4);
-    note.set_margin_end(4);
-    content.append(&note);
-
     let shortcuts_group = GtkBox::new(Orientation::Vertical, 10);
     shortcuts_group.add_css_class("card");
     shortcuts_group.set_margin_top(8);
     shortcuts_group.set_margin_bottom(8);
     shortcuts_group.set_margin_start(4);
     shortcuts_group.set_margin_end(4);
-    let shortcuts_heading = Label::new(Some(&gettext("Navigation shortcuts")));
-    shortcuts_heading.add_css_class("heading");
-    shortcuts_heading.set_xalign(0.0);
-    shortcuts_group.append(&shortcuts_heading);
     let shortcuts_description = Label::builder()
         .label(gettext(
             "Choose a number for each section. The shortcut uses Control+Shift; duplicate assignments are blocked.",
@@ -4160,7 +3368,8 @@ fn add_settings_page(
             status_for_change.set_text("");
         });
     }
-    content.append(&shortcuts_group);
+    let shortcuts = gtk::Expander::new(Some(&gettext("Navigation shortcuts")));
+    shortcuts.set_child(Some(&shortcuts_group));
 
     let update_group = GtkBox::new(Orientation::Vertical, 10);
     update_group.add_css_class("card");
@@ -4172,15 +3381,6 @@ fn add_settings_page(
     update_heading.add_css_class("heading");
     update_heading.set_xalign(0.0);
     update_group.append(&update_heading);
-    let update_description = Label::builder()
-        .label(gettext(
-            "Choose the stable or nightly release channel. A saved opt-in can stage an update found by the startup check; downloads from manual checks always require confirmation. Waypoint stages packages and never installs them.",
-        ))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    update_group.append(&update_description);
-
     let channels = [gettext("Stable"), gettext("Nightly")];
     let channel_labels = channels.iter().map(String::as_str).collect::<Vec<_>>();
     let update_channel = DropDown::from_strings(&channel_labels);
@@ -4258,12 +3458,18 @@ fn add_settings_page(
         .min_content_height(140)
         .child(&update_details)
         .build();
-    details_scroll.set_size_request(-1, 220);
+    details_scroll.set_visible(false);
+    let details = details_scroll.downgrade();
+    update_details.buffer().connect_changed(move |buffer| {
+        if let Some(scroll) = details.upgrade() {
+            scroll.set_visible(buffer.char_count() > 0);
+        }
+    });
     update_group.append(&update_status);
     update_group.append(&update_progress);
     update_group.append(&details_scroll);
     content.append(&update_group);
-
+    content.append(&shortcuts);
     let save = Button::with_label(&gettext("Save settings"));
     save.add_css_class("suggested-action");
     let settings_status = Label::builder().wrap(true).xalign(0.0).build();
