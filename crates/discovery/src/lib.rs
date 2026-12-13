@@ -1,5 +1,6 @@
 //! Provider observations and an explicit registry for user-selected installs.
 
+mod folders;
 mod providers;
 
 pub use providers::{
@@ -589,41 +590,37 @@ impl InstallationRegistry {
             return Err(DiscoveryError::InvalidPath);
         }
         let canonical_path = fs::canonicalize(path).map_err(|_| DiscoveryError::InvalidPath)?;
+        let candidates = folders::candidates(&canonical_path)?;
         self.reload()?;
-        let source = InstallSource::manual();
-        let id = installation_id(source.as_str(), &canonical_path);
-        let installation = GameInstallation {
-            id: id.clone(),
-            game_id: None,
-            display_name: canonical_path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(safe_display_name)
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| "Unidentified folder".to_owned()),
-            path: canonical_path,
-            source,
-            provider_product_id: None,
-            provider_build_id: None,
-            identity_status: IdentityStatus::Unidentified,
-            identity_evidence: vec![IdentityEvidence::UserSelectedFolder],
-            identity_adapter: None,
-        };
-        if let Some(existing) = self.installations.get(&installation.id) {
-            return Ok(existing.clone());
+        let first = candidates
+            .first()
+            .ok_or(DiscoveryError::InvalidPath)?
+            .id
+            .clone();
+        let mut added = Vec::new();
+        for record in candidates {
+            if let std::collections::btree_map::Entry::Vacant(entry) =
+                self.installations.entry(record.id.clone())
+            {
+                added.push(record.id.clone());
+                entry.insert(record);
+            }
         }
-        let previous = self
-            .installations
-            .insert(installation.id.clone(), installation.clone());
-        if let Err(error) = self.save() {
-            if let Some(previous) = previous {
-                self.installations.insert(installation.id.clone(), previous);
-            } else {
-                self.installations.remove(&installation.id);
+        let result = if added.is_empty() {
+            Ok(())
+        } else {
+            self.save()
+        };
+        if let Err(error) = result {
+            for id in added {
+                self.installations.remove(&id);
             }
             return Err(error);
         }
-        Ok(installation)
+        self.installations
+            .get(&first)
+            .cloned()
+            .ok_or(DiscoveryError::InvalidPath)
     }
 
     pub fn remove(&mut self, id: &str) -> Result<bool, DiscoveryError> {
@@ -1149,6 +1146,26 @@ mod tests {
         ));
         fs::create_dir_all(&path).expect("create test root");
         path
+    }
+
+    #[test]
+    fn library_scan_groups_programs_and_stops_at_application_bundles() {
+        let root = temporary_root("collection");
+        let games = root.join("Games");
+        let app = games.join("Example/Example.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::write(app.join("Contents/Info.plist"), b"fixture").unwrap();
+        fs::create_dir_all(games.join("Another")).unwrap();
+        for exe in ["Another.exe", "launcher.exe"] {
+            fs::write(games.join("Another").join(exe), b"fixture").unwrap();
+        }
+        let mut registry = InstallationRegistry::open(root.join("data")).unwrap();
+        registry.add_manual(&games).unwrap();
+        let direct = registry.add_manual(&app).unwrap();
+        assert_eq!(direct.display_name, "Example");
+        assert_eq!(registry.list().len(), 2);
+        assert!(registry.list().iter().all(|item| item.game_id.is_none()));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

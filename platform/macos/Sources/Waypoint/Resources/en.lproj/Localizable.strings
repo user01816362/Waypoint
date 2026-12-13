@@ -29,16 +29,16 @@
 "action.save" = "Save";
 
 /* Game library and compatibility. */
-"library.subtitle" = "Find game installations, choose one for your library, and use its available launch route.";
+"library.subtitle" = "Choose a game to play or manage its profiles.";
 "library.installations_heading" = "Game Installations";
 "library.installations_accessibility" = "Saved game installations";
 "library.empty_title" = "No game installations in your library";
-"library.empty_description" = "Scan installed-game records from available stores or choose an installation folder. Store metadata and a selected folder are discovery evidence only; neither verifies game identity or enables modded launch.";
+"library.empty_description" = "Choose an app, a game folder, or a folder containing several games.";
 "library.manage_profiles" = "Manage Profiles";
 "library.discover_available" = "Discover installed games";
 "library.discover_available_hint" = "Read available store and launcher metadata. This does not change game files or verify mod support.";
 "library.choose_game_folder" = "Choose Game Folder…";
-"library.choose_game_folder_hint" = "Select the folder containing the game application. Waypoint only reads it to verify the game identity.";
+"library.choose_game_folder_hint" = "Add an app or scan up to two folders deep for games.";
 "library.refresh_installations_help" = "Reload saved game installation records.";
 "library.loading_installations" = "Loading game installations…";
 "library.installations_loaded" = "Loaded %1$@ game installation(s).";
@@ -52,7 +52,7 @@
 "library.removing_installation" = "Removing %1$@ from the Waypoint library…";
 "library.installation_removed" = "The installation record was removed. Game files were not changed.";
 "library.selected_installation" = "Selected";
-"library.use_installation" = "Use This Installation";
+"library.use_installation" = "Set Active";
 "library.use_installation_hint" = "Make %1$@ the active installation in Waypoint.";
 "library.use_installation_hint_plain" = "Make this the active game installation.";
 "library.installation_missing_select_help" = "The game folder is missing. Reconnect the drive or remove this library entry.";
@@ -749,3 +749,7 @@
 "bundle.review" = "Importing adds these files to Waypoint. Only import packages from a source you trust.";
 
 "download.cancel" = "Cancel Download";
+"library.play" = "Play";
+"library.details" = "Installation Details";
+"library.reveal" = "Show in Finder";
+"library.actions" = "Game Actions";

@@ -140,7 +140,6 @@ fn build_window(application: &adw::Application) {
     let manager = data_directory().and_then(ManagerClient::open);
     let navigation_enabled = Rc::new(Cell::new(true));
     library::add_library_page(&stack, manager.clone(), &window);
-    add_onboarding_page(&stack, manager.clone(), &window);
     add_profiles_page(&stack, manager.clone(), &window);
     catalogs::add_catalogs_page(&stack, manager.clone(), &window);
     configuration::add_configuration_page(
@@ -177,7 +176,7 @@ fn build_window(application: &adw::Application) {
         });
     }
     // Onboarding is optional and resumable. Start on the Library consistently
-    // with the other shells; Setup remains available from navigation.
+    // with the other shells; Setup is available in Settings.
     stack.set_visible_child_name("library");
     synchronize_navigation_state(&stack, &content_page, &split_view);
 
@@ -351,7 +350,6 @@ fn synchronize_navigation_state(
     split_view: &NavigationSplitView,
 ) {
     let section_title = match stack.visible_child_name().as_deref() {
-        Some("setup") => gettext("Setup"),
         Some("profiles") => gettext("Profiles"),
         Some("mods") => gettext("Mods"),
         Some("configuration") => gettext("Configuration"),
@@ -375,11 +373,11 @@ fn responsive_row() -> adw::WrapBox {
         .build()
 }
 
-fn add_onboarding_page(
+fn onboarding_preferences(
     stack: &ViewStack,
     manager: Result<ManagerClient, String>,
     window: &ApplicationWindow,
-) {
+) -> gtk::Expander {
     let content = page_content(
         gettext("Setup"),
         gettext("Review setup status and resume when game support becomes available."),
@@ -401,12 +399,9 @@ fn add_onboarding_page(
         Ok(manager) => refresh_onboarding(&manager, &body, &status, window, stack),
         Err(error) => status.set_text(&error),
     }
-    stack.add_titled_with_icon(
-        &content,
-        Some("setup"),
-        &gettext("Setup"),
-        "preferences-system-symbolic",
-    );
+    let expander = gtk::Expander::new(Some(&gettext("Setup")));
+    expander.set_child(Some(&content));
+    expander
 }
 
 fn refresh_onboarding(
@@ -4012,6 +4007,7 @@ fn add_settings_page(
         gettext("Choose how Waypoint looks and when it checks for app updates."),
     );
 
+    content.append(&onboarding_preferences(stack, manager.clone(), window));
     let appearance_group = GtkBox::new(Orientation::Vertical, 10);
     appearance_group.add_css_class("card");
     appearance_group.set_margin_top(12);

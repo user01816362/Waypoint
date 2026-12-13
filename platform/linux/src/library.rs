@@ -734,9 +734,9 @@ fn render_installations(
         title.add_css_class("title-3");
         let metadata = Label::builder()
             .label(if app_id.is_empty() {
-                format!("{source} · {identity_status} · {game_build}")
+                format!("{identity_status} · {game_build}")
             } else {
-                format!("{source} · {identity_status} · {app_id} · {game_build}")
+                format!("{identity_status} · {app_id} · {game_build}")
             })
             .wrap(true)
             .xalign(0.0)
@@ -744,7 +744,7 @@ fn render_installations(
             .build();
         metadata.add_css_class("dim-label");
         identity.append(&title);
-        identity.append(&metadata);
+        let details = gtk::Expander::new(Some(&source));
         let evidence_label = Label::builder()
             .label(format_message(
                 gettext("Identity evidence: {detail}"),
@@ -900,9 +900,13 @@ fn render_installations(
         actions.append(&remove);
 
         card.append(&top);
-        card.append(&evidence_label);
-        card.append(&location);
         card.append(&actions);
+        let info = GtkBox::new(Orientation::Vertical, 4);
+        info.append(&metadata);
+        info.append(&evidence_label);
+        info.append(&location);
+        details.set_child(Some(&info));
+        card.append(&details);
         rows.append(&card);
     }
 }

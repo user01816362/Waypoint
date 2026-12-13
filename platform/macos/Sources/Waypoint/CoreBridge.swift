@@ -2840,7 +2840,7 @@ final class ShellModel {
             gameLibraryErrorMessage = nil
         case .added(let installations):
             gameInstallations = installations
-            gameLibraryStatusMessage = waypointString("library.installation_added")
+            gameLibraryStatusMessage = waypointString("library.installations_loaded", String(installations.count))
             gameLibraryErrorMessage = nil
         case .selected(let installations):
             gameInstallations = installations

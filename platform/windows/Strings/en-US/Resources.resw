@@ -14,7 +14,7 @@
   <data name="ActiveProfilePrefix" xml:space="preserve"><value>Active profile:</value></data>
   <data name="ReadyStatusControl.Text" xml:space="preserve"><value>Ready</value></data>
   <data name="GameInstallationsHeadingControl.Text" xml:space="preserve"><value>Game installations</value></data>
-  <data name="GameInstallationsDescriptionControl.Text" xml:space="preserve"><value>Discover available installed-game metadata or choose a folder. Store records and selected folders do not verify game identity or mod support.</value></data>
+  <data name="GameInstallationsDescriptionControl.Text" xml:space="preserve"><value>Find games through a store or choose a folder containing one or more games.</value></data>
   <data name="DiscoverGamesButton.Content" xml:space="preserve"><value>Discover installed games</value></data>
   <data name="ChooseGameFolderButton.Content" xml:space="preserve"><value>Choose game folder</value></data>
   <data name="RefreshGameInstallationsButton.Content" xml:space="preserve"><value>Refresh installations</value></data>
@@ -67,7 +67,7 @@
   <data name="GameInstallationDiscoveryFailedStatus" xml:space="preserve"><value>Store discovery failed.</value></data>
   <data name="GameInstallationPickerTitle" xml:space="preserve"><value>Choose the game installation folder</value></data>
   <data name="GameInstallationAddRunningStatus" xml:space="preserve"><value>Verifying the selected game folder…</value></data>
-  <data name="GameInstallationAddedStatus" xml:space="preserve"><value>Game installation added to Waypoint.</value></data>
+  <data name="GameInstallationAddedStatus" xml:space="preserve"><value>Library scan complete.</value></data>
   <data name="GameInstallationAddFailedStatus" xml:space="preserve"><value>Could not add the game installation.</value></data>
   <data name="GameInstallationSelectRequiredStatus" xml:space="preserve"><value>Select an available game installation first.</value></data>
   <data name="GameInstallationSelectedStatus" xml:space="preserve"><value>Active installation updated.</value></data>
@@ -868,4 +868,5 @@
   <data name="ErrorTheFilePickerCouldNotComplete" xml:space="preserve"><value>The file picker could not complete.</value></data>
   <data name="ErrorTheSavePickerCouldNotBeOpened" xml:space="preserve"><value>The save picker could not be opened.</value></data>
   <data name="ErrorTheSavePickerCouldNotComplete" xml:space="preserve"><value>The save picker could not complete.</value></data>
+  <data name="LibrarySetupExpander.Header" xml:space="preserve"><value>Setup and compatibility</value></data>
 </root>

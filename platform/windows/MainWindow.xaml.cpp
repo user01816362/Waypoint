@@ -983,18 +983,11 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::UpdateGameInstallationControls()
     {
-        auto const selected = SelectedGameInstallation();
-        auto const has_selection = selected.has_value();
-        auto const available = has_selection && selected->present;
-        auto const launch_available = available && selected->standard_launch_available && selected->selected;
         auto const idle = !m_game_installation_operation_running;
         DiscoverGamesButton().IsEnabled(idle);
         ChooseGameFolderButton().IsEnabled(idle);
         RefreshGameInstallationsButton().IsEnabled(idle);
         GameInstallationsList().IsEnabled(idle);
-        SelectGameInstallationButton().IsEnabled(idle && available && !selected->selected);
-        LaunchStandardGameButton().IsEnabled(idle && launch_available);
-        RemoveGameInstallationButton().IsEnabled(idle && has_selection);
     }
 
     void MainWindow::SetGameInstallationBusy(bool busy)
@@ -1148,6 +1141,29 @@ namespace winrt::WaypointWindows::implementation
             launch_state.Text(standard_launch + L" · " + compatibility);
             launch_state.TextWrapping(TextWrapping::Wrap);
             item.Children().Append(launch_state);
+            StackPanel actions;
+            actions.Orientation(Orientation::Horizontal);
+            actions.Spacing(8);
+            auto add_action = [&](wchar_t const* key, auto handler)
+            {
+                Button button;
+                button.Content(winrt::box_value(Text(key)));
+                button.Click([weak = get_weak(), index, handler](IInspectable const& sender, RoutedEventArgs const& args)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->GameInstallationsList().SelectedIndex(static_cast<std::int32_t>(index));
+                        (self.get()->*handler)(sender, args);
+                    }
+                });
+                actions.Children().Append(button);
+            };
+            if (row.present && !row.selected)
+                add_action(L"SelectGameInstallationButton.Content", &MainWindow::SelectGameInstallation_Click);
+            if (row.present && row.selected && row.standard_launch_available)
+                add_action(L"LaunchStandardGameButton.Content", &MainWindow::LaunchStandardGame_Click);
+            add_action(L"RemoveGameInstallationButton.Content", &MainWindow::RemoveGameInstallation_Click);
+            item.Children().Append(actions);
             GameInstallationsList().Items().Append(item);
 
             if (row.id == prior_id)

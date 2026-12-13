@@ -2,7 +2,15 @@
 
 **Status:** the manager setup flow is implemented in the native shells. No game/runtime combination is currently verified, so setup completion does not enable modded launch.
 
+## Library
+
+Choose an application, an installation directory, or a collection folder. Waypoint checks the selected directory and up to two nested directory levels for macOS applications and folders containing Windows or Linux programs. A scan reads at most 8,192 entries and accepts up to 256 candidates. Choose a smaller directory if a collection exceeds these limits. Candidates are saved as unverified locations. A folder with no matches can still be tracked manually.
+
+On macOS, **Play** opens the selected application bundle with macOS. Steam entries retain their store launch route. Folder detection alone does not establish a launch target for arbitrary executables.
+
 ## Manager setup
+
+Open **Settings → Setup** to review the optional setup flow.
 
 1. **Welcome:** explain Waypoint’s role and the evidence gate for game support. Users can start, skip, resume, or reset setup.
 2. **Choose an installation:** select a present installation record already listed in the Library. If none is present, return to the Library and use an available discovery source or add its folder. This records a location only; game identity and mod compatibility are verified separately.
