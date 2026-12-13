@@ -231,9 +231,9 @@
 "profile.duplicate_description" = "The new profile starts with the current profile’s package and configuration state.";
 
 /* Catalogs, mods, and configuration. */
-"mods.subtitle" = "Catalog and installed-package management.";
+"mods.subtitle" = "Manage installed mods or browse the catalog.";
 "mods.local_package_heading" = "Import a Local Package";
-"mods.local_package_description" = "Drop a ZIP, DLL, dylib or SO file here to review it for the active profile. Imported mods start disabled.";
+"mods.local_package_description" = "Drop a ZIP, DLL, dylib or SO file here. Imported mods start disabled.";
 "mods.local_package_import" = "Choose Mod File…";
 "mods.local_package_profile_required" = "Select an active profile before importing a package.";
 "mods.local_package_reviewing" = "Reviewing %1$@…";
@@ -265,7 +265,7 @@
 "mods.local_package_confirm_message" = "This adds the package to the Waypoint profile store only. It does not modify a game installation or make a game launchable with mods.";
 "mods.confirm_import" = "Add to Profile";
 "mods.byte_count" = "%1$@ bytes";
-"mods.profile_mods_heading" = "Packages in Active Profile";
+"mods.profile_mods_heading" = "Installed Mods";
 "mods.profile_mods_description" = "These settings belong to the selected Waypoint profile. No game integration is runtime-verified, so changing them does not install or load packages in a game.";
 "mods.search_installed_packages" = "Search installed packages by ID, version, source, or catalog";
 "mods.no_matching_installed_packages" = "No installed packages match this search.";
@@ -762,3 +762,4 @@
 "library.starting" = "Starting…";
 "library.manage_mods" = "Manage Mods";
 "library.enabled_count" = "%1$@ of %2$@ mods enabled";
+"activity.clear" = "Clear Recent Activity";

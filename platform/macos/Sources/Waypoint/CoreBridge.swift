@@ -2571,32 +2571,44 @@ final class ShellModel {
         }
     }
 
+    func openMods() {
+        do {
+            try loadProfiles(openMods: true, loadMods: true)
+        } catch {
+            reportLocalPackageError(error.localizedDescription)
+        }
+    }
+
+    private func loadProfiles(openMods: Bool, loadMods shouldLoadProfileMods: Bool) throws {
+        if let rows = try bridge?.request(["type": openMods ? "open-mods" : "list-profiles"]) as? [[String: Any]] {
+            profiles = rows.compactMap { row in
+                guard let id = row["id"] as? String,
+                      let name = row["name"] as? String,
+                      let target = ProfileTarget(jsonValue: row["target"]) else { return nil }
+                return ProfileSummary(
+                    id: id,
+                    name: name,
+                    target: target,
+                    targetDisplayName: row["target_display_name"] as? String,
+                    revision: row["revision"] as? UInt64 ?? 0,
+                    installedCount: row["installed_package_count"] as? Int ?? 0,
+                    enabledCount: row["enabled_package_count"] as? Int ?? 0,
+                    isActive: row["is_active"] as? Bool ?? false
+                )
+            }
+            if shouldLoadProfileMods {
+                loadProfileModsIfNeeded()
+            }
+        }
+    }
+
     func refresh(loadProfileMods shouldLoadProfileMods: Bool = true) {
         do {
             if let overview = try bridge?.request(["type": "get-overview"]) as? [String: Any] {
                 runtimeVerifiedCellCount = overview["runtime_verified_cells"] as? Int ?? 0
                 moddedLaunchAvailable = overview["modded_launch_available"] as? Bool ?? false
             }
-            if let rows = try bridge?.request(["type": "list-profiles"]) as? [[String: Any]] {
-                profiles = rows.compactMap { row in
-                    guard let id = row["id"] as? String,
-                          let name = row["name"] as? String,
-                          let target = ProfileTarget(jsonValue: row["target"]) else { return nil }
-                    return ProfileSummary(
-                        id: id,
-                        name: name,
-                        target: target,
-                        targetDisplayName: row["target_display_name"] as? String,
-                        revision: row["revision"] as? UInt64 ?? 0,
-                        installedCount: row["installed_package_count"] as? Int ?? 0,
-                        enabledCount: row["enabled_package_count"] as? Int ?? 0,
-                        isActive: row["is_active"] as? Bool ?? false
-                    )
-                }
-                if shouldLoadProfileMods {
-                    loadProfileModsIfNeeded()
-                }
-            }
+            try loadProfiles(openMods: false, loadMods: shouldLoadProfileMods)
             if let settings = try bridge?.request(["type": "get-settings"]) as? [String: Any] {
                 appearance = AppearancePreference(rawValue: settings["appearance"] as? String ?? "system") ?? .system
                 updateChannel = settings["update_channel"] as? String ?? "stable"
@@ -3539,6 +3551,15 @@ final class ShellModel {
                                 completed: completed, total: total, cancelling: cancelling)
             }
         } catch { statusMessage = error.localizedDescription }
+    }
+
+    func clearRecentActivity() {
+        do {
+            _ = try bridge?.request(["type": "clear-recent-activity"])
+            recentActivity.removeAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
     }
 
     func refreshActivity() {

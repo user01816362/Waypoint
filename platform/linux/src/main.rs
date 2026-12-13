@@ -3989,6 +3989,7 @@ fn add_activity_page(
         .xalign(0.0)
         .build();
     activity_heading.add_css_class("title-3");
+    let clear_activity = Button::with_label(&gettext("Clear recent activity"));
     let refresh_activity = Button::with_label(&gettext("Refresh activity"));
     refresh_activity.set_tooltip_text(Some(&gettext("Load the latest manager activity.")));
     let activity_rows = GtkBox::new(Orientation::Vertical, 6);
@@ -4094,6 +4095,23 @@ fn add_activity_page(
                 refresh_recent_activity(&activity_client, &rows_for_refresh, &status_for_refresh);
             });
             refresh_recent_activity(&manager, &activity_rows, &activity_status);
+            let client = manager.clone();
+            let rows = activity_rows.clone();
+            let message = activity_status.clone();
+            clear_activity.connect_clicked(move |_| {
+                let rows = rows.clone();
+                let status = message.clone();
+                library::submit_command(
+                    &client,
+                    json!({"type":"clear-recent-activity"}),
+                    &message,
+                    gettext("Clear recent activity"),
+                    move |result| match result {
+                        Ok(events) => render_recent_activity(&rows, &status, events),
+                        Err(error) => status.set_text(&error),
+                    },
+                );
+            });
 
             let manager_for_recovery = manager.clone();
             let recovery_rows_for_refresh = recovery_rows.clone();
@@ -4111,6 +4129,7 @@ fn add_activity_page(
         }
         Err(error) => {
             refresh_activity.set_sensitive(false);
+            clear_activity.set_sensitive(false);
             activity_status.set_text(&error);
             refresh_recovery.set_sensitive(false);
             recovery_status.set_text(&error);
@@ -4118,7 +4137,10 @@ fn add_activity_page(
     }
 
     content.append(&activity_heading);
-    content.append(&refresh_activity);
+    let activity_actions = responsive_row();
+    activity_actions.append(&refresh_activity);
+    activity_actions.append(&clear_activity);
+    content.append(&activity_actions);
     content.append(&activity_scrolled);
     content.append(&activity_status);
     content.append(&recovery_heading);
@@ -4476,6 +4498,9 @@ fn refresh_recent_activity(manager: &ManagerClient, rows: &GtkBox, status: &Labe
 }
 
 fn render_recent_activity(rows: &GtkBox, status: &Label, events: Value) {
+    while let Some(child) = rows.first_child() {
+        rows.remove(&child);
+    }
     status.set_text("");
     let Some(events) = events.as_array() else {
         status.set_text(&gettext("The manager returned an invalid activity list."));

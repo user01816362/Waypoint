@@ -164,7 +164,7 @@ fn refresh_rows(
     };
     let Some(profile) = profiles.iter().find(|profile| {
         profile
-            .get("is_active")
+            .get("is_current")
             .and_then(Value::as_bool)
             .unwrap_or(false)
     }) else {

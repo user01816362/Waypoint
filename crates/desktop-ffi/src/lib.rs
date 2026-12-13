@@ -1589,6 +1589,8 @@ enum Command {
         handed_off: bool,
     },
     ListProfiles,
+    OpenMods,
+    ClearRecentActivity,
     CreateProfile {
         name: String,
         #[serde(default)]
@@ -2013,6 +2015,8 @@ impl Command {
             | Self::ListGameInstallations
             | Self::GetStandardLaunchUri { .. }
             | Self::RecordStandardLaunchHandoff { .. }
+            | Self::OpenMods
+            | Self::ClearRecentActivity
             | Self::ListProfiles
             | Self::ListProfileHistory { .. }
             | Self::ExportProfileBundle { .. }
@@ -2467,6 +2471,46 @@ impl CoreState {
                 Ok(json!({"recorded": true}))
             }
             Command::ListProfiles => self.list_profiles(),
+            Command::OpenMods => {
+                let target = self.current_profile_target();
+                if target == ProfileTarget::Unassigned && self.installations.selected_id().is_some()
+                {
+                    return Err("selected installation is unavailable".to_owned());
+                }
+                if self
+                    .profiles
+                    .active_profile_for(&target)
+                    .map_err(|error| error.to_string())?
+                    .is_none()
+                {
+                    let existing = self
+                        .profiles
+                        .list()
+                        .map_err(|error| error.to_string())?
+                        .into_iter()
+                        .find(|profile| profile.target == target);
+                    if let Some(profile) = existing {
+                        self.profiles
+                            .select(&profile.id)
+                            .map_err(|error| error.to_string())?;
+                    } else {
+                        self.create_profile("Default".to_owned(), Some(target))?;
+                    }
+                }
+                self.list_profiles()
+            }
+            Command::ClearRecentActivity => {
+                self.diagnostics
+                    .record(
+                        LogLevel::Info,
+                        LogComponent::Manager,
+                        "activity_cleared",
+                        "Recent activity hidden.",
+                        BTreeMap::new(),
+                    )
+                    .map_err(|error| error.to_string())?;
+                Ok(json!([]))
+            }
             Command::CreateProfile { name, target } => self.create_profile(name, target),
             Command::SetProfileTarget {
                 profile_id,
@@ -2866,6 +2910,7 @@ impl CoreState {
             Command::ListRecentActivity { limit } => serde_json::to_value(
                 self.diagnostics
                     .recent(limit.min(MAX_ACTIVITY_EVENTS))
+                    .take_while(|event| event.code != "activity_cleared")
                     .cloned()
                     .collect::<Vec<_>>(),
             )
@@ -3424,6 +3469,7 @@ impl CoreState {
     }
 
     fn list_profiles(&self) -> Result<Value, String> {
+        let current_target = self.current_profile_target();
         let profiles = self.profiles.list().map_err(|error| error.to_string())?;
         let installation_names = self
             .installations
@@ -3451,6 +3497,7 @@ impl CoreState {
                         "revision": profile.revision,
                         "installed_package_count": profile.installed_package_count,
                         "enabled_package_count": profile.enabled_package_count,
+                        "is_current": profile.is_active && profile.target == current_target,
                         "is_active": profile.is_active
                     })
                 })
@@ -5361,7 +5408,45 @@ mod tests {
             .unwrap();
         assert_eq!(events[0]["code"], "profile_created");
 
+        reopened
+            .request(json!({"type":"clear-recent-activity"}))
+            .unwrap();
+        let events = reopened
+            .request(json!({"type":"list-recent-activity","limit":10}))
+            .unwrap();
+        assert_eq!(events, json!([]));
         drop(reopened);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn opening_mods_reuses_a_default_without_assigning_another_games_mods() {
+        let root = test_root("mods-workspace");
+        let manager = ManagerClient::open(root.join("app-data")).unwrap();
+        for game in ["first", "second"] {
+            let path = root.join(game);
+            fs::create_dir_all(&path).unwrap();
+            let installation = manager
+                .request(json!({"type":"add-game-installation","path":path}))
+                .unwrap();
+            manager
+                .request(
+                    json!({"type":"select-game-installation","installation_id":installation["id"]}),
+                )
+                .unwrap();
+            let profiles = manager.request(json!({"type":"open-mods"})).unwrap();
+            let repeated = manager.request(json!({"type":"open-mods"})).unwrap();
+            assert_eq!(profiles, repeated);
+            let mut current = profiles
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|row| row["is_current"] == true);
+            let active = current.next().unwrap();
+            assert_eq!(active["target"]["installation_id"], installation["id"]);
+            assert!(current.next().is_none());
+        }
+        drop(manager);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -5414,6 +5499,15 @@ mod tests {
         let rows = profiles.as_array().unwrap();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| row["is_active"] == true));
+
+        let scoped = manager.request(json!({"type":"open-mods"})).unwrap();
+        assert_eq!(scoped, profiles);
+        let current: Vec<_> = rows
+            .iter()
+            .filter(|row| row["is_current"] == true)
+            .collect();
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[0]["id"], profile_b["profile_id"]);
 
         let moved = manager
             .request(json!({

@@ -598,6 +598,7 @@ namespace winrt::WaypointWindows::implementation
             ModsPanel().Visibility(Visibility::Visible);
             PageTitle().Text(Text(L"ModsHeading"));
             PageSummary().Text(Text(L"ModsSummary"));
+            RefreshProfiles(true);
             BeginProfileModsRefresh();
             RefreshCatalogs();
         }
@@ -3261,7 +3262,7 @@ namespace winrt::WaypointWindows::implementation
         return hstring(details);
     }
 
-    void MainWindow::RefreshProfiles()
+    void MainWindow::RefreshProfiles(bool open_mods)
     {
         if (!m_core)
         {
@@ -3279,7 +3280,7 @@ namespace winrt::WaypointWindows::implementation
             auto const previous_selection = SelectedProfile();
             auto const previous_profile_id = previous_selection ? previous_selection->id : std::string{};
             m_updating_profiles = true;
-            auto const profiles = m_core->Request(MakeCommand(L"list-profiles")).GetArray();
+            auto const profiles = m_core->Request(MakeCommand(open_mods ? L"open-mods" : L"list-profiles")).GetArray();
             std::vector<ProfileRow> rows;
             rows.reserve(profiles.Size());
             bool valid_response = true;
@@ -3903,7 +3904,6 @@ namespace winrt::WaypointWindows::implementation
         auto const profile = ActiveProfile();
         if (!profile)
         {
-            ProfileModsContextText().Text(Text(L"NoActiveProfileStatus"));
             ++m_profile_mod_generation;
             m_profile_mods.clear();
             m_profile_mods_profile_id.clear();
@@ -3926,8 +3926,6 @@ namespace winrt::WaypointWindows::implementation
             return;
         }
 
-        ProfileModsContextText().Text(Text(L"ActiveProfilePrefix") + L" " + FromUtf8(profile->name)
-            + L" · " + Text(L"ProfileRevisionLabel") + L" " + to_hstring(profile->revision));
 
         auto const generation = ++m_profile_mod_generation;
         m_profile_mods_loading = true;
@@ -3936,9 +3934,18 @@ namespace winrt::WaypointWindows::implementation
         RefreshProfileModsAsync(profile->id, generation);
     }
 
-    void MainWindow::ManageProfilesFromMods_Click(IInspectable const&, RoutedEventArgs const&)
+    void MainWindow::ClearActivity_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        RequestNavigationToPage(L"profiles");
+        if (!m_core) return;
+        try
+        {
+            (void)m_core->Request(MakeCommand(L"clear-recent-activity"));
+            RefreshActivity();
+        }
+        catch (hresult_error const& error)
+        {
+            ReportFailure(error);
+        }
     }
 
     winrt::fire_and_forget MainWindow::RefreshProfileModsAsync(std::string profile_id, std::uint64_t generation)
@@ -4348,6 +4355,22 @@ namespace winrt::WaypointWindows::implementation
             title.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
             title.TextWrapping(TextWrapping::Wrap);
             item_content.Children().Append(title);
+            CheckBox enabled;
+            enabled.Content(box_value(Text(L"ModEnabledLabel")));
+            enabled.IsChecked(box_value(mod.enabled).as<winrt::Windows::Foundation::IReference<bool>>());
+            enabled.Tag(box_value(hstring(L"toggle")));
+            AutomationProperties::SetName(enabled, Text(L"ModEnabledLabel") + L" " + FromUtf8(mod.package_id));
+            auto const row_index = static_cast<std::int32_t>(ProfileModsList().Items().Size());
+            enabled.Click([weak = get_weak(), row_index, previous = mod.enabled](IInspectable const& sender, RoutedEventArgs const& args)
+            {
+                sender.as<CheckBox>().IsChecked(box_value(previous).as<winrt::Windows::Foundation::IReference<bool>>());
+                if (auto self = weak.get())
+                {
+                    self->ProfileModsList().SelectedIndex(row_index);
+                    self->ProfileModAction_Click(sender, args);
+                }
+            });
+            item_content.Children().Append(enabled);
 
             TextBlock update_status;
             update_status.Text(mod.update_candidate
@@ -4420,7 +4443,6 @@ namespace winrt::WaypointWindows::implementation
         ProfilesList().IsEnabled(!m_profile_mod_operation_running
             && !m_profile_mod_update_confirmation_open && !m_profile_folder_sync_running);
         ProfileModVersionBox().IsEnabled(profile_loaded && has_selection && !busy);
-        ToggleProfileModButton().IsEnabled(profile_loaded && has_selection && !busy);
         PinProfileModButton().IsEnabled(profile_loaded && has_selection && !busy);
         ClearProfileModPinButton().IsEnabled(profile_loaded && has_selection && !busy);
         IgnoreProfileModButton().IsEnabled(profile_loaded && has_selection && !busy);
@@ -5179,7 +5201,6 @@ namespace winrt::WaypointWindows::implementation
                 ? FormatProfileModUpdateStatus(*mod.update_candidate)
                 : Text(L"ProfileModLocalUpdateUnavailableStatus"));
         ProfileModDetailsText().Text(details);
-        ToggleProfileModButton().Content(winrt::box_value(Text(mod.enabled ? L"DisableProfileModButton" : L"EnableProfileModButton")));
         ProfileModVersionBox().Text(FromUtf8(mod.version));
         UpdateProfileModControls();
     }
@@ -5646,7 +5667,7 @@ namespace winrt::WaypointWindows::implementation
             co_return;
         }
         auto const selected = m_profile_mods[static_cast<std::size_t>(index)];
-        auto const action = unbox_value<hstring>(sender.as<Button>().Tag());
+        auto const action = unbox_value<hstring>(sender.as<FrameworkElement>().Tag());
         auto const action_name = Utf8(action);
         auto const version_value = ProfileModVersionBox().Text();
         auto command = MakeCommand(L"set-profile-mod-enabled");

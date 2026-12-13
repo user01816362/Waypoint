@@ -173,9 +173,9 @@
   <data name="ProfileFolderSyncUseLocalDescription" xml:space="preserve"><value>Waypoint will publish this local profile as a new shared revision. The local and shared conflict copies remain preserved.</value></data>
   <data name="ProfileFolderSyncUseSharedTitle" xml:space="preserve"><value>Use the shared profile?</value></data>
   <data name="ProfileFolderSyncUseSharedDescription" xml:space="preserve"><value>Waypoint will replace this profile’s contents with the selected shared copy and publish a resolved revision. This device keeps its own installation scope; installation IDs are not transferred between devices. The local and shared conflict copies remain preserved.</value></data>
-  <data name="ProfileModsHeadingControl.Text" xml:space="preserve"><value>Mods in the active profile</value></data>
+  <data name="ProfileModsHeadingControl.Text" xml:space="preserve"><value>Installed mods</value></data>
   <data name="ProfileModsDescriptionControl.Text" xml:space="preserve"><value>Review packages in the active profile and update catalog packages when a verified candidate is available. Package changes stay in Waypoint's private store and profile; game files are not changed.</value></data>
-  <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Import local mod</value></data>
+  <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Choose a mod file or drop it here (ZIP, DLL, dylib, SO)</value></data>
   <data name="RefreshProfileModsButton.Content" xml:space="preserve"><value>Refresh profile mods</value></data>
   <data name="UpdateAllProfileModsButton.Content" xml:space="preserve"><value>Update all available</value></data>
   <data name="UpdateAllProfileModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review and update every profile package with an available candidate</value></data>
@@ -190,7 +190,7 @@
   <data name="ProfileModsContextControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile currently targeted by mod actions</value></data>
   <data name="ManageProfilesFromModsButton.Content" xml:space="preserve"><value>Manage profiles</value></data>
   <data name="ManageProfilesFromModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open profile management</value></data>
-  <data name="ProfileModsList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mods in the active profile</value></data>
+  <data name="ProfileModsList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Installed mods</value></data>
   <data name="ProfileModDetailsControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Selected profile mod details</value></data>
   <data name="ProfileModVersionBox.Header" xml:space="preserve"><value>Version for pin or ignore</value></data>
   <data name="ProfileModVersionBox.PlaceholderText" xml:space="preserve"><value>Leave empty to use the installed version</value></data>
@@ -877,4 +877,6 @@
   <data name="ModsBrowseOption.Content" xml:space="preserve"><value>Browse</value></data>
   <data name="ModsSourcesOption.Content" xml:space="preserve"><value>Sources</value></data>
   <data name="DropOneMod" xml:space="preserve"><value>Drop one local mod on the active profile.</value></data>
+  <data name="ModEnabledLabel" xml:space="preserve"><value>Enabled</value></data>
+  <data name="ClearActivityButton.Content" xml:space="preserve"><value>Clear recent activity</value></data>
 </root>

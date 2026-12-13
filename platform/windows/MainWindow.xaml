@@ -43,7 +43,6 @@
                             <Setter Target="ProfileFolderSyncActions.Orientation" Value="Horizontal" />
                             <Setter Target="ProfileFolderSyncResolutionPanel.Orientation" Value="Horizontal" />
                             <Setter Target="ProfileModImportActions.Orientation" Value="Horizontal" />
-                            <Setter Target="ProfileModsContextActions.Orientation" Value="Horizontal" />
                             <Setter Target="ProfileModActions.Orientation" Value="Horizontal" />
                             <Setter Target="CatalogSourceActions.Orientation" Value="Horizontal" />
                             <Setter Target="CatalogOperationStatusRow.Orientation" Value="Horizontal" />
@@ -150,13 +149,8 @@
                         <Border x:Name="ModsInstalled" Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                             <StackPanel Spacing="10">
                                 <TextBlock x:Uid="ProfileModsHeadingControl" Text="Current profile mods" Style="{StaticResource SubtitleTextBlockStyle}" />
-                                <TextBlock x:Uid="ProfileModsDescriptionControl" Text="Review packages stored in the active profile. Local ZIP files are validated before import." TextWrapping="Wrap" />
-                                <StackPanel x:Name="ProfileModsContextActions" Orientation="Vertical" Spacing="8">
-                                    <TextBlock x:Name="ProfileModsContextText" x:Uid="ProfileModsContextControl" Text="No active profile" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-                                    <Button x:Name="ManageProfilesFromModsButton" x:Uid="ManageProfilesFromModsButton" Content="Manage profiles" Click="ManageProfilesFromMods_Click" />
-                                </StackPanel>
+                                <Button x:Name="ImportLocalPackageButton" x:Uid="ImportLocalPackageButton" Content="Choose a mod file or drop it here" HorizontalAlignment="Stretch" MinHeight="84" Click="ImportLocalPackage_Click" IsEnabled="False" />
                                 <StackPanel x:Name="ProfileModImportActions" Orientation="Vertical" Spacing="8">
-                                    <Button x:Name="ImportLocalPackageButton" x:Uid="ImportLocalPackageButton" Content="Import local mod" Click="ImportLocalPackage_Click" IsEnabled="False" />
                                     <Button x:Name="RefreshProfileModsButton" x:Uid="RefreshProfileModsButton" Content="Refresh profile mods" Click="RefreshProfileMods_Click" IsEnabled="False" />
                                     <Button x:Name="UpdateAllProfileModsButton" x:Uid="UpdateAllProfileModsButton" Content="Update all" Click="UpdateAllProfileMods_Click" IsEnabled="False" />
                                     <ProgressRing x:Name="ProfileModsProgressRing" x:Uid="ProfileModsProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" VerticalAlignment="Center" />
@@ -168,7 +162,6 @@
                                 <TextBlock x:Name="ProfileModDetailsText" x:Uid="ProfileModDetailsControl" Text="Select a profile mod to review its source, dependency, pin, ignore, and order state." TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 <TextBox x:Name="ProfileModVersionBox" x:Uid="ProfileModVersionBox" Header="Version for pin or ignore" PlaceholderText="Leave empty to use the installed version" />
                                 <StackPanel x:Name="ProfileModActions" Orientation="Vertical" Spacing="8">
-                                    <Button x:Name="ToggleProfileModButton" x:Uid="ToggleProfileModButton" Content="Enable" Click="ProfileModAction_Click" Tag="toggle" IsEnabled="False" />
                                     <Button x:Name="PinProfileModButton" x:Uid="PinProfileModButton" Content="Pin version" Click="ProfileModAction_Click" Tag="pin" IsEnabled="False" />
                                     <Button x:Name="ClearProfileModPinButton" x:Uid="ClearProfileModPinButton" Content="Clear pin" Click="ProfileModAction_Click" Tag="clear-pin" IsEnabled="False" />
                                     <Button x:Name="IgnoreProfileModButton" x:Uid="IgnoreProfileModButton" Content="Ignore version" Click="ProfileModAction_Click" Tag="ignore" IsEnabled="False" />
@@ -254,6 +247,7 @@
                         </Border>
                         <StackPanel x:Name="ActivityHeaderActions" Orientation="Vertical" Spacing="10" VerticalAlignment="Center">
                             <TextBlock x:Uid="RecentActivityHeadingControl" Text="Recent activity" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                            <Button x:Uid="ClearActivityButton" Content="Clear recent activity" Click="ClearActivity_Click" />
                             <Button x:Uid="RefreshActivityButton" Content="Refresh" Click="RefreshActivity_Click" />
                         </StackPanel>
                         <StackPanel x:Name="ActivityEvents" x:Uid="ActivityEvents" Spacing="8" />

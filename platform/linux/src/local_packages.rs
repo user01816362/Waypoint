@@ -1046,7 +1046,7 @@ pub(super) fn add_local_packages_section(
     group.add_css_class("card");
 
     let heading = Label::builder()
-        .label(gettext("Packages in the active profile"))
+        .label(gettext("Installed mods"))
         .xalign(0.0)
         .build();
     heading.add_css_class("heading");
@@ -1059,7 +1059,6 @@ pub(super) fn add_local_packages_section(
         .wrap(true)
         .xalign(0.0)
         .build();
-    group.append(&explanation);
 
     let profile_label = Label::builder()
         .label(gettext("Loading active profile…"))
@@ -1080,7 +1079,16 @@ pub(super) fn add_local_packages_section(
         "Review and update all eligible catalog packages in this profile",
     ))]);
     update_all.set_sensitive(false);
-    actions.append(&import);
+    let drop_box = GtkBox::new(Orientation::Vertical, 8);
+    drop_box.set_margin_top(12);
+    drop_box.set_margin_bottom(12);
+    drop_box.set_margin_start(16);
+    drop_box.set_margin_end(16);
+    drop_box.append(&explanation);
+    drop_box.append(&import);
+    let frame = gtk::Frame::new(None);
+    frame.set_child(Some(&drop_box));
+    group.append(&frame);
     actions.append(&update_all);
     actions.append(&refresh);
     group.append(&actions);
@@ -1142,18 +1150,6 @@ pub(super) fn add_local_packages_section(
     });
     match manager {
         Ok(manager) => {
-            load_active_profile(
-                &manager,
-                &active_profile,
-                &profile_label,
-                &rows,
-                &status,
-                &import,
-                &refresh,
-                &updates,
-                None,
-            );
-
             let manager_for_navigation = manager.clone();
             let active_for_navigation = active_profile.clone();
             let profile_for_navigation = profile_label.clone();
@@ -1354,7 +1350,7 @@ fn load_active_profile(
     let status_after_refresh = status_after_refresh.clone();
     run_request(
         manager.clone(),
-        json!({"type":"list-profiles"}),
+        json!({"type":"open-mods"}),
         Some(refresh.clone()),
         status.clone(),
         gettext("Loading profiles…"),
@@ -1385,7 +1381,7 @@ fn load_active_profile(
             };
             let active = profiles.iter().find_map(|profile| {
                 if !profile
-                    .get("is_active")
+                    .get("is_current")
                     .and_then(Value::as_bool)
                     .unwrap_or(false)
                 {
@@ -1407,10 +1403,7 @@ fn load_active_profile(
                 ));
                 return;
             };
-            profile_label.set_text(&interpolate(
-                gettext("Active profile: {name}"),
-                &[("name", &profile.name)],
-            ));
+            profile_label.set_text("");
             *active_profile.borrow_mut() = Some(profile.clone());
             import.set_sensitive(true);
             load_profile_mods(

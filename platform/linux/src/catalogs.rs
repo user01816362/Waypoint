@@ -1627,7 +1627,7 @@ fn append_catalog_release_action(
                     return;
                 };
                 let Some(profile) = profiles.iter().find(|profile| {
-                    profile.get("is_active").and_then(Value::as_bool) == Some(true)
+                    profile.get("is_current").and_then(Value::as_bool) == Some(true)
                 }) else {
                     status.set_text(&gettext("Create or select a profile before adding catalog packages."));
                     return;

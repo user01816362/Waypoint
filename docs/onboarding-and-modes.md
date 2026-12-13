@@ -1,6 +1,6 @@
 # Library and launch routes
 
-Choose a game or a folder containing several games in Library. Expand a card to inspect its location and compatibility. Manage Mods selects that installation. Use Profiles to create or switch a mod set for it. Settings controls app preferences. Existing setup history is preserved.
+Choose a game or a folder containing several games in Library. Expand a card to inspect its location and compatibility. Manage Mods selects that installation and reuses its active profile. If the game has no profiles, Waypoint creates Default on first use. Use the profile menu to switch or create another set. The switches in Installed Mods change the active set only. Clear Recent Activity hides earlier entries across restarts and keeps diagnostic records available for support. Settings controls app preferences. Existing setup history is preserved.
 
 ## Import a local mod
 

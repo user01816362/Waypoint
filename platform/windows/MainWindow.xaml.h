@@ -70,7 +70,7 @@ namespace winrt::WaypointWindows::implementation
         winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Data::Json::JsonObject> ProfileFileRequest(winrt::Windows::Data::Json::JsonObject command);
         void ProfileAction_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void ManageProfiles_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void ManageProfilesFromMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void ClearActivity_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget AddCustomCatalog_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void RefreshCatalog_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void SetCatalogEnabled_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -306,7 +306,7 @@ namespace winrt::WaypointWindows::implementation
         void UpdateGameInstallationControls();
         void SetGameInstallationBusy(bool busy);
         std::optional<GameInstallationRow> SelectedGameInstallation();
-        void RefreshProfiles();
+        void RefreshProfiles(bool open_mods = false);
         void ApplyProfilesFilter();
         void BeginProfileModsRefresh();
         winrt::fire_and_forget RefreshProfileModsAsync(std::string profile_id, std::uint64_t generation);

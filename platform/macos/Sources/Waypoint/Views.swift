@@ -138,7 +138,6 @@ struct ContentView: View {
                 case .library:
                     LibraryScreen(
                         model: model,
-                        onManageProfiles: { selection = .profiles },
                         onManageMods: { selection = .mods }
                     )
                 case .profiles:
@@ -400,19 +399,17 @@ private struct ActiveProfileToolbar: View {
 
 private struct LibraryScreen: View {
     @Bindable var model: ShellModel
-    let onManageProfiles: () -> Void
     let onManageMods: () -> Void
 
     var body: some View {
         PageScaffold(title: waypointString("navigation.library"), subtitle: waypointString("library.subtitle")) {
-            GameInstallationsSection(model: model, onManageProfiles: onManageProfiles, onManageMods: onManageMods)
+            GameInstallationsSection(model: model, onManageMods: onManageMods)
         }
     }
 }
 
 private struct GameInstallationsSection: View {
     @Bindable var model: ShellModel
-    let onManageProfiles: () -> Void
     let onManageMods: () -> Void
 
     @State private var query = ""
@@ -467,12 +464,8 @@ private struct GameInstallationsSection: View {
                             opening: model.openingBundles.contains(installation.path),
                             onSelect: { model.selectGameInstallation(installation) {} },
                             onLaunchStandard: { model.launchStandardGame(installation) },
-                            onManageProfiles: { model.selectGameInstallation(installation, then: onManageProfiles) },
                             onManageMods: { model.selectGameInstallation(installation, then: onManageMods) },
                             onLaunchLocal: { model.openLocalGame(installation) },
-                            onProfile: { profile in
-                                model.selectGameInstallation(installation) { model.selectProfile(profile) }
-                            },
                             onRemove: {
                                 installationPendingRemoval = installation
                                 isShowingRemoveConfirmation = true
@@ -599,10 +592,8 @@ private struct GameInstallationRow: View {
     let opening: Bool
     let onSelect: () -> Void
     let onLaunchStandard: () -> Void
-    let onManageProfiles: () -> Void
     let onManageMods: () -> Void
     let onLaunchLocal: () -> Void
-    let onProfile: (ProfileSummary) -> Void
     let onRemove: () -> Void
 
     private var location: URL { URL(fileURLWithPath: installation.path) }
@@ -620,10 +611,6 @@ private struct GameInstallationRow: View {
                 Spacer()
                 Menu {
                     if !installation.isSelected { selectionButton }
-                    if !profiles.isEmpty {
-                        Button(waypointString("library.manage_profiles"), systemImage: "person.2", action: onManageProfiles)
-                            .disabled(isBusy || !installation.present)
-                    }
                     Button(waypointString("library.reveal"), systemImage: "folder") {
                         NSWorkspace.shared.activateFileViewerSelecting([location])
                     }.disabled(!installation.present)
@@ -633,13 +620,9 @@ private struct GameInstallationRow: View {
                     Label(waypointString("library.actions"), systemImage: "ellipsis.circle")
                 }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
             }
-            if !profiles.isEmpty {
-                ActiveProfileToolbar(profiles: profiles, onSelect: onProfile)
-                    .disabled(isBusy || !installation.present)
-                if let active = profiles.first(where: \.isActive) {
-                    Text(waypointString("library.enabled_count", String(active.enabledCount), String(active.installedCount)))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+            if let active = profiles.first(where: \.isActive) {
+                Text(waypointString("library.enabled_count", String(active.enabledCount), String(active.installedCount)))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             ViewThatFits(in: .horizontal) {
                 HStack { cardActions }
@@ -673,9 +656,7 @@ private struct GameInstallationRow: View {
                 .buttonStyle(.glassProminent).disabled(isBusy)
                 .accessibilityHint(waypointString("library.standard_launch_hint"))
         }
-        Button(waypointString(profiles.isEmpty ? "library.manage_profiles" : "library.manage_mods"),
-               systemImage: profiles.isEmpty ? "person.2" : "shippingbox",
-               action: profiles.isEmpty ? onManageProfiles : onManageMods)
+        Button(waypointString("library.manage_mods"), systemImage: "shippingbox", action: onManageMods)
             .disabled(isBusy || !installation.present)
     }
 
@@ -1140,8 +1121,8 @@ private struct ModsScreen: View {
 
                 switch page {
                 case .installed:
-                    ProfileModsPanel(model: model)
                     LocalPackageImportPanel(model: model, onImport: onImportLocalPackage)
+                    ProfileModsPanel(model: model)
                 case .browse:
                     CatalogSearchPanel(
                         query: $model.catalogSearchQuery,
@@ -1230,8 +1211,8 @@ private struct ModsScreen: View {
             }
         }
         .task {
+            model.openMods()
             model.loadCatalogsIfNeeded()
-            model.loadProfileModsIfNeeded()
         }
         .sheet(isPresented: $showingAddCatalog) {
             AddCatalogSheet(
@@ -2057,23 +2038,26 @@ private struct LocalPackageImportPanel: View {
     var body: some View {
         GroupBox(waypointString("mods.local_package_heading")) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(waypointString("mods.local_package_description"))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(waypointString("mods.local_package_import"), systemImage: "archivebox", action: onImport)
-                    .buttonStyle(.glassProminent)
-                    .disabled(model.profileUpdatePreviewIsRunning
-                        || model.profileUpdateIsRunning
-                        || model.localPackageReviewIsRunning
-                        || model.localPackageImportIsRunning)
-                    .disabled(
-                        model.activeProfile == nil
-                            || model.localPackageReviewIsRunning
-                            || model.localPackageImportIsRunning
-                    )
-                    .help(model.activeProfile == nil
-                        ? waypointString("mods.local_package_profile_required")
-                        : waypointString("mods.local_package_description"))
+                Button(action: onImport) {
+                    VStack(spacing: 8) {
+                        Image(systemName: "square.and.arrow.down").font(.title2)
+                        Text(waypointString("mods.local_package_import")).font(.headline)
+                        Text(waypointString("mods.local_package_description"))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(18)
+                    .contentShape(Rectangle())
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(model.profileUpdatePreviewIsRunning || model.profileUpdateIsRunning
+                    || model.localPackageReviewIsRunning || model.localPackageImportIsRunning)
                 if model.localPackageReviewIsRunning || model.localPackageImportIsRunning {
                     ProgressView(model.localPackageStatusMessage)
                         .accessibilityLabel(model.localPackageStatusMessage)
@@ -2267,27 +2251,8 @@ private struct ProfileModsPanel: View {
     var body: some View {
         GroupBox(waypointString("mods.profile_mods_heading")) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(waypointString("mods.profile_mods_description"))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(waypointString("mods.update_private_store_notice"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let profile = activeProfile {
-                    ViewThatFits(in: .horizontal) {
-                        HStack {
-                            Label(profile.name, systemImage: "person.crop.square")
-                                .font(.headline)
-                            Spacer(minLength: 10)
-                            profileActions
-                        }
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label(profile.name, systemImage: "person.crop.square")
-                                .font(.headline)
-                            profileActions
-                        }
-                    }
+                    profileActions
 
                     if model.profileUpdatePreviewIsRunning || model.profileUpdateIsRunning {
                         ProgressView(model.profileUpdateStatusMessage)
@@ -2510,10 +2475,10 @@ private struct ProfileModCard: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Label(
-                    waypointString(mod.enabled ? "mods.package_enabled" : "mods.package_disabled"),
-                    systemImage: mod.enabled ? "checkmark.circle" : "circle"
-                )
+                Toggle(waypointString(mod.enabled ? "mods.package_enabled" : "mods.package_disabled"),
+                       isOn: Binding(get: { mod.enabled }, set: { onSetEnabled($0) }))
+                    .toggleStyle(.switch)
+                    .disabled(isWorking)
                 if let orderIndex = mod.loadOrderIndex {
                     Text(waypointString("mods.load_order_position", (orderIndex + 1).formatted()))
                         .font(.caption)
@@ -2576,12 +2541,6 @@ private struct ProfileModCard: View {
 
     private var actionMenu: some View {
         Menu {
-            Button(
-                waypointString(mod.enabled ? "mods.disable_package" : "mods.enable_package"),
-                systemImage: mod.enabled ? "pause.circle" : "checkmark.circle"
-            ) {
-                onSetEnabled(!mod.enabled)
-            }
             if mod.pinnedVersion == nil {
                 Button(waypointString("mods.pin_version"), systemImage: "pin") {
                     versionEditKind = .pin
@@ -3474,6 +3433,8 @@ private struct ActivityScreen: View {
                         Text(waypointString("activity.recent_heading"))
                             .font(.headline)
                         Spacer()
+                        Button(waypointString("activity.clear"), systemImage: "eraser", action: model.clearRecentActivity)
+                            .disabled(model.recentActivity.isEmpty)
                         Button(waypointString("action.refresh"), systemImage: "arrow.clockwise", action: model.refreshActivity)
                     }
 
