@@ -1,5 +1,7 @@
 use std::{
+    cell::RefCell,
     collections::BTreeSet,
+    rc::Rc,
     sync::mpsc::{self, TryRecvError},
     thread,
     time::Duration,
@@ -311,28 +313,6 @@ pub(super) fn add_library_page(
         .build();
     heading.add_css_class("title-1");
     content.append(&heading);
-    let description = Label::builder()
-        .label(gettext(
-            "Find game installations, choose the active entry, and open supported games through their normal launcher.",
-        ))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    description.add_css_class("dim-label");
-    content.append(&description);
-
-    let support = Label::builder()
-        .label(gettext(
-            "Modded launch is unavailable because no game integration has passed runtime verification. Installation discovery and standard launcher handoff do not modify game files.",
-        ))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    support.add_css_class("card");
-    support.set_margin_top(4);
-    support.set_margin_bottom(4);
-    content.append(&support);
-
     let actions = super::responsive_row();
     let discover = Button::with_label(&gettext("Discover installed games"));
     discover.set_tooltip_text(Some(&gettext(
@@ -346,8 +326,9 @@ pub(super) fn add_library_page(
     manage_profiles.connect_clicked(move |_| {
         stack_for_profiles.set_visible_child_name("profiles");
     });
-    actions.append(&discover);
+    choose_folder.add_css_class("suggested-action");
     actions.append(&choose_folder);
+    actions.append(&discover);
     actions.append(&refresh);
     actions.append(&manage_profiles);
     content.append(&actions);
@@ -360,10 +341,30 @@ pub(super) fn add_library_page(
     status.add_css_class("dim-label");
     content.append(&status);
 
-    let rows = GtkBox::new(Orientation::Vertical, 10);
-    rows.set_hexpand(true);
+    let prompt = gettext("Search games or folders");
+    let search = gtk::Entry::builder()
+        .placeholder_text(&prompt)
+        .visible(false)
+        .build();
+    search.update_property(&[gtk::accessible::Property::Label(prompt.as_str())]);
+    let empty = Label::new(Some(&gettext("No matching games")));
+    empty.set_visible(false);
+    content.append(&search);
+    content.append(&empty);
+    let rows = Rc::new(LibraryRows {
+        container: GtkBox::new(Orientation::Vertical, 10),
+        search: search.downgrade(),
+        empty,
+        cards: RefCell::default(),
+    });
+    let weak = Rc::downgrade(&rows);
+    search.connect_changed(move |_| {
+        if let Some(rows) = weak.upgrade() {
+            rows.filter();
+        }
+    });
     let scroller = ScrolledWindow::builder()
-        .child(&rows)
+        .child(&rows.container)
         .hexpand(true)
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -566,7 +567,7 @@ pub(super) fn add_library_page(
 
 fn refresh_installations(
     manager: &ManagerClient,
-    rows: &GtkBox,
+    rows: &Rc<LibraryRows>,
     status: &Label,
     refresh_button: &Button,
     completion_status: Option<String>,
@@ -614,7 +615,7 @@ fn refresh_installations(
 fn render_installations(
     manager: &ManagerClient,
     response: &Value,
-    rows: &GtkBox,
+    rows: &Rc<LibraryRows>,
     status: &Label,
     refresh_button: &Button,
 ) {
@@ -646,7 +647,7 @@ fn render_installations(
         title.add_css_class("title-3");
         let detail = Label::builder()
             .label(gettext(
-                "Discover installed-game metadata from available stores or choose a folder. Store records and selected folders do not verify game identity or mod support.",
+                "Choose a game folder or scan installed games from your stores.",
             ))
             .wrap(true)
             .xalign(0.5)
@@ -654,7 +655,7 @@ fn render_installations(
         empty.append(&icon);
         empty.append(&title);
         empty.append(&detail);
-        rows.append(&empty);
+        rows.container.append(&empty);
         set_live_status(status, &gettext("No saved game installations."));
         return;
     }
@@ -779,7 +780,7 @@ fn render_installations(
             )));
             let manager_for_select = manager.clone();
             let status_for_select = status.clone();
-            let rows_for_select = rows.clone();
+            let rows_for_select = Rc::downgrade(rows);
             let button_for_select = refresh_button.clone();
             let installation_id = id.clone();
             select.connect_clicked(move |button| {
@@ -787,7 +788,7 @@ fn render_installations(
                 let button_for_result = button.clone();
                 let manager_for_render = manager_for_select.clone();
                 let status_for_render = status_for_select.clone();
-                let rows_for_render = rows_for_select.clone();
+                let Some(rows_for_render) = rows_for_select.upgrade() else { return; };
                 let refresh_for_render = button_for_select.clone();
                 let installation_id_for_validation = installation_id.clone();
                 submit_command(
@@ -878,17 +879,20 @@ fn render_installations(
         remove.add_css_class("destructive-action");
         let manager_for_remove = manager.clone();
         let status_for_remove = status.clone();
-        let rows_for_remove = rows.clone();
+        let rows_for_remove = Rc::downgrade(rows);
         let button_for_remove = refresh_button.clone();
-        let window = rows.root().and_downcast::<ApplicationWindow>();
+
         let installation_id = id;
         remove.connect_clicked(move |button| {
-            let Some(window) = window.as_ref() else {
+            let Some(rows_for_remove) = rows_for_remove.upgrade() else {
+                return;
+            };
+            let Some(window) = button.root().and_downcast::<ApplicationWindow>() else {
                 status_for_remove.set_text(&gettext("Could not open the removal confirmation."));
                 return;
             };
             confirm_remove_installation(
-                window,
+                &window,
                 &manager_for_remove,
                 installation_id.clone(),
                 button,
@@ -907,8 +911,11 @@ fn render_installations(
         info.append(&location);
         details.set_child(Some(&info));
         card.append(&details);
-        rows.append(&card);
+        rows.container.append(&card);
+        let key = format!("{}\n{}", installation.display_name, installation.path).to_lowercase();
+        rows.cards.borrow_mut().push((card, key));
     }
+    rows.filter();
 }
 
 fn confirm_remove_installation(
@@ -916,7 +923,7 @@ fn confirm_remove_installation(
     manager: &ManagerClient,
     installation_id: String,
     remove_button: &Button,
-    rows: &GtkBox,
+    rows: &Rc<LibraryRows>,
     status: &Label,
     refresh_button: &Button,
 ) {
@@ -1172,9 +1179,36 @@ pub(super) fn submit_command(
     });
 }
 
-fn clear_installation_rows(rows: &GtkBox) {
-    while let Some(child) = rows.first_child() {
-        rows.remove(&child);
+struct LibraryRows {
+    container: GtkBox,
+    search: gtk::glib::WeakRef<gtk::Entry>,
+    empty: Label,
+    cards: RefCell<Vec<(GtkBox, String)>>,
+}
+
+impl LibraryRows {
+    fn filter(&self) {
+        let Some(search) = self.search.upgrade() else {
+            return;
+        };
+        let query = search.text().trim().to_lowercase();
+        let cards = self.cards.borrow();
+        search.set_visible(!cards.is_empty());
+        let mut any = false;
+        for (card, key) in cards.iter() {
+            let visible = key.contains(&query);
+            card.set_visible(visible);
+            any |= visible;
+        }
+        self.empty.set_visible(!cards.is_empty() && !any);
+    }
+}
+
+fn clear_installation_rows(rows: &Rc<LibraryRows>) {
+    rows.cards.borrow_mut().clear();
+    rows.filter();
+    while let Some(child) = rows.container.first_child() {
+        rows.container.remove(&child);
     }
 }
 

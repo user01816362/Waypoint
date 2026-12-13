@@ -34,7 +34,16 @@ pub(super) fn add_catalogs_page(
     state.add_css_class("card");
     content.append(&state);
 
-    super::local_packages::add_local_packages_section(&content, manager.clone(), parent, stack);
+    let pages = gtk::Stack::builder()
+        .vhomogeneous(false)
+        .hhomogeneous(false)
+        .build();
+    let switcher = gtk::StackSwitcher::builder().stack(&pages).build();
+    content.append(&switcher);
+    content.append(&pages);
+    let installed = GtkBox::new(Orientation::Vertical, 10);
+    super::local_packages::add_local_packages_section(&installed, manager.clone(), parent, stack);
+    pages.add_titled(&installed, Some("installed"), &gettext("Installed"));
 
     let source_group = GtkBox::new(Orientation::Vertical, 10);
     source_group.add_css_class("card");
@@ -51,7 +60,12 @@ pub(super) fn add_catalogs_page(
     let source_selector = DropDown::from_strings(&all_sources_refs);
     source_selector
         .update_property(&[gtk::accessible::Property::Label(&gettext("Catalog source"))]);
-    source_group.append(&source_selector);
+    content.insert_child_after(&source_selector, Some(&switcher));
+    source_selector.set_visible(false);
+    let selector = source_selector.clone();
+    pages.connect_visible_child_name_notify(move |pages| {
+        selector.set_visible(pages.visible_child_name().as_deref() != Some("installed"));
+    });
 
     let source_details = Label::builder()
         .label(gettext("No catalog sources have been added."))
@@ -107,7 +121,6 @@ pub(super) fn add_catalogs_page(
     let add_source = Button::with_label(&gettext("Add source"));
     add_source.set_halign(gtk::Align::End);
     source_group.append(&add_source);
-    content.append(&source_group);
 
     let search_group = GtkBox::new(Orientation::Vertical, 10);
     search_group.add_css_class("card");
@@ -183,7 +196,8 @@ pub(super) fn add_catalogs_page(
         .xalign(0.0)
         .build();
     search_group.append(&install_state);
-    content.append(&search_group);
+    pages.add_titled(&search_group, Some("browse"), &gettext("Browse"));
+    pages.add_titled(&source_group, Some("sources"), &gettext("Sources"));
 
     if let Ok(manager) = &manager {
         let manager = manager.clone();

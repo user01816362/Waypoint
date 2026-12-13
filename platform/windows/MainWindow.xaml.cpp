@@ -31,6 +31,18 @@ using namespace winrt::Microsoft::Windows::ApplicationModel::Resources;
 
 namespace
 {
+    std::wstring SearchKey(hstring const& input)
+    {
+        std::wstring text(input);
+        std::transform(text.begin(), text.end(), text.begin(), [](wchar_t value)
+        {
+            return static_cast<wchar_t>(std::towlower(value));
+        });
+        auto const begin = text.find_first_not_of(L" \t\r\n");
+        if (begin == std::wstring::npos) return {};
+        return text.substr(begin, text.find_last_not_of(L" \t\r\n") - begin + 1);
+    }
+
     constexpr std::array<std::pair<wchar_t const*, wchar_t const*>, 6> NavigationShortcutActions{{
         { L"open-library", L"library" },
         { L"open-profiles", L"profiles" },
@@ -981,6 +993,41 @@ namespace winrt::WaypointWindows::implementation
         return m_game_installations[static_cast<std::size_t>(selected_index)];
     }
 
+    void MainWindow::ModsPage_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
+    {
+        if (!ModsPage() || !ModsInstalled() || !ModsBrowse() || !ModsSources()) return;
+        auto const page = ModsPage().SelectedIndex();
+        ModsInstalled().Visibility(page == 0 ? Visibility::Visible : Visibility::Collapsed);
+        ModsBrowse().Visibility(page == 1 ? Visibility::Visible : Visibility::Collapsed);
+        ModsSources().Visibility(page == 2 ? Visibility::Visible : Visibility::Collapsed);
+    }
+
+    void MainWindow::GameSearch_TextChanged(IInspectable const&, TextChangedEventArgs const&)
+    {
+        if (!m_updating_game_installations) ApplyGameFilter();
+    }
+
+    void MainWindow::ApplyGameFilter()
+    {
+        if (!GameSearchBox() || !GameInstallationsList() || !GameSearchEmpty()) return;
+        GameSearchBox().Visibility(m_game_installations.empty() ? Visibility::Collapsed : Visibility::Visible);
+        auto const query = SearchKey(GameSearchBox().Text());
+        auto const items = GameInstallationsList().Items();
+        auto const count = std::min<std::size_t>(items.Size(), m_game_installations.size());
+        bool any{};
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            auto const& row = m_game_installations[index];
+            auto const matches = query.empty() || SearchKey(FromUtf8(row.display_name)).find(query) != std::wstring::npos
+                || SearchKey(FromUtf8(row.path)).find(query) != std::wstring::npos;
+            auto item = items.GetAt(static_cast<std::uint32_t>(index)).as<ListViewItem>();
+            item.Visibility(matches ? Visibility::Visible : Visibility::Collapsed);
+            if (!matches && item.IsSelected()) item.IsSelected(false);
+            any = any || matches;
+        }
+        GameSearchEmpty().Visibility(count && !any ? Visibility::Visible : Visibility::Collapsed);
+    }
+
     void MainWindow::UpdateGameInstallationControls()
     {
         auto const idle = !m_game_installation_operation_running;
@@ -1045,6 +1092,8 @@ namespace winrt::WaypointWindows::implementation
         if (!error_message.empty())
         {
             m_game_installations.clear();
+            GameSearchBox().Visibility(Visibility::Collapsed);
+            GameSearchEmpty().Visibility(Visibility::Collapsed);
             GameInstallationsList().Items().Clear();
             GameInstallationsEmptyText().Visibility(Visibility::Visible);
             UpdateGameInstallationControls();
@@ -1164,7 +1213,10 @@ namespace winrt::WaypointWindows::implementation
                 add_action(L"LaunchStandardGameButton.Content", &MainWindow::LaunchStandardGame_Click);
             add_action(L"RemoveGameInstallationButton.Content", &MainWindow::RemoveGameInstallation_Click);
             item.Children().Append(actions);
-            GameInstallationsList().Items().Append(item);
+            ListViewItem container;
+            container.Content(item);
+            container.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+            GameInstallationsList().Items().Append(container);
 
             if (row.id == prior_id)
             {
@@ -1179,6 +1231,7 @@ namespace winrt::WaypointWindows::implementation
             ? Visibility::Visible : Visibility::Collapsed);
         GameInstallationsList().SelectedIndex(preferred_index >= 0 ? preferred_index : active_index);
         m_updating_game_installations = false;
+        ApplyGameFilter();
         UpdateGameInstallationControls();
         GameInstallationsStatusText().Text(!completion_status.empty()
             ? completion_status
@@ -3403,23 +3456,7 @@ namespace winrt::WaypointWindows::implementation
             return;
         }
 
-        auto query = std::wstring(ProfilesSearchBox().Text());
-        std::transform(query.begin(), query.end(), query.begin(), [](wchar_t value)
-        {
-            return static_cast<wchar_t>(std::towlower(value));
-        });
-        auto const first_non_space = std::find_if_not(query.begin(), query.end(), [](wchar_t value)
-        {
-            return std::iswspace(value) != 0;
-        });
-        auto const last_non_space = std::find_if_not(query.rbegin(), query.rend(), [](wchar_t value)
-        {
-            return std::iswspace(value) != 0;
-        }).base();
-        query = first_non_space < last_non_space
-            ? std::wstring(first_non_space, last_non_space)
-            : std::wstring{};
-
+        auto const query = SearchKey(ProfilesSearchBox().Text());
         std::size_t visible_count{};
         auto const item_count = std::min<std::size_t>(m_profiles.size(), ProfilesList().Items().Size());
         for (std::size_t index = 0; index < item_count; ++index)
@@ -5172,23 +5209,7 @@ namespace winrt::WaypointWindows::implementation
             return;
         }
 
-        auto query = std::wstring(ProfileModsSearchBox().Text());
-        std::transform(query.begin(), query.end(), query.begin(), [](wchar_t value)
-        {
-            return static_cast<wchar_t>(std::towlower(value));
-        });
-        auto const first_non_space = std::find_if_not(query.begin(), query.end(), [](wchar_t value)
-        {
-            return std::iswspace(value) != 0;
-        });
-        auto const last_non_space = std::find_if_not(query.rbegin(), query.rend(), [](wchar_t value)
-        {
-            return std::iswspace(value) != 0;
-        }).base();
-        query = first_non_space < last_non_space
-            ? std::wstring(first_non_space, last_non_space)
-            : std::wstring{};
-
+        auto const query = SearchKey(ProfileModsSearchBox().Text());
         std::size_t visible_count{};
         auto const item_count = std::min<std::size_t>(m_profile_mods.size(), ProfileModsList().Items().Size());
         for (std::size_t index = 0; index < item_count; ++index)

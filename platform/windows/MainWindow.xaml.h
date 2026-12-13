@@ -10,6 +10,8 @@ namespace winrt::WaypointWindows::implementation
     {
         MainWindow();
 
+        void ModsPage_SelectionChanged(IInspectable const&, Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
+        void GameSearch_TextChanged(IInspectable const&, Microsoft::UI::Xaml::Controls::TextChangedEventArgs const&);
         void GameInstallationsList_SelectionChanged(
             IInspectable const& sender,
             Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const& args);
@@ -304,6 +306,7 @@ namespace winrt::WaypointWindows::implementation
         bool ParseGameInstallations(
             winrt::Windows::Data::Json::JsonObject const& response,
             std::vector<GameInstallationRow>& rows) const;
+        void ApplyGameFilter();
         void UpdateGameInstallationControls();
         void SetGameInstallationBusy(bool busy);
         std::optional<GameInstallationRow> SelectedGameInstallation();

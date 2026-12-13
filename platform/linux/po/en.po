@@ -1451,22 +1451,6 @@ msgstr "Could not reload profile JSON"
 msgid "Profile JSON reload worker stopped unexpectedly."
 msgstr "Profile JSON reload worker stopped unexpectedly."
 
-msgid ""
-"Find game installations, choose the active entry, and open supported games "
-"through their normal launcher."
-msgstr ""
-"Find game installations, choose the active entry, and open supported games "
-"through their normal launcher."
-
-msgid ""
-"Modded launch is unavailable because no game integration has passed runtime "
-"verification. Installation discovery and standard launcher handoff do not "
-"modify game files."
-msgstr ""
-"Modded launch is unavailable because no game integration has passed runtime "
-"verification. Installation discovery and standard launcher handoff do not "
-"modify game files."
-
 msgid "Discover installed games"
 msgstr "Discover installed games"
 
@@ -1549,15 +1533,6 @@ msgstr "The manager returned an invalid installation list."
 
 msgid "No game installations yet"
 msgstr "No game installations yet"
-
-msgid ""
-"Discover installed-game metadata from available stores or choose a folder. "
-"Store records and selected folders do not verify game identity or mod "
-"support."
-msgstr ""
-"Discover installed-game metadata from available stores or choose a folder. "
-"Store records and selected folders do not verify game identity or mod "
-"support."
 
 msgid "No saved game installations."
 msgstr "No saved game installations."
@@ -3070,3 +3045,21 @@ msgstr "Warning"
 
 msgid "Error"
 msgstr "Error"
+
+msgid "Choose a game folder or scan installed games from your stores."
+msgstr "Choose a game folder or scan installed games from your stores."
+
+msgid "Search games or folders"
+msgstr "Search games or folders"
+
+msgid "No matching games"
+msgstr "No matching games"
+
+msgid "Installed"
+msgstr "Installed"
+
+msgid "Browse"
+msgstr "Browse"
+
+msgid "Sources"
+msgstr "Sources"

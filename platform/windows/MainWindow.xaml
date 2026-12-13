@@ -90,6 +90,8 @@
                                 </Grid>
                                 <TextBlock x:Name="GameInstallationsStatusText" x:Uid="GameInstallationsStatusControl" Text="Loading game installations…" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 <TextBlock x:Name="GameInstallationsEmptyText" x:Uid="GameInstallationsEmptyControl" Text="No game installations have been added." TextWrapping="Wrap" />
+                                <TextBox x:Name="GameSearchBox" x:Uid="GameSearchBox" PlaceholderText="Search games or folders" AutomationProperties.Name="Search games or folders" TextChanged="GameSearch_TextChanged" Visibility="Collapsed" />
+                                <TextBlock x:Name="GameSearchEmpty" x:Uid="GameSearchEmpty" Text="No matching games" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
                                 <ListView x:Name="GameInstallationsList" x:Uid="GameInstallationsList" SelectionMode="Single" SelectionChanged="GameInstallationsList_SelectionChanged" MinHeight="120" />
                             </StackPanel>
                         </Border>
@@ -137,7 +139,16 @@
                 </ScrollViewer>
                 <ScrollViewer x:Name="ModsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="16" MaxWidth="1120" HorizontalAlignment="Left">
-                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <ComboBox x:Name="ModsPage" x:Uid="ModsPage" AutomationProperties.Name="Mods" SelectedIndex="0" SelectionChanged="ModsPage_SelectionChanged">
+                            <ComboBoxItem x:Uid="ModsInstalledOption" Content="Installed" />
+                            <ComboBoxItem x:Uid="ModsBrowseOption" Content="Browse" />
+                            <ComboBoxItem x:Uid="ModsSourcesOption" Content="Sources" />
+                        </ComboBox>
+                        <StackPanel x:Name="CatalogOperationStatusRow" Orientation="Vertical" Spacing="8" VerticalAlignment="Center">
+                            <ProgressRing x:Name="CatalogProgressRing" x:Uid="CatalogProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
+                            <TextBlock x:Name="CatalogOperationStatusText" x:Uid="CatalogOperationStatusControl" Text="Catalogs have not been loaded." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        </StackPanel>
+                        <Border x:Name="ModsInstalled" Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                             <StackPanel Spacing="10">
                                 <TextBlock x:Uid="ProfileModsHeadingControl" Text="Current profile mods" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBlock x:Uid="ProfileModsDescriptionControl" Text="Review packages stored in the active profile. Local ZIP files are validated before import." TextWrapping="Wrap" />
@@ -169,7 +180,7 @@
                                 <TextBlock x:Uid="ProfileModLaunchBoundaryControl" Text="Imported packages remain in Waypoint’s private store and profile. This does not install game files, enable a payload, or make modded launch available." TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
-                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <Border x:Name="ModsSources" Visibility="Collapsed" Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                             <StackPanel Spacing="10">
                                 <TextBlock x:Uid="CatalogsHeadingControl" Text="Catalogs" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBlock x:Uid="CatalogsDescriptionControl" Text="Browse enabled catalog sources. Custom catalog metadata is untrusted and never runs from this screen." TextWrapping="Wrap" />
@@ -181,13 +192,9 @@
                                 </StackPanel>
                                 <ListView x:Name="CatalogSourcesList" x:Uid="CatalogSourcesList" SelectionMode="Single" SelectionChanged="CatalogSourcesList_SelectionChanged" MinHeight="112" />
                                 <TextBlock x:Name="CatalogSourceDetailsText" x:Uid="CatalogSourceDetailsControl" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                                <StackPanel x:Name="CatalogOperationStatusRow" Orientation="Vertical" Spacing="8" VerticalAlignment="Center">
-                                    <ProgressRing x:Name="CatalogProgressRing" x:Uid="CatalogProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
-                                    <TextBlock x:Name="CatalogOperationStatusText" x:Uid="CatalogOperationStatusControl" Text="Catalogs have not been loaded." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                </StackPanel>
                             </StackPanel>
                         </Border>
-                        <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <Border x:Name="ModsBrowse" Visibility="Collapsed" Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                             <StackPanel Spacing="10">
                                 <TextBlock x:Uid="CatalogBrowseHeadingControl" Text="Browse packages" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBox x:Name="CatalogSearchBox" x:Uid="CatalogSearchBox" Header="Search" PlaceholderText="Name, ID, author, or description" Text="" />

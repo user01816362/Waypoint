@@ -1828,19 +1828,6 @@ msgstr ""
 msgid "Apply to draft"
 msgstr ""
 
-#: src/library.rs:319
-msgid ""
-"Find game installations, choose the active entry, and open supported games "
-"through their normal launcher."
-msgstr ""
-
-#: src/library.rs:329
-msgid ""
-"Modded launch is unavailable because no game integration has passed runtime "
-"verification. Installation discovery and standard launcher handoff do not "
-"modify game files."
-msgstr ""
-
 #: src/library.rs:340
 msgid "Discover installed games"
 msgstr ""
@@ -1938,13 +1925,6 @@ msgstr ""
 
 #: src/library.rs:646
 msgid "No game installations yet"
-msgstr ""
-
-#: src/library.rs:652
-msgid ""
-"Discover installed-game metadata from available stores or choose a folder. "
-"Store records and selected folders do not verify game identity or mod "
-"support."
 msgstr ""
 
 #: src/library.rs:661
@@ -3593,4 +3573,22 @@ msgstr ""
 
 #: src/local_packages.rs:2492
 msgid "Package request stopped before returning a result."
+msgstr ""
+
+msgid "Choose a game folder or scan installed games from your stores."
+msgstr ""
+
+msgid "Search games or folders"
+msgstr ""
+
+msgid "No matching games"
+msgstr ""
+
+msgid "Installed"
+msgstr ""
+
+msgid "Browse"
+msgstr ""
+
+msgid "Sources"
 msgstr ""

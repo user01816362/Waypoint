@@ -362,10 +362,7 @@ private struct ActiveProfileToolbar: View {
     let onSelect: (ProfileSummary) -> Void
 
     var body: some View {
-        if profiles.isEmpty {
-            Label(waypointString("toolbar.no_profiles"), systemImage: "person.crop.square")
-                .foregroundStyle(.secondary)
-        } else {
+        if !profiles.isEmpty {
             Menu {
                 ForEach(profiles) { profile in
                     Button {
@@ -559,81 +556,89 @@ private struct GameInstallationsSection: View {
     @Bindable var model: ShellModel
     let onManageProfiles: () -> Void
 
+    @State private var query = ""
     @State private var isChoosingGameFolder = false
+
+    private var results: [GameInstallation] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return model.gameInstallations }
+        return model.gameInstallations.filter {
+            $0.displayName.localizedStandardContains(term) || $0.path.localizedStandardContains(term)
+        }
+    }
     @State private var installationPendingRemoval: GameInstallation?
     @State private var isShowingRemoveConfirmation = false
 
     var body: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 16) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 16) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    chooseFolderButton
+                    discoverButton
+                    Spacer()
+                    refreshButton.labelStyle(.iconOnly)
+                }
+                HStack {
+                    chooseFolderButton
+                    Spacer()
+                    Menu {
                         discoverButton
-                        chooseFolderButton
                         refreshButton
-                        Spacer(minLength: 0)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            discoverButton
-                            chooseFolderButton
-                        }
-                        HStack {
-                            refreshButton
-                            Spacer()
-                        }
-                    }
-                }
-
-                if model.gameInstallationsIsLoading {
-                    ProgressView(waypointString("library.loading_installations"))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else if model.gameInstallations.isEmpty {
-                    EmptyGameLibrary(onManageProfiles: onManageProfiles)
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
-                        ForEach(model.gameInstallations) { installation in
-                            GameInstallationRow(
-                                installation: installation,
-                                isBusy: model.gameLibraryIsOperating,
-                                onSelect: { model.selectGameInstallation(installation) },
-                                onLaunchStandard: { model.launchStandardGame(installation) },
-                                onManageProfiles: onManageProfiles,
-                                onFailure: model.reportGameLibraryError,
-                                onRemove: {
-                                    installationPendingRemoval = installation
-                                    isShowingRemoveConfirmation = true
-                                }
-                            )
-                            .padding(16)
-                            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
-                        }
-                    }
-                    .accessibilityLabel(waypointString("library.installations_accessibility"))
-                }
-
-                if model.gameLibraryIsOperating {
-                    ProgressView(model.gameLibraryStatusMessage)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else if !model.gameLibraryStatusMessage.isEmpty {
-                    Label(model.gameLibraryStatusMessage, systemImage: "checkmark.circle")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
-
-                if let error = model.gameLibraryErrorMessage {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.updatesFrequently)
+                    } label: {
+                        Label(waypointString("library.actions"), systemImage: "ellipsis.circle")
+                    }.labelStyle(.iconOnly).fixedSize()
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Label(waypointString("library.installations_heading"), systemImage: "gamecontroller")
+
+            if model.gameInstallationsIsLoading {
+                ProgressView(waypointString("library.loading_installations"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if model.gameInstallations.isEmpty {
+                EmptyGameLibrary()
+            } else if results.isEmpty {
+                ContentUnavailableView.search(text: query)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
+                    ForEach(results) { installation in
+                        GameInstallationRow(
+                            installation: installation,
+                            isBusy: model.gameLibraryIsOperating,
+                            onSelect: { model.selectGameInstallation(installation) },
+                            onLaunchStandard: { model.launchStandardGame(installation) },
+                            onManageProfiles: onManageProfiles,
+                            onFailure: model.reportGameLibraryError,
+                            onRemove: {
+                                installationPendingRemoval = installation
+                                isShowingRemoveConfirmation = true
+                            }
+                        )
+                        .padding(16)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }
+                .accessibilityLabel(waypointString("library.installations_accessibility"))
+            }
+
+            if model.gameLibraryIsOperating {
+                ProgressView(model.gameLibraryStatusMessage)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if !model.gameLibraryStatusMessage.isEmpty {
+                Label(model.gameLibraryStatusMessage, systemImage: "checkmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+
+            if let error = model.gameLibraryErrorMessage {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .searchable(text: $query, prompt: waypointString("library.search"))
         .task {
             model.refreshGameInstallations()
         }
@@ -675,7 +680,7 @@ private struct GameInstallationsSection: View {
         Button(waypointString("library.discover_available"), systemImage: "magnifyingglass") {
             model.discoverGamesFromStores()
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.glass)
         .disabled(model.gameLibraryIsOperating || model.gameInstallationsIsLoading)
         .accessibilityHint(waypointString("library.discover_available_hint"))
     }
@@ -684,6 +689,7 @@ private struct GameInstallationsSection: View {
         Button(waypointString("library.choose_game_folder"), systemImage: "folder") {
             isChoosingGameFolder = true
         }
+        .buttonStyle(.glassProminent)
         .disabled(model.gameLibraryIsOperating || model.gameInstallationsIsLoading)
         .accessibilityHint(waypointString("library.choose_game_folder_hint"))
     }
@@ -698,7 +704,6 @@ private struct GameInstallationsSection: View {
 }
 
 private struct EmptyGameLibrary: View {
-    let onManageProfiles: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -707,8 +712,6 @@ private struct EmptyGameLibrary: View {
             Text(waypointString("library.empty_description"))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(waypointString("library.manage_profiles"), systemImage: "person.2", action: onManageProfiles)
-                .buttonStyle(.glass)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 8)
@@ -960,9 +963,6 @@ private struct ProfilesScreen: View {
                     Label(waypointString("profile.none"), systemImage: "person.2")
                 } description: {
                     Text(waypointString("profile.empty_description"))
-                } actions: {
-                    Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
-                        .buttonStyle(.glassProminent)
                 }
             } else {
                 TextField(waypointString("profile.search"), text: $searchQuery)
@@ -1245,6 +1245,8 @@ private struct ProfileSelectionLabel: View {
 }
 
 private struct ModsScreen: View {
+    private enum Page { case installed, browse, sources }
+    @State private var page: Page = .installed
     @Bindable var model: ShellModel
     let onImportLocalPackage: () -> Void
     @State private var showingAddCatalog = false
@@ -1260,92 +1262,103 @@ private struct ModsScreen: View {
                     isWorking: model.catalogMutationIsRunning || model.catalogListIsLoading
                 )
 
-                GroupBox(waypointString("catalog.sources_heading")) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(waypointString("catalog.sources_description"))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                Button(waypointString("catalog.add_source"), systemImage: "plus") {
-                                    showingAddCatalog = true
-                                }
-                                .buttonStyle(.glassProminent)
-                                .disabled(model.catalogMutationIsRunning || model.catalogListIsLoading)
-                                Button(waypointString("catalog.refresh_sources"), systemImage: "arrow.clockwise") {
-                                    model.refreshCatalogs()
-                                }
-                                .disabled(model.catalogListIsLoading || model.catalogMutationIsRunning)
-                                Spacer(minLength: 0)
-                            }
-                            VStack(alignment: .leading) {
-                                Button(waypointString("catalog.add_source"), systemImage: "plus") {
-                                    showingAddCatalog = true
-                                }
-                                .buttonStyle(.glassProminent)
-                                .disabled(model.catalogMutationIsRunning || model.catalogListIsLoading)
-                                Button(waypointString("catalog.refresh_sources"), systemImage: "arrow.clockwise") {
-                                    model.refreshCatalogs()
-                                }
-                                .disabled(model.catalogListIsLoading || model.catalogMutationIsRunning)
-                            }
-                        }
-
-                        if model.catalogListIsLoading && model.catalogs.isEmpty {
-                            ProgressView(waypointString("catalog.loading_sources"))
-                        } else if model.catalogs.isEmpty {
-                            ContentUnavailableView {
-                                Label(waypointString("catalog.no_sources"), systemImage: "shippingbox")
-                            } description: {
-                                Text(waypointString("catalog.no_sources_description"))
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            LazyVStack(spacing: 10) {
-                                ForEach(model.catalogs) { catalog in
-                                    CatalogSourceCard(
-                                        name: catalog.name,
-                                        origin: catalog.origin,
-                                        enabled: catalog.enabled,
-                                        indexURL: catalog.indexURL,
-                                        cachedPackageCount: catalog.cachedPackageCount,
-                                        fetchedAtUnixSeconds: catalog.fetchedAtUnixSeconds,
-                                        freshness: catalog.freshness,
-                                        lastRefreshStatus: catalog.lastRefreshStatus,
-                                        lastRefreshAttemptAtUnixSeconds: catalog.lastRefreshAttemptAtUnixSeconds,
-                                        lastRefreshErrorCode: catalog.lastRefreshErrorCode,
-                                        isWorking: model.catalogMutationIsRunning || model.catalogListIsLoading,
-                                        onSetEnabled: { enabled in model.setCatalog(catalog, enabled: enabled) },
-                                        onRefresh: { model.refreshCatalog(catalog) },
-                                        onRemove: {
-                                            catalogToRemove = catalog
-                                            showingRemoveConfirmation = true
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Picker(waypointString("navigation.mods"), selection: $page) {
+                    Text(waypointString("mods.installed")).tag(Page.installed)
+                    Text(waypointString("mods.browse")).tag(Page.browse)
+                    Text(waypointString("mods.sources")).tag(Page.sources)
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
 
-                CatalogSearchPanel(
-                    query: $model.catalogSearchQuery,
-                    sourceFilterID: $model.catalogSourceFilterID,
-                    installedFilter: $model.catalogInstalledFilter,
-                    catalogs: model.enabledCatalogOptions,
-                    results: model.catalogSearchResults,
-                    hasSearched: model.catalogHasSearched,
-                    searchHasError: model.catalogSearchHasError,
-                    isLoading: model.catalogSearchIsLoading,
-                    isMutationRunning: model.catalogMutationIsRunning || model.catalogListIsLoading,
-                    isTruncated: model.catalogResultsTruncated,
-                    onSearch: model.searchCatalogPackages,
-                    onSelectPackage: model.openCatalogPackage
-                )
+                switch page {
+                case .installed:
+                    ProfileModsPanel(model: model)
+                    LocalPackageImportPanel(model: model, onImport: onImportLocalPackage)
+                case .browse:
+                    CatalogSearchPanel(
+                        query: $model.catalogSearchQuery,
+                        sourceFilterID: $model.catalogSourceFilterID,
+                        installedFilter: $model.catalogInstalledFilter,
+                        catalogs: model.enabledCatalogOptions,
+                        results: model.catalogSearchResults,
+                        hasSearched: model.catalogHasSearched,
+                        searchHasError: model.catalogSearchHasError,
+                        isLoading: model.catalogSearchIsLoading,
+                        isMutationRunning: model.catalogMutationIsRunning || model.catalogListIsLoading,
+                        isTruncated: model.catalogResultsTruncated,
+                        onSearch: model.searchCatalogPackages,
+                        onSelectPackage: model.openCatalogPackage
+                    )
+                case .sources:
+                    GroupBox(waypointString("catalog.sources_heading")) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(waypointString("catalog.sources_description"))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            ViewThatFits(in: .horizontal) {
+                                HStack {
+                                    Button(waypointString("catalog.add_source"), systemImage: "plus") {
+                                        showingAddCatalog = true
+                                    }
+                                    .buttonStyle(.glassProminent)
+                                    .disabled(model.catalogMutationIsRunning || model.catalogListIsLoading)
+                                    Button(waypointString("catalog.refresh_sources"), systemImage: "arrow.clockwise") {
+                                        model.refreshCatalogs()
+                                    }
+                                    .disabled(model.catalogListIsLoading || model.catalogMutationIsRunning)
+                                    Spacer(minLength: 0)
+                                }
+                                VStack(alignment: .leading) {
+                                    Button(waypointString("catalog.add_source"), systemImage: "plus") {
+                                        showingAddCatalog = true
+                                    }
+                                    .buttonStyle(.glassProminent)
+                                    .disabled(model.catalogMutationIsRunning || model.catalogListIsLoading)
+                                    Button(waypointString("catalog.refresh_sources"), systemImage: "arrow.clockwise") {
+                                        model.refreshCatalogs()
+                                    }
+                                    .disabled(model.catalogListIsLoading || model.catalogMutationIsRunning)
+                                }
+                            }
 
-                LocalPackageImportPanel(model: model, onImport: onImportLocalPackage)
-                ProfileModsPanel(model: model)
+                            if model.catalogListIsLoading && model.catalogs.isEmpty {
+                                ProgressView(waypointString("catalog.loading_sources"))
+                            } else if model.catalogs.isEmpty {
+                                ContentUnavailableView {
+                                    Label(waypointString("catalog.no_sources"), systemImage: "shippingbox")
+                                } description: {
+                                    Text(waypointString("catalog.no_sources_description"))
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                LazyVStack(spacing: 10) {
+                                    ForEach(model.catalogs) { catalog in
+                                        CatalogSourceCard(
+                                            name: catalog.name,
+                                            origin: catalog.origin,
+                                            enabled: catalog.enabled,
+                                            indexURL: catalog.indexURL,
+                                            cachedPackageCount: catalog.cachedPackageCount,
+                                            fetchedAtUnixSeconds: catalog.fetchedAtUnixSeconds,
+                                            freshness: catalog.freshness,
+                                            lastRefreshStatus: catalog.lastRefreshStatus,
+                                            lastRefreshAttemptAtUnixSeconds: catalog.lastRefreshAttemptAtUnixSeconds,
+                                            lastRefreshErrorCode: catalog.lastRefreshErrorCode,
+                                            isWorking: model.catalogMutationIsRunning || model.catalogListIsLoading,
+                                            onSetEnabled: { enabled in model.setCatalog(catalog, enabled: enabled) },
+                                            onRefresh: { model.refreshCatalog(catalog) },
+                                            onRemove: {
+                                                catalogToRemove = catalog
+                                                showingRemoveConfirmation = true
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
             }
         }
         .task {

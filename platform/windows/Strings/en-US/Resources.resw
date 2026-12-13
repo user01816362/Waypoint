@@ -869,4 +869,11 @@
   <data name="ErrorTheSavePickerCouldNotBeOpened" xml:space="preserve"><value>The save picker could not be opened.</value></data>
   <data name="ErrorTheSavePickerCouldNotComplete" xml:space="preserve"><value>The save picker could not complete.</value></data>
   <data name="LibrarySetupExpander.Header" xml:space="preserve"><value>Setup and compatibility</value></data>
+  <data name="GameSearchBox.PlaceholderText" xml:space="preserve"><value>Search games or folders</value></data>
+  <data name="GameSearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search games or folders</value></data>
+  <data name="GameSearchEmpty.Text" xml:space="preserve"><value>No matching games</value></data>
+  <data name="ModsPage.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mods</value></data>
+  <data name="ModsInstalledOption.Content" xml:space="preserve"><value>Installed</value></data>
+  <data name="ModsBrowseOption.Content" xml:space="preserve"><value>Browse</value></data>
+  <data name="ModsSourcesOption.Content" xml:space="preserve"><value>Sources</value></data>
 </root>

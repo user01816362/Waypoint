@@ -753,3 +753,7 @@
 "library.details" = "Installation Details";
 "library.reveal" = "Show in Finder";
 "library.actions" = "Game Actions";
+"library.search" = "Search games or folders";
+"mods.installed" = "Installed";
+"mods.browse" = "Browse";
+"mods.sources" = "Sources";
