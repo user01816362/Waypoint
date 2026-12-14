@@ -258,7 +258,7 @@ private struct GameInstallationRow: View {
                     .buttonStyle(.glassProminent).disabled(isBusy || opening)
             }
         } else if installation.isSelected && installation.standardLaunchAvailable {
-            Button(waypointString("library.play"), systemImage: "play.fill", action: onLaunchStandard)
+            Button(waypointString("library.play_steam"), systemImage: "play.fill", action: onLaunchStandard)
                 .buttonStyle(.glassProminent).disabled(isBusy)
                 .accessibilityHint(waypointString("library.standard_launch_hint"))
         }

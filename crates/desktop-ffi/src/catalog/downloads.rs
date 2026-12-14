@@ -138,15 +138,8 @@ pub(crate) fn dispatch_catalog_package_download(
 
     let plan_result = match core.state.lock() {
         Ok(state) => state
-            .profiles
-            .get(&profile_id)
-            .map_err(|error| error.to_string())
-            .and_then(|(profile, current_revision)| {
-                if current_revision != expected_revision {
-                    return Err(format!(
-                        "profile changed since package review (expected revision {expected_revision}, current revision {current_revision})"
-                    ));
-                }
+            .profile_for_update(&profile_id, expected_revision)
+            .and_then(|profile| {
                 let plan = state.catalogs.install_artifact_plan(
                     &catalog_id,
                     &package_id,
@@ -232,8 +225,8 @@ pub(crate) fn dispatch_catalog_package_download(
     // Catalog refreshes and profile edits can run while network I/O is in
     // progress. Bind the commit to the reviewed metadata and revision again.
     let plan_is_current = match core.state.lock() {
-        Ok(state) => match state.profiles.get(&profile_id) {
-            Ok((profile, current_revision)) if current_revision == expected_revision => state
+        Ok(state) => match state.profile_for_update(&profile_id, expected_revision) {
+            Ok(profile) => state
                 .catalogs
                 .install_artifact_plan(&catalog_id, &package_id, &version, &profile)
                 .is_ok_and(|current| current == plan),
@@ -274,15 +267,7 @@ pub(crate) fn dispatch_catalog_package_download(
     let result = match core.state.lock() {
         Ok(mut state) => {
             let profile_result = (|| {
-                let (mut profile, current_revision) = state
-                    .profiles
-                    .get(&profile_id)
-                    .map_err(|error| error.to_string())?;
-                if current_revision != expected_revision {
-                    return Err(format!(
-                        "profile changed while catalog packages were downloaded; verified files remain in Waypoint storage (expected revision {expected_revision}, current revision {current_revision})"
-                    ));
-                }
+                let mut profile = state.profile_for_update(&profile_id, expected_revision)?;
                 let current_plan = state.catalogs.install_artifact_plan(
                     &catalog_id,
                     &package_id,

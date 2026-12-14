@@ -127,6 +127,8 @@ fn opening_mods_reuses_a_default_without_assigning_another_games_mods() {
             .iter()
             .filter(|row| row["is_current"] == true);
         let active = current.next().unwrap();
+        let overview = manager.request(json!({"type":"get-overview"})).unwrap();
+        assert_eq!(overview["active_profile"], active["id"]);
         assert_eq!(active["target"]["installation_id"], installation["id"]);
         assert!(current.next().is_none());
     }
@@ -387,6 +389,28 @@ fn local_package_review_import_profile_edits_and_removal_preserve_store_history(
     manager
         .request(json!({"type":"create-profile","name":"Second"}))
         .unwrap();
+    let stale_review = manager
+        .request(json!({
+            "type":"review-local-package",
+            "archive_path":archive_path.to_string_lossy()
+        }))
+        .unwrap();
+    manager
+        .request(json!({"type":"select-profile","profile_id":"second"}))
+        .unwrap();
+    assert!(
+        manager
+            .request(json!({
+                "type":"import-local-package",
+                "review_id":stale_review["review_id"],
+                "profile_id":"second",
+                "expected_revision":1,
+                "package_id":"sample-mod",
+                "version":"1.2.3",
+                "confirmed":true
+            }))
+            .is_err()
+    );
     let second_review = manager
         .request(json!({
             "type":"review-local-package",

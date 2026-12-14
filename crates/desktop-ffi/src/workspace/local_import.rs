@@ -9,6 +9,18 @@ pub(crate) fn dispatch_local_package_review(
         Ok(selection) => selection,
         Err(message) => return encode_operation_error(request_id, message),
     };
+    let (profile_id, revision) = match core.state.lock() {
+        Ok(state) => match state.current_mod_profile() {
+            Ok((profile, revision)) => (profile.id, revision),
+            Err(message) => return encode_operation_error(request_id, message),
+        },
+        Err(_) => {
+            return encode_operation_error(
+                request_id,
+                "Waypoint manager state is unavailable".to_owned(),
+            );
+        }
+    };
     let preview = match PackageStore::review_archive(&archive_path) {
         Ok(preview) => preview,
         Err(error) => return encode_operation_error(request_id, error.to_string()),
@@ -43,6 +55,8 @@ pub(crate) fn dispatch_local_package_review(
                 state.pending_package_reviews.insert(
                     review_id.clone(),
                     PendingPackageReview {
+                        profile_id: profile_id.clone(),
+                        revision,
                         archive_path,
                         file_name: file_name.clone(),
                         archive_sha256: preview.archive_sha256.clone(),
@@ -53,6 +67,8 @@ pub(crate) fn dispatch_local_package_review(
                 );
                 Ok(json!({
                     "review_id": review_id,
+                    "profile_id": profile_id,
+                    "revision": revision,
                     "suggestions": suggestions,
                     "file_name": file_name,
                     "archive_sha256": preview.archive_sha256,
@@ -112,8 +128,9 @@ pub(crate) fn dispatch_local_package_import(
             state
                 .pending_package_reviews
                 .remove(&review_id)
+                .filter(|review| review.profile_id == profile_id && review.revision == expected_revision)
                 .ok_or_else(|| {
-                    "local package review expired or was already used; review it again".to_owned()
+                    "local package review expired, was used or belongs to another profile revision; review it again".to_owned()
                 })
         })(),
         Err(_) => Err("Waypoint manager state is unavailable".to_owned()),

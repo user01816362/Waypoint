@@ -216,7 +216,7 @@ pub(super) fn render_installations(
         }
 
         if standard_launch_available && present && selected {
-            let launch = Button::with_label(&gettext("Standard Launch"));
+            let launch = Button::with_label(&gettext("Play via Steam"));
             launch.set_tooltip_text(Some(&gettext(
                 "Ask the system to open this game through Steam. Waypoint cannot confirm that the game starts.",
             )));

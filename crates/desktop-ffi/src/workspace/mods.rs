@@ -113,15 +113,26 @@ impl CoreState {
         }))
     }
 
+    pub(crate) fn current_mod_profile(&self) -> Result<(Profile, u64), String> {
+        let target = self.current_profile_target();
+        if target == ProfileTarget::Unassigned && self.installations.selected_id().is_some() {
+            return Err("selected installation is unavailable".to_owned());
+        }
+        self.profiles
+            .active_profile_for(&target)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "open Mods for the selected game before importing".to_owned())
+    }
+
     pub(crate) fn profile_for_update(
         &self,
         profile_id: &ProfileId,
         expected_revision: u64,
     ) -> Result<Profile, String> {
-        let (profile, actual_revision) = self
-            .profiles
-            .get(profile_id)
-            .map_err(|error| error.to_string())?;
+        let (profile, actual_revision) = self.current_mod_profile()?;
+        if &profile.id != profile_id {
+            return Err("the active profile changed; review the mod again".to_owned());
+        }
         if actual_revision != expected_revision {
             return Err(format!(
                 "profile changed since it was opened (expected revision {expected_revision}, current revision {actual_revision})"

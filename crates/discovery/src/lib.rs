@@ -139,13 +139,19 @@ impl GameInstallation {
         real_directory(&self.path)
     }
 
+    pub fn steam_product_id(&self) -> Option<u32> {
+        if self.source.as_str() != "steam" {
+            return None;
+        }
+        self.provider_product_id
+            .as_deref()?
+            .parse::<u32>()
+            .ok()
+            .filter(|id| *id != 0)
+    }
+
     pub fn can_open_through_steam(&self) -> bool {
-        self.source.as_str() == "steam"
-            && self
-                .provider_product_id
-                .as_deref()
-                .and_then(|id| id.parse::<u32>().ok())
-                .is_some_and(|id| id != 0)
+        self.steam_product_id().is_some()
     }
 }
 

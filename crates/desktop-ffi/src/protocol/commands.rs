@@ -33,52 +33,7 @@ impl CoreState {
                 Ok(json!({"installation_id": installation_id, "selected": true}))
             }
             Command::GetStandardLaunchUri { installation_id } => {
-                self.installations
-                    .reload()
-                    .map_err(|error| error.to_string())?;
-                if self.installations.selected_id() != Some(installation_id.as_str()) {
-                    return Err(
-                        "select this game installation in the library before launching".to_owned(),
-                    );
-                }
-                let Some(installation) = self
-                    .installations
-                    .list()
-                    .into_iter()
-                    .find(|item| item.id == installation_id)
-                else {
-                    return Err("select a saved game installation before launching".to_owned());
-                };
-                let duplicate_steam_app_installs = self
-                    .installations
-                    .list()
-                    .iter()
-                    .filter(|item| {
-                        item.source.as_str() == "steam"
-                            && item.provider_product_id == installation.provider_product_id
-                            && item.is_present()
-                    })
-                    .count()
-                    > 1;
-                if !installation.is_present()
-                    || !installation.can_open_through_steam()
-                    || duplicate_steam_app_installs
-                {
-                    return Err(if duplicate_steam_app_installs {
-                        "multiple Steam installations are registered; Waypoint cannot choose the intended one for the standard launcher handoff".to_owned()
-                    } else {
-                        "this installation has no available standard Steam launcher route"
-                            .to_owned()
-                    });
-                }
-                Ok(json!({
-                    "installation_id": installation_id,
-                    "provider_product_id": installation.provider_product_id,
-                    "uri": format!("steam://rungameid/{}", installation.provider_product_id.as_deref().unwrap_or_default()),
-                    "handoff_only": true,
-                    "game_process_tracked": false,
-                    "modded_launch_available": false
-                }))
+                self.standard_launch_uri(&installation_id)
             }
             Command::RecordStandardLaunchHandoff {
                 installation_id,

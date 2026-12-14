@@ -155,7 +155,7 @@
                                     <Button x:Name="UpdateAllProfileModsButton" x:Uid="UpdateAllProfileModsButton" Content="Update all" Click="UpdateAllProfileMods_Click" IsEnabled="False" />
                                     <ProgressRing x:Name="ProfileModsProgressRing" x:Uid="ProfileModsProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <TextBlock x:Name="ProfileModsStatusText" x:Uid="ProfileModsStatusControl" Text="Select a profile to review its mods." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="ProfileModsStatusText" x:Uid="ProfileModsStatusControl" Text="Loading installed mods…" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 <TextBox x:Name="ProfileModsSearchBox" x:Uid="ProfileModsSearchControl" PlaceholderText="Search installed packages" TextChanged="ProfileModsSearch_TextChanged" />
                                 <ListView x:Name="ProfileModsList" x:Uid="ProfileModsList" SelectionMode="Single" SelectionChanged="ProfileModsList_SelectionChanged" MinHeight="130" MaxHeight="300" />
                                 <TextBlock x:Name="ProfileModsNoSearchResultsText" x:Uid="ProfileModsNoSearchResultsControl" Text="No installed packages match this search." TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />

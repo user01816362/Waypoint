@@ -18,7 +18,7 @@ pub(crate) fn add_local_packages_section(
 
     let explanation = Label::builder()
         .label(gettext(
-            "Drop a ZIP, DLL, dylib or SO file here to review it for the active profile. Imported mods start disabled.",
+            "Drop a ZIP, DLL, dylib or SO file here. Mods start disabled. Play does not apply profile mods yet.",
         ))
         .wrap(true)
         .xalign(0.0)

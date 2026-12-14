@@ -231,7 +231,7 @@
 "profile.duplicate_description" = "The new profile starts with the current profile’s package and configuration state.";
 
 /* Catalogs, mods, and configuration. */
-"mods.subtitle" = "Manage installed mods or browse the catalog.";
+"mods.subtitle" = "Browse the catalog or import local mods. Play does not apply profile mods yet.";
 "mods.local_package_heading" = "Import a Local Package";
 "mods.local_package_description" = "Drop a ZIP, DLL, dylib or SO file here. Imported mods start disabled.";
 "mods.local_package_import" = "Choose Mod File…";
@@ -750,6 +750,7 @@
 
 "download.cancel" = "Cancel Download";
 "library.play" = "Play";
+"library.play_steam" = "Play via Steam";
 "library.details" = "Installation Details";
 "library.reveal" = "Show in Finder";
 "library.actions" = "Game Actions";

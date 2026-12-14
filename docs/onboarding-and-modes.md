@@ -4,7 +4,7 @@ Choose a game or a folder containing several games in Library. Expand a card to 
 
 ## Import a local mod
 
-Choose or drop one ZIP, DLL, dylib or SO file in Mods. Check the active profile, file list and version before confirming. Waypoint stores a private copy, initially disabled. Importing a library does not load it into a game. Only use mods from sources you trust.
+Choose or drop one ZIP, DLL, dylib or SO file in Mods. Check the active profile, file list and version before confirming. If you switch games, change profiles or edit the profile during review, review the file again before importing. Waypoint stores a private copy, initially disabled. Importing a library does not load it into a game. Only use mods from sources you trust.
 
 The review suggests an editable package ID from a single manifest or the filename. A ZIP can supply a version through `version_number` or `version` in `manifest.json`. Conflicting versions, ambiguous manifests and loose libraries leave the version blank. Manifest details are supplied by the package author. The dependency preview lists up to eight entries and does not install dependencies or link a local file to a catalog.
 

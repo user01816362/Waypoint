@@ -24,7 +24,7 @@
   <data name="GameInstallationsEmptyControl.Text" xml:space="preserve"><value>No game installations have been added.</value></data>
   <data name="GameInstallationsList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game installations</value></data>
   <data name="SelectGameInstallationButton.Content" xml:space="preserve"><value>Manage Mods</value></data>
-  <data name="LaunchStandardGameButton.Content" xml:space="preserve"><value>Standard launch</value></data>
+  <data name="LaunchStandardGameButton.Content" xml:space="preserve"><value>Play via Steam</value></data>
   <data name="RemoveGameInstallationButton.Content" xml:space="preserve"><value>Remove from Waypoint</value></data>
   <data name="GameInstallationSourceSteam" xml:space="preserve"><value>Steam</value></data>
   <data name="GameInstallationSourceHeroicEpic" xml:space="preserve"><value>Heroic · Epic Games Store</value></data>
@@ -180,7 +180,7 @@
   <data name="UpdateAllProfileModsButton.Content" xml:space="preserve"><value>Update all available</value></data>
   <data name="UpdateAllProfileModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review and update every profile package with an available candidate</value></data>
   <data name="ProfileModsProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile mod operation in progress</value></data>
-  <data name="ProfileModsStatusControl.Text" xml:space="preserve"><value>Select a profile to review its mods.</value></data>
+  <data name="ProfileModsStatusControl.Text" xml:space="preserve"><value>Loading installed mods…</value></data>
   <data name="ProfileModsStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile mod status</value></data>
   <data name="ProfileModsSearchControl.PlaceholderText" xml:space="preserve"><value>Search installed packages by ID, version, or source</value></data>
   <data name="ProfileModsSearchControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search installed packages by ID, version, or source</value></data>
@@ -632,7 +632,7 @@
   <data name="JsonFileTypeLabel" xml:space="preserve"><value>JSON file</value></data>
 
   <data name="ModsHeading" xml:space="preserve"><value>Mods</value></data>
-  <data name="ModsSummary" xml:space="preserve"><value>This release does not include catalog browsing or package installation.</value></data>
+  <data name="ModsSummary" xml:space="preserve"><value>Browse the catalog or import local mods. Play does not apply profile mods yet.</value></data>
   <data name="ConfigurationHeading" xml:space="preserve"><value>Configuration</value></data>
   <data name="ConfigurationSummary" xml:space="preserve"><value>Edit profile-scoped JSON for a selected package. Settings are stored only; no game adapter applies them in-game.</value></data>
   <data name="ConfigurationActiveProfilePrefix" xml:space="preserve"><value>Active profile:</value></data>
@@ -673,7 +673,7 @@
   <data name="ConfigurationKeepEditingAction" xml:space="preserve"><value>Keep editing</value></data>
 
   <data name="ActivityHeading" xml:space="preserve"><value>Activity and diagnostics</value></data>
-  <data name="ActivitySummary" xml:space="preserve"><value>Preview Waypoint's redacted diagnostic data.</value></data>
+  <data name="ActivitySummary" xml:space="preserve"><value>Review recent activity or export diagnostics.</value></data>
   <data name="RefreshDiagnosticsButton.Content" xml:space="preserve"><value>Preview diagnostics</value></data>
   <data name="SaveDiagnosticsButton.Content" xml:space="preserve"><value>Save support bundle</value></data>
   <data name="DiagnosticsPreview.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Redacted diagnostic preview</value></data>
@@ -877,6 +877,6 @@
   <data name="ModsBrowseOption.Content" xml:space="preserve"><value>Browse</value></data>
   <data name="ModsSourcesOption.Content" xml:space="preserve"><value>Sources</value></data>
   <data name="DropOneMod" xml:space="preserve"><value>Drop one local mod on the active profile.</value></data>
-  <data name="ModEnabledLabel" xml:space="preserve"><value>Enabled</value></data>
+  <data name="ModEnabledLabel" xml:space="preserve"><value>Enabled in profile</value></data>
   <data name="ClearActivityButton.Content" xml:space="preserve"><value>Clear recent activity</value></data>
 </root>

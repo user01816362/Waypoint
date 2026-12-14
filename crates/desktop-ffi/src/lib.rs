@@ -109,6 +109,8 @@ struct CoreState {
 }
 
 struct PendingPackageReview {
+    profile_id: ProfileId,
+    revision: u64,
     archive_path: PathBuf,
     file_name: String,
     archive_sha256: String,
