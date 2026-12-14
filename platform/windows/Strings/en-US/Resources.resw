@@ -7,7 +7,6 @@
 
   <data name="AppDisplayName" xml:space="preserve"><value>Waypoint</value></data>
   <data name="AppDescription" xml:space="preserve"><value>Manage game profiles and supported mod setups.</value></data>
-  <data name="WindowRoot.Title" xml:space="preserve"><value>Waypoint</value></data>
   <data name="LibraryHeadingControl.Text" xml:space="preserve"><value>Library</value></data>
   <data name="LibrarySummaryControl.Text" xml:space="preserve"><value>Add and inspect game installations, review support, and choose an available launch route.</value></data>
   <data name="ActiveProfileSummaryControl.Text" xml:space="preserve"><value>No active profile selected.</value></data>
