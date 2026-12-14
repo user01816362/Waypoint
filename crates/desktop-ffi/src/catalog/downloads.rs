@@ -175,24 +175,8 @@ pub(crate) fn dispatch_catalog_package_download(
     let mut staged = Vec::new();
     let mut reused_packages = 0_usize;
     for item in &plan {
-        match core
-            .packages
-            .has_verified_version(&item.release.package_id, &item.release.version)
-        {
-            Ok(true) => {
-                transfer.advance(item.artifact.size_bytes);
-                reused_packages = reused_packages.saturating_add(1);
-                continue;
-            }
-            Ok(false) => {}
-            Err(error) => {
-                let message = discard_catalog_staging(core, &mut staged)
-                    .map(|cleanup| format!("{error}; {cleanup}"))
-                    .unwrap_or_else(|| error.to_string());
-                return catalog_package_download_error(core, request_id, message);
-            }
-        }
-
+        // A local import or a different catalog can share this ID and version.
+        // Verify the selected archive before comparing its extracted files at commit.
         let artifact = &item.artifact;
         let package_id = item.release.package_id.clone();
         let version = item.release.version.clone();
@@ -250,7 +234,9 @@ pub(crate) fn dispatch_catalog_package_download(
     while let Some(package) = staged.pop() {
         match core.packages.commit_or_reuse(package) {
             Ok((commit, was_reused)) => {
-                if !was_reused {
+                if was_reused {
+                    reused_packages += 1;
+                } else {
                     committed_packages = committed_packages.saturating_add(1);
                 }
                 cleanup_pending |= commit.cleanup_pending;

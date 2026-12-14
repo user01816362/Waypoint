@@ -26,6 +26,7 @@ pub(crate) fn catalog_install_plan_preview(
     plan: &[CatalogInstallArtifact],
     profile: &Profile,
 ) -> Value {
+    let enabled = enabled_after_install(profile, plan);
     let packages = plan
         .iter()
         .map(|item| {
@@ -42,7 +43,7 @@ pub(crate) fn catalog_install_plan_preview(
                 "dependencies": item.dependencies,
                 "action": action,
                 "previous_version": existing.map(|entry| entry.version.as_str()),
-                "enabled": existing.is_some_and(|entry| entry.enabled),
+                "enabled": enabled.contains(&item.release.package_id),
                 "artifact": {
                     "filename": item.artifact.filename,
                     "size_bytes": item.artifact.size_bytes,
@@ -54,33 +55,36 @@ pub(crate) fn catalog_install_plan_preview(
     Value::Array(packages)
 }
 
+fn enabled_after_install(
+    profile: &Profile,
+    plan: &[CatalogInstallArtifact],
+) -> BTreeSet<PackageId> {
+    // Follow the reviewed dependency graph once, including newly required packages.
+    let planned = plan
+        .iter()
+        .map(|item| (&item.release.package_id, &item.dependencies))
+        .collect::<BTreeMap<_, _>>();
+    let mut pending = planned
+        .keys()
+        .copied()
+        .filter(|id| profile.mods.get(*id).is_some_and(|entry| entry.enabled))
+        .collect::<Vec<_>>();
+    let mut enabled = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if enabled.insert(id.clone()) {
+            if let Some(dependencies) = planned.get(id) {
+                pending.extend(dependencies.iter());
+            }
+        }
+    }
+    enabled
+}
+
 pub(crate) fn apply_catalog_install_plan_to_profile(
     profile: &mut Profile,
     plan: &[CatalogInstallArtifact],
 ) -> Result<bool, String> {
-    let mut enabled = profile
-        .mods
-        .iter()
-        .filter_map(|(id, entry)| entry.enabled.then_some(id.clone()))
-        .collect::<BTreeSet<_>>();
-    loop {
-        let previous_count = enabled.len();
-        for (id, entry) in &profile.mods {
-            if enabled.contains(id) {
-                enabled.extend(entry.dependencies.iter().cloned());
-            }
-        }
-        for item in plan {
-            if enabled.contains(&item.release.package_id) {
-                enabled.extend(item.dependencies.iter().cloned());
-            }
-        }
-        if enabled.len() == previous_count {
-            break;
-        }
-    }
-    enabled.retain(|id| plan.iter().any(|item| &item.release.package_id == id));
-
+    let enabled = enabled_after_install(profile, plan);
     let mut changed = false;
     for item in plan {
         let package_id = &item.release.package_id;
@@ -405,6 +409,13 @@ impl CatalogStore {
                 })?;
 
             if let Some(existing) = profile.mods.get(&planned.package_id) {
+                if !matches!(&existing.source, PackageSource::Catalog { catalog_id } if catalog_id == &planned.catalog_id)
+                {
+                    return Err(format!(
+                        "package {} already belongs to another source in this profile",
+                        planned.package_id
+                    ));
+                }
                 if let Some(pinned) = &existing.pinned_version {
                     if pinned != &planned.version {
                         return Err(format!(

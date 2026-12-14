@@ -5,7 +5,7 @@ impl PackageStore {
     /// Versions are immutable and installed side by side, so rollback does not
     /// require overwriting or deleting another version.
     pub fn commit(&self, staged: StagedPackage) -> Result<CommitResult, PackageError> {
-        self.commit_inner(staged, false).map(|(result, _)| result)
+        self.commit_inner(&staged, false).map(|(result, _)| result)
     }
 
     /// Commit a staged version, reusing an existing version only when its
@@ -14,7 +14,13 @@ impl PackageStore {
         &self,
         staged: StagedPackage,
     ) -> Result<(CommitResult, bool), PackageError> {
-        self.commit_inner(staged, true)
+        let result = self.commit_inner(&staged, true);
+        if result.is_err() {
+            // Consume only the failed staging operation. The installed version
+            // stays intact and any cleanup failure remains visible in Recovery.
+            let _ = self.discard_staged(staged);
+        }
+        result
     }
 
     /// Check whether an immutable version already exists with a valid ownership
@@ -54,7 +60,7 @@ impl PackageStore {
 
     fn commit_inner(
         &self,
-        staged: StagedPackage,
+        staged: &StagedPackage,
         allow_reuse: bool,
     ) -> Result<(CommitResult, bool), PackageError> {
         validate_operation_id(&staged.operation_id)?;

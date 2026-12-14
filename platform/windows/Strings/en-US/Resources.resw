@@ -30,9 +30,11 @@
   <data name="GameInstallationSourceHeroicEpic" xml:space="preserve"><value>Heroic · Epic Games Store</value></data>
   <data name="GameInstallationSourceHeroicGog" xml:space="preserve"><value>Heroic · GOG</value></data>
   <data name="GameInstallationSourceEpicLauncher" xml:space="preserve"><value>Epic Games Launcher</value></data>
-  <data name="GameInstallationSourceManual" xml:space="preserve"><value>Folder selection</value></data>
+  <data name="GameInstallationSourceManual" xml:space="preserve"><value>Local folder</value></data>
   <data name="GameInstallationSourceProvider" xml:space="preserve"><value>Store or launcher installation</value></data>
-  <data name="GameInstallationBuildPrefix" xml:space="preserve"><value>Store reported build</value></data>
+  <data name="GameInstallationDetails" xml:space="preserve"><value>Installation details</value></data>
+  <data name="GameInstallationVersionPrefix" xml:space="preserve"><value>Version</value></data>
+  <data name="GameInstallationBuildPrefix" xml:space="preserve"><value>Build</value></data>
   <data name="GameInstallationBuildUnknown" xml:space="preserve"><value>Build not reported</value></data>
   <data name="GameInstallationProductIdPrefix" xml:space="preserve"><value>Store product ID</value></data>
   <data name="GameInstallationPresent" xml:space="preserve"><value>Folder present</value></data>

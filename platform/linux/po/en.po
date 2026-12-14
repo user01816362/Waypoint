@@ -1415,8 +1415,8 @@ msgstr "Heroic · GOG"
 msgid "Epic Games Launcher"
 msgstr "Epic Games Launcher"
 
-msgid "Manually added installation"
-msgstr "Manually added installation"
+msgid "Local folder"
+msgstr "Local folder"
 
 msgid "Store or launcher installation"
 msgstr "Store or launcher installation"
@@ -2808,3 +2808,9 @@ msgstr "Package import failed: {detail}. The profile was refreshed."
 
 msgid "Package request stopped before returning a result."
 msgstr "Package request stopped before returning a result."
+
+msgid "Version {detail}"
+msgstr "Version {detail}"
+
+msgid "Installation details"
+msgstr "Installation details"

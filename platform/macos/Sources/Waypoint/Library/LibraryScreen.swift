@@ -212,7 +212,11 @@ private struct GameInstallationRow: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(installation.displayName).font(.headline).lineLimit(2)
-                    Text(waypointString(installation.isSelected ? "library.selected_installation" : sourceLocalizationKey)).font(.caption).foregroundStyle(.secondary)
+                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                    if !installation.present {
+                        Label(waypointString("library.installation_missing"), systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                    }
                 }
                 Spacer()
                 Menu {
@@ -245,10 +249,28 @@ private struct GameInstallationRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var localApp: Bundle? {
+        guard installation.present, installation.source == "manual",
+              location.pathExtension.lowercased() == "app" else { return nil }
+        return Bundle(url: location)
+    }
+
+    private var summary: String {
+        var parts = [waypointString(sourceLocalizationKey)]
+        if let build = installation.providerBuildID, !build.isEmpty {
+            let key = installation.source == "steam" ? "library.build_id" : "library.version"
+            parts.append(waypointString(key, build))
+        } else if let version = localApp?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                  !version.isEmpty, version.utf8.count <= 256,
+                  version.rangeOfCharacter(from: .controlCharacters) == nil {
+            parts.append(waypointString("library.version", version))
+        }
+        if installation.isSelected { parts.append(waypointString("library.selected_installation")) }
+        return parts.joined(separator: " · ")
+    }
+
     @ViewBuilder private var cardActions: some View {
-        if installation.present, installation.source == "manual",
-           location.pathExtension.lowercased() == "app",
-           Bundle(url: location)?.executableURL != nil {
+        if localApp?.executableURL != nil {
             if isRunning {
                 Label(waypointString("library.running"), systemImage: "play.circle.fill")
                     .foregroundStyle(.green)
@@ -277,11 +299,6 @@ private struct GameInstallationRow: View {
 
         if let productID = installation.providerProductID {
             Label(waypointString("library.provider_product_id", productID), systemImage: "number")
-                .foregroundStyle(.secondary)
-        }
-
-        if let build = installation.providerBuildID, !build.isEmpty {
-            Label(waypointString("library.build_id", build), systemImage: "number")
                 .foregroundStyle(.secondary)
         }
 

@@ -1299,7 +1299,7 @@ msgstr ""
 msgid "Epic Games Launcher"
 msgstr ""
 
-msgid "Manually added installation"
+msgid "Local folder"
 msgstr ""
 
 msgid "Store or launcher installation"
@@ -2556,4 +2556,10 @@ msgid "Package import failed: {detail}. The profile was refreshed."
 msgstr ""
 
 msgid "Package request stopped before returning a result."
+msgstr ""
+
+msgid "Version {detail}"
+msgstr ""
+
+msgid "Installation details"
 msgstr ""

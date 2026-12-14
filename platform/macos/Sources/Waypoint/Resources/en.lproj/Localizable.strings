@@ -63,9 +63,10 @@
 "library.source_heroic_epic" = "Heroic · Epic Games Store";
 "library.source_heroic_gog" = "Heroic · GOG";
 "library.source_epic_launcher" = "Epic Games Launcher";
-"library.source_manual" = "Chosen folder";
+"library.source_manual" = "Local folder";
 "library.source_provider" = "Store or launcher installation";
 "library.provider_product_id" = "Store product ID %1$@";
+"library.version" = "Version %1$@";
 "library.build_id" = "Build %1$@";
 "library.compatibility_runtime_verified" = "Runtime-verified support";
 "library.compatibility_unsupported" = "No runtime-verified adapter";

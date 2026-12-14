@@ -65,7 +65,7 @@ pub(super) fn render_installations(
             "heroic-epic" => gettext("Heroic · Epic Games Store"),
             "heroic-gog" => gettext("Heroic · GOG"),
             "epic-launcher" => gettext("Epic Games Launcher"),
-            "manual" => gettext("Manually added installation"),
+            "manual" => gettext("Local folder"),
             _ => gettext("Store or launcher installation"),
         };
         let selected = installation.selected;
@@ -74,7 +74,16 @@ pub(super) fn render_installations(
         let game_build = installation
             .provider_build_id
             .as_deref()
-            .map(|build| format_message(gettext("Build {detail}"), build))
+            .map(|build| {
+                format_message(
+                    if installation.source == "steam" {
+                        gettext("Build {detail}")
+                    } else {
+                        gettext("Version {detail}")
+                    },
+                    build,
+                )
+            })
             .unwrap_or_else(|| gettext("Build not detected"));
         let app_id = installation
             .provider_product_id
@@ -123,9 +132,9 @@ pub(super) fn render_installations(
         title.add_css_class("title-3");
         let metadata = Label::builder()
             .label(if app_id.is_empty() {
-                format!("{identity_status} · {game_build}")
+                identity_status
             } else {
-                format!("{identity_status} · {app_id} · {game_build}")
+                format!("{identity_status} · {app_id}")
             })
             .wrap(true)
             .xalign(0.0)
@@ -133,7 +142,14 @@ pub(super) fn render_installations(
             .build();
         metadata.add_css_class("dim-label");
         identity.append(&title);
-        let details = gtk::Expander::new(Some(&source));
+        let summary = Label::builder()
+            .label(format!("{source} · {game_build}"))
+            .wrap(true)
+            .xalign(0.0)
+            .build();
+        summary.add_css_class("dim-label");
+        identity.append(&summary);
+        let details = gtk::Expander::new(Some(&gettext("Installation details")));
         let evidence_label = Label::builder()
             .label(format_message(
                 gettext("Identity evidence: {detail}"),

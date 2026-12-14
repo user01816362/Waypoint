@@ -116,6 +116,41 @@ fn review_stage_commit_and_uninstall_are_ownership_limited() {
 }
 
 #[test]
+fn catalog_cannot_replace_a_different_local_package_with_the_same_id_and_version() {
+    let root = temp_dir("catalog-local-collision");
+    let store = PackageStore::open(root.join("managed")).unwrap();
+    let local = root.join("local.zip");
+    write_zip(&local, &[("mod.json", b"local")]);
+    let review = PackageStore::review_archive(&local).unwrap();
+    let (id, version) = identity();
+    let first = store
+        .stage_archive(&local, &review, id.clone(), version.clone())
+        .unwrap();
+    let installed = store.commit(first).unwrap();
+    let archive = make_zip(&[("mod.json", b"catalog")]);
+    let staged = store
+        .stage_catalog_download(
+            id,
+            version,
+            archive.len() as u64,
+            &sha256_hex(&archive),
+            |writer| writer.write_all(&archive),
+        )
+        .unwrap();
+    let staging = store.root.join(".staging").join(&staged.operation_id);
+    assert!(matches!(
+        store.commit_or_reuse(staged),
+        Err(PackageError::AlreadyInstalled)
+    ));
+    assert!(!staging.exists());
+    assert_eq!(
+        fs::read(installed.installed_directory.join("mod.json")).unwrap(),
+        b"local"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn identical_immutable_versions_can_be_reused_across_profiles() {
     let root = temp_dir("package-reuse");
     let archive_path = root.join("mod.zip");

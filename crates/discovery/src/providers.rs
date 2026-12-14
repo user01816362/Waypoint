@@ -163,7 +163,17 @@ fn epic_launcher_observation(value: &Value) -> Option<ProviderObservation> {
         return None;
     }
     let path = existing_install_path(install_path)?;
-    let display_name = crate::safe_display_name(product_id);
+    let display_name = crate::safe_display_name(
+        metadata
+            .get("DisplayName")
+            .and_then(Value::as_str)
+            .unwrap_or(product_id),
+    );
+    let build_id = metadata
+        .get("AppVersionString")
+        .and_then(Value::as_str)
+        .filter(|value| valid_optional_metadata(value) && !value.trim().is_empty())
+        .map(str::to_owned);
     Some(ProviderObservation {
         source: InstallSource::provider("epic-launcher")?,
         product_id: product_id.to_owned(),
@@ -173,7 +183,7 @@ fn epic_launcher_observation(value: &Value) -> Option<ProviderObservation> {
             display_name
         },
         path,
-        build_id: None,
+        build_id,
     })
 }
 
@@ -513,6 +523,8 @@ mod tests {
             manifests.join("product.item"),
             serde_json::to_vec(&serde_json::json!({
                 "AppName": "ExampleGame",
+                "DisplayName": "Example Game",
+                "AppVersionString": "1.7.3",
                 "InstallLocation": install,
             }))
             .expect("encode manifest"),
@@ -523,7 +535,17 @@ mod tests {
         assert_eq!(outcome.observations.len(), 1);
         assert_eq!(outcome.observations[0].source.as_str(), "epic-launcher");
         assert_eq!(outcome.observations[0].product_id, "ExampleGame");
-        assert!(outcome.observations[0].build_id.is_none());
+        assert_eq!(outcome.observations[0].display_name, "Example Game");
+        assert_eq!(outcome.observations[0].build_id.as_deref(), Some("1.7.3"));
+        let fallback = epic_launcher_observation(&serde_json::json!({
+            "AppName": "ExampleGame",
+            "InstallLocation": install,
+            "DisplayName": "  ",
+            "AppVersionString": "invalid\nvalue"
+        }))
+        .unwrap();
+        assert_eq!(fallback.display_name, "ExampleGame");
+        assert!(fallback.build_id.is_none());
 
         let _ = fs::remove_dir_all(root);
     }

@@ -139,7 +139,9 @@ namespace winrt::WaypointWindows::implementation
             path.Text(FromUtf8(row.path));
             path.TextWrapping(TextWrapping::Wrap);
             path.IsTextSelectionEnabled(true);
-            item.Children().Append(path);
+            StackPanel details;
+            details.Spacing(4);
+            details.Children().Append(path);
 
             auto const source = row.source == "steam" ? Text(L"GameInstallationSourceSteam")
                 : row.source == "heroic-epic" ? Text(L"GameInstallationSourceHeroicEpic")
@@ -150,7 +152,7 @@ namespace winrt::WaypointWindows::implementation
             auto const presence = row.present ? Text(L"GameInstallationPresent") : Text(L"GameInstallationMissing");
             auto const active = row.selected ? Text(L"GameInstallationActive") : Text(L"GameInstallationInactive");
             auto const build = row.provider_build_id
-                ? Text(L"GameInstallationBuildPrefix") + L": " + FromUtf8(*row.provider_build_id)
+                ? Text(row.source == "steam" ? L"GameInstallationBuildPrefix" : L"GameInstallationVersionPrefix") + L": " + FromUtf8(*row.provider_build_id)
                 : Text(L"GameInstallationBuildUnknown");
             auto const app_id = row.provider_product_id
                 ? Text(L"GameInstallationProductIdPrefix") + L": " + FromUtf8(*row.provider_product_id)
@@ -160,10 +162,14 @@ namespace winrt::WaypointWindows::implementation
                 : row.identity_status == "game-validated" ? Text(L"GameInstallationIdentityGameValidated")
                 : Text(L"GameInstallationIdentityUnidentified");
             TextBlock facts;
-            facts.Text(source + L" · " + presence + L" · " + active + L" · " + identity + L" · " + build
-                + (app_id.empty() ? hstring{} : hstring(L" · ") + app_id));
+            facts.Text(source + L" · " + build + L" · " + (row.present ? active : presence));
             facts.TextWrapping(TextWrapping::Wrap);
             item.Children().Append(facts);
+            TextBlock provider;
+            provider.Text(identity
+                + (app_id.empty() ? hstring{} : hstring(L" · ") + app_id));
+            provider.TextWrapping(TextWrapping::Wrap);
+            details.Children().Append(provider);
 
             hstring evidence_text;
             auto append_evidence = [&evidence_text](hstring const& evidence)
@@ -182,7 +188,7 @@ namespace winrt::WaypointWindows::implementation
             TextBlock identity_evidence;
             identity_evidence.Text(Text(L"GameInstallationIdentityEvidence") + L": " + evidence_text);
             identity_evidence.TextWrapping(TextWrapping::Wrap);
-            item.Children().Append(identity_evidence);
+            details.Children().Append(identity_evidence);
 
             auto const compatibility = row.compatibility_status == "unsupported"
                 ? Text(L"GameInstallationModdedLaunchUnavailable")
@@ -201,7 +207,11 @@ namespace winrt::WaypointWindows::implementation
             TextBlock launch_state;
             launch_state.Text(standard_launch + L" · " + compatibility);
             launch_state.TextWrapping(TextWrapping::Wrap);
-            item.Children().Append(launch_state);
+            details.Children().Append(launch_state);
+            Expander disclosure;
+            disclosure.Header(winrt::box_value(Text(L"GameInstallationDetails")));
+            disclosure.HorizontalAlignment(HorizontalAlignment::Stretch);
+            disclosure.Content(details);
             StackPanel actions;
             actions.Orientation(Orientation::Horizontal);
             actions.Spacing(8);
@@ -225,6 +235,7 @@ namespace winrt::WaypointWindows::implementation
                 add_action(L"LaunchStandardGameButton.Content", &MainWindow::LaunchStandardGame_Click);
             add_action(L"RemoveGameInstallationButton.Content", &MainWindow::RemoveGameInstallation_Click);
             item.Children().Append(actions);
+            item.Children().Append(disclosure);
             ListViewItem container;
             container.Content(item);
             container.HorizontalContentAlignment(HorizontalAlignment::Stretch);
