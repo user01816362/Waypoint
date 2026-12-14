@@ -2,14 +2,15 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $exe = Resolve-Path 'platform/windows/x64/Release/WaypointWindows/Waypoint.exe'
-$app = Start-Process -FilePath $exe.Path -PassThru
+$log = Join-Path $env:RUNNER_TEMP 'waypoint-startup.log'
+$app = Start-Process -FilePath $exe.Path -WorkingDirectory (Split-Path $exe.Path) -PassThru -RedirectStandardError $log
 try {
     function Find-WaypointElement([string]$id, [string]$name = '') {
         $matchId = [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
         for ($i = 0; $i -lt 100; $i++) {
             $app.Refresh()
-            if ($app.HasExited) { throw "Waypoint exited with code $($app.ExitCode)" }
+            if ($app.HasExited) { Get-Content $log | Write-Host; throw "Waypoint exited with code $($app.ExitCode)" }
             if ($app.MainWindowHandle -ne [IntPtr]::Zero) {
                 $root = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
                 $node = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $matchId)

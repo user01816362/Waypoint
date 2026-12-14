@@ -32,7 +32,7 @@ struct NavigationTests {
         }
     }
 
-    @Observable private final class Selection {
+    @Observable final class Selection {
         var current: DesktopSection? = .library
     }
 }
