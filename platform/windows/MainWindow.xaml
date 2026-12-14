@@ -191,7 +191,7 @@
                                 <TextBox x:Name="CatalogSearchBox" x:Uid="CatalogSearchBox" Header="Search" PlaceholderText="Name, ID, author, or description" Text="" />
                                 <StackPanel x:Name="CatalogSearchControls" Orientation="Vertical" Spacing="8">
                                     <ComboBox x:Name="CatalogSearchSourceCombo" x:Uid="CatalogSearchSourceCombo" MinWidth="200" SelectedIndex="0">
-                                        <ComboBoxItem x:Uid="AllCatalogsOption" Content="All enabled catalogs" Tag="" />
+                                        <ComboBoxItem x:Uid="AllCatalogsOption" Content="All enabled catalogs" />
                                     </ComboBox>
                                     <ComboBox x:Name="CatalogProfileFilterCombo" x:Uid="CatalogProfileFilterCombo" MinWidth="160" SelectedIndex="0">
                                         <ComboBoxItem x:Uid="AllPackagesOption" Content="All packages" Tag="all" />

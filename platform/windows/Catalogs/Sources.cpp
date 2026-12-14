@@ -13,11 +13,8 @@ namespace winrt::WaypointWindows::implementation
             return;
         }
 
+        // Index zero is the unfiltered choice and carries no catalog ID.
         auto selected_source_id = std::string{};
-        if (auto const selected = CatalogSearchSourceCombo().SelectedItem().try_as<ComboBoxItem>())
-        {
-            selected_source_id = Utf8(unbox_value<hstring>(selected.Tag()));
-        }
         auto selected_catalog_id = std::string{};
         auto const selected_catalog_index = CatalogSourcesList().SelectedIndex();
         if (selected_catalog_index >= 0 && static_cast<std::size_t>(selected_catalog_index) < m_catalogs.size())
@@ -27,13 +24,17 @@ namespace winrt::WaypointWindows::implementation
 
         try
         {
+            if (CatalogSearchSourceCombo().SelectedIndex() > 0)
+            {
+                auto const selected = CatalogSearchSourceCombo().SelectedItem().try_as<ComboBoxItem>();
+                if (selected && selected.Tag()) selected_source_id = Utf8(unbox_value<hstring>(selected.Tag()));
+            }
             m_updating_catalogs = true;
             m_catalogs.clear();
             CatalogSourcesList().Items().Clear();
             CatalogSearchSourceCombo().Items().Clear();
             ComboBoxItem all_catalogs;
             all_catalogs.Content(winrt::box_value(Text(L"AllCatalogsOption.Content")));
-            all_catalogs.Tag(box_value(L""));
             CatalogSearchSourceCombo().Items().Append(all_catalogs);
 
             auto const response = m_core->Request(MakeCommand(L"list-catalogs")).GetObject();

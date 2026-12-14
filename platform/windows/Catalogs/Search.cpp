@@ -106,7 +106,8 @@ namespace winrt::WaypointWindows::implementation
         }
         auto const query = Utf8(CatalogSearchBox().Text());
         std::optional<std::string> source_id;
-        if (auto const selected = CatalogSearchSourceCombo().SelectedItem().try_as<ComboBoxItem>())
+        if (auto const selected = CatalogSearchSourceCombo().SelectedItem().try_as<ComboBoxItem>();
+            selected && selected.Tag())
         {
             auto const selected_id = Utf8(unbox_value<hstring>(selected.Tag()));
             if (!selected_id.empty())

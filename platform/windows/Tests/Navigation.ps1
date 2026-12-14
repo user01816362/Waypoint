@@ -10,7 +10,13 @@ try {
             [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
         for ($i = 0; $i -lt 100; $i++) {
             $app.Refresh()
-            if ($app.HasExited) { Get-Content $log | Write-Host; throw "Waypoint exited with code $($app.ExitCode)" }
+            if ($app.HasExited) {
+                $app.WaitForExit()
+                Get-Content $log | Write-Host
+                Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1001; StartTime=(Get-Date).AddMinutes(-2)} -ErrorAction SilentlyContinue |
+                    Where-Object Message -Match 'Waypoint.exe' | Select-Object -ExpandProperty Message | Write-Host
+                throw "Waypoint exited while waiting for $id"
+            }
             if ($app.MainWindowHandle -ne [IntPtr]::Zero) {
                 try {
                     $root = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
@@ -36,9 +42,11 @@ try {
     }
     [xml]$strings = Get-Content 'platform/windows/Strings/en-US/Resources.resw' -Raw
     foreach ($page in 'Profiles','Mods','Configuration','Activity','Settings','Library') {
+        Write-Host "Opening $page"
         Use-WaypointElement "Nav$page"
         $title = $strings.SelectSingleNode("//data[@name='${page}Heading']/value").InnerText
         Use-WaypointElement 'CurrentPageTitle' $title
+        if (Select-String -Path $log -Pattern 'Navigation to .* failed') { throw (Get-Content $log -Raw) }
         Write-Host "Verified $page"
     }
 } finally {

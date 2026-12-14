@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "WindowSupport.h"
+#include <cstdio>
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -265,7 +266,17 @@ namespace winrt::WaypointWindows::implementation
             ResolveUnsavedConfigurationNavigationAsync(page);
             co_return;
         }
-        m_current_navigation_item = item;
-        ShowPage(page);
+        try
+        {
+            ShowPage(page);
+            m_current_navigation_item = item;
+        }
+        catch (hresult_error const& error)
+        {
+            std::fwprintf(stderr, L"Navigation to %ls failed (0x%08X) %ls\n", page.c_str(),
+                static_cast<unsigned int>(error.code().value), error.message().c_str());
+            std::fflush(stderr);
+            ReportFailure(error);
+        }
     }
 }
