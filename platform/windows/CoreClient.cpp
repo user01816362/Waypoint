@@ -201,7 +201,10 @@ IJsonValue CoreClient::Request(JsonObject const& command) const
     if (!response.GetNamedBoolean(L"success", false))
     {
         auto const error = response.GetNamedObject(L"error", nullptr);
-        auto const message = error ? error.GetNamedString(L"message", winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheManagerRequestFailed")) : winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheManagerRequestFailed");
+        auto const code = error ? error.GetNamedString(L"code", L"operation_failed") : hstring(L"operation_failed");
+        auto resources = winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader();
+        auto message = resources.GetString(hstring(L"ManagerError_") + code);
+        if (message.empty()) message = resources.GetString(L"ErrorTheManagerRequestFailed");
         throw hresult_error(E_FAIL, message);
     }
     return response.GetNamedValue(L"result", JsonValue::CreateNullValue());

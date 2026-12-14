@@ -4,6 +4,7 @@
 //! must consume the staged package through its own explicit install contract.
 
 mod commit;
+mod configuration;
 mod extraction;
 mod metadata;
 mod ownership;

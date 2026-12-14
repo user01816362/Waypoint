@@ -388,6 +388,7 @@ namespace winrt::WaypointWindows::implementation
         try
         {
             auto const result = m_core->Request(command).GetObject();
+            if (clear_override) config_json = Utf8(result.GetNamedString(L"config_json"));
             auto const returned_profile = Utf8(result.GetNamedString(L"profile_id", L""));
             auto const returned_package = Utf8(result.GetNamedString(L"package_id", L""));
             auto const raw_revision = result.GetNamedNumber(L"revision", -1.0);
@@ -450,7 +451,7 @@ namespace winrt::WaypointWindows::implementation
         m_profile_mods_revision = new_revision;
         m_configuration_revision = new_revision;
         m_configuration_has_override = !clear_override;
-        m_configuration_baseline_json = clear_override ? "{}" : config_json;
+        m_configuration_baseline_json = config_json;
         m_configuration_size_valid = true;
         m_configuration_stale = false;
         m_configuration_dirty = false;
@@ -474,7 +475,7 @@ namespace winrt::WaypointWindows::implementation
         if (clear_override)
         {
             m_updating_configuration_editor = true;
-            ConfigurationJsonEditor().Text(L"{}");
+            ConfigurationJsonEditor().Text(FromUtf8(m_configuration_baseline_json));
             m_updating_configuration_editor = false;
         }
         m_updating_configuration_list = true;

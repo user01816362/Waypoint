@@ -77,13 +77,13 @@ Apple documents [SwiftUI layout direction](https://developer.apple.com/documenta
 
 Gettext uses process-global locale and text-domain state. Waypoint binds one domain at process startup and follows the operating-system locale; a runtime language switch or simultaneous per-window locales are not supported. Restart Waypoint after changing the system locale. The settings schema’s `locale` value remains `system` rather than being rewritten to English.
 
-The shared Rust FFI currently returns human-readable English error messages with coarse error codes. The Linux shell keeps those messages intact because matching/translating error prose would be brittle and could hide recovery detail. Full shell-localized operation errors require stable, specific error codes and structured arguments from the shared core. Operating-system error details supplied by `std::io::Error` may also remain in the host’s language, while the surrounding Waypoint message is translated.
+Linux uses the manager error code to select a gettext message. The raw diagnostic stays in the Rust response for diagnostic tools. The bridge still classifies several legacy errors from English text, so test the code mapping when changing existing messages.
 
 ## Current macOS scope and known boundary
 
 The macOS shell externalizes its visible labels, help text, accessibility labels, and shell-owned status and error messages into `Localizable.strings`. The English resource is the default locale. The shell follows the operating-system locale; an in-app language selector is not implemented.
 
-The current Rust FFI response includes a stable error code and a human-readable message, but operation failures currently share a coarse code. The shell preserves that core-provided detail so it does not hide recovery context. Translating those messages correctly requires the shared core to return sufficiently specific stable codes plus structured arguments; do not translate error text by matching English sentences.
+The Mac bridge uses `manager.error.<code>` keys and Windows uses `ManagerError_<code>`. All three shells provide a localized fallback for unclassified failures. Run `python3 .github/scripts/check_error_resources.py` to check coverage of the manager codes in the English source resources.
 
 ## Sources
 

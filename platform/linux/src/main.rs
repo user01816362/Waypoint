@@ -1,5 +1,6 @@
 mod activity;
 mod dialogs;
+mod errors;
 mod navigation;
 mod profiles;
 mod settings;
@@ -84,18 +85,20 @@ const APP_ID: &str = "com.waypoint.manager";
 const GETTEXT_DOMAIN: &str = "waypoint";
 const MAX_PROFILE_ARCHIVE_BYTES: u64 = 8 * 1024 * 1024;
 const NAVIGATION_SHORTCUT_ACTIONS: [(&str, &str); 6] = [
-    ("open-library", "Library"),
-    ("open-profiles", "Profiles"),
-    ("open-mods", "Mods"),
-    ("open-configuration", "Configuration"),
-    ("open-activity", "Activity"),
-    ("open-settings", "Settings"),
+    ("open-library", "library"),
+    ("open-profiles", "profiles"),
+    ("open-mods", "mods"),
+    ("open-configuration", "configuration"),
+    ("open-activity", "activity"),
+    ("open-settings", "settings"),
 ];
 
 fn main() -> gtk::glib::ExitCode {
     initialize_translations();
     let application = adw::Application::builder().application_id(APP_ID).build();
-    application.connect_activate(build_window);
+    application.connect_activate(|application| {
+        build_window(application);
+    });
     application.run()
 }
 
@@ -125,7 +128,7 @@ fn initialize_translations() {
     }
 }
 
-fn build_window(application: &adw::Application) {
+fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack) {
     let window = ApplicationWindow::builder()
         .application(application)
         .title("Waypoint")
@@ -187,18 +190,17 @@ fn build_window(application: &adw::Application) {
     sidebar.connect_activated(move |_| split_view_for_activation.set_show_content(true));
 
     let split_view_for_navigation = split_view.clone();
-    let stack_for_title = stack.clone();
     let content_page_for_title = content_page.clone();
-    stack.connect_visible_child_name_notify(move |_| {
-        synchronize_navigation_state(
-            &stack_for_title,
-            &content_page_for_title,
-            &split_view_for_navigation,
-        );
+    stack.connect_visible_child_name_notify(move |stack| {
+        synchronize_navigation_state(stack, &content_page_for_title, &split_view_for_navigation);
     });
     split_view.set_show_content(true);
 
-    let manager = data_directory().and_then(ManagerClient::open);
+    let manager = data_directory().and_then(|path| {
+        ManagerClient::open(path)
+            .map(|client| client.localized(errors::message))
+            .map_err(|_| errors::message("manager_busy"))
+    });
     let navigation_enabled = Rc::new(Cell::new(true));
     library::add_library_page(&stack, manager.clone(), &window);
     add_profiles_page(&stack, manager.clone(), &window);
@@ -241,6 +243,7 @@ fn build_window(application: &adw::Application) {
 
     window.set_content(Some(&split_view));
     window.present();
+    (window, stack)
 }
 
 fn synchronize_navigation_state(

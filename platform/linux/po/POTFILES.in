@@ -12,6 +12,7 @@ src/configuration/fields.rs
 src/configuration/mod.rs
 src/configuration/profiles.rs
 src/dialogs.rs
+src/errors.rs
 src/library/actions.rs
 src/library/cards.rs
 src/library/installations.rs

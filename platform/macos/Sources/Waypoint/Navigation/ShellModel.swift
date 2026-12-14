@@ -182,11 +182,11 @@ final class ShellModel {
 
     var automaticUpdateStagingEnabled: Bool { savedDownloadUpdates }
 
-    init() {
+    init(checkAtStartup: Bool = true) {
         do {
             bridge = try CoreBridge()
             refresh()
-            if didLoadSavedSettings && checkForUpdates {
+            if checkAtStartup && didLoadSavedSettings && checkForUpdates {
                 checkAppUpdate(saveCurrentSettings: false, allowAutomaticStaging: true)
             }
         } catch {

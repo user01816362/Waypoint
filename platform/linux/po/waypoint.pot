@@ -2563,3 +2563,90 @@ msgstr ""
 
 msgid "Installation details"
 msgstr ""
+
+msgid "Waypoint could not read the request. Check your entries and try again."
+msgstr ""
+
+msgid "The app and manager versions do not match. Reinstall the same release."
+msgstr ""
+
+msgid "Waypoint could not process the response. Restart the app and try again."
+msgstr ""
+
+msgid "The manager is unavailable. Restart Waypoint and try again."
+msgstr ""
+
+msgid "This operation exceeds the size limit. Select fewer items and try again."
+msgstr ""
+
+msgid "The package settings definition is invalid or has changed. Check the package files."
+msgstr ""
+
+msgid "Check the required fields, types, limits and allowed values in waypoint.config.json."
+msgstr ""
+
+msgid "Enter a profile name with 1 to 80 visible characters."
+msgstr ""
+
+msgid "The files failed verification. Review the source and download a fresh copy."
+msgstr ""
+
+msgid "A different copy of this package version is already stored. Check its source."
+msgstr ""
+
+msgid "Enable this catalog in Sources and try again."
+msgstr ""
+
+msgid "The game folder is unavailable. Reconnect the drive or choose another installation."
+msgstr ""
+
+msgid "Open Manage Mods for a game before importing a package."
+msgstr ""
+
+msgid "Enter a version without spaces or path separators."
+msgstr ""
+
+msgid "Check the JSON syntax, value types and configuration size."
+msgstr ""
+
+msgid "Install and enable the required dependencies first."
+msgstr ""
+
+msgid "Another enabled mod needs this package. Disable the dependent mod first."
+msgstr ""
+
+msgid "The selection or reviewed data changed. Refresh and review the operation again."
+msgstr ""
+
+msgid "A profile with this name already exists. Choose another name."
+msgstr ""
+
+msgid "Review and confirm the changes before continuing."
+msgstr ""
+
+msgid "Check the archive format, contents and size before importing again."
+msgstr ""
+
+msgid "This mod ID belongs to another source in the profile. Review the installed mod first."
+msgstr ""
+
+msgid "Clear the pinned version before choosing another release."
+msgstr ""
+
+msgid "Resume updates for this version before installing it."
+msgstr ""
+
+msgid "Check the catalog source and refresh its package data."
+msgstr ""
+
+msgid "Check the profile and its storage location, then refresh."
+msgstr ""
+
+msgid "Check the package files and available space, then review Activity."
+msgstr ""
+
+msgid "Check your connection and update channel, then try again."
+msgstr ""
+
+msgid "Waypoint could not complete this action. Review Activity for details."
+msgstr ""

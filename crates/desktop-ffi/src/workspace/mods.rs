@@ -19,9 +19,18 @@ impl CoreState {
         for (package_id, entry) in &profile.mods {
             let source = serde_json::to_value(&entry.source).map_err(|error| error.to_string())?;
             let update_candidate = update_candidates.get(package_id);
+            let defaults = if profile.mod_config.contains_key(package_id) {
+                None
+            } else {
+                self.package_schema(package_id, &entry.version)
+                    .ok()
+                    .flatten()
+                    .map(|schema| schema.defaults())
+            };
             let config_json = profile
                 .mod_config
                 .get(package_id)
+                .or(defaults.as_ref())
                 .map(serde_json::to_string_pretty)
                 .transpose()
                 .map_err(|_| "package configuration cannot be encoded".to_owned())?
@@ -59,6 +68,13 @@ impl CoreState {
         let config: Value = serde_json::from_str(&config_json)
             .map_err(|error| format!("package configuration is not valid JSON: {error}"))?;
         let mut profile = self.profile_for_update(&profile_id, expected_revision)?;
+        let entry = profile
+            .mods
+            .get(&package_id)
+            .ok_or("package is not present in the selected profile")?;
+        if let Some(schema) = self.package_schema(&package_id, &entry.version)? {
+            schema.validate(&config)?;
+        }
         if profile.mod_config.get(&package_id) == Some(&config) {
             return Ok(json!({
                 "profile_id": profile_id,
@@ -89,26 +105,26 @@ impl CoreState {
         expected_revision: u64,
     ) -> Result<Value, String> {
         let mut profile = self.profile_for_update(&profile_id, expected_revision)?;
-        if !profile.mods.contains_key(&package_id) {
-            return Err("package is not present in the selected profile".to_owned());
-        }
-        if !profile.mod_config.contains_key(&package_id) {
-            return Ok(json!({
-                "profile_id": profile_id,
-                "revision": expected_revision,
-                "package_id": package_id,
-                "has_config_override": false
-            }));
-        }
-        profile.mod_config.remove(&package_id);
-        let revision = self
-            .profiles
-            .save(profile, expected_revision)
-            .map_err(|error| error.to_string())?;
+        let entry = profile
+            .mods
+            .get(&package_id)
+            .ok_or("package is not present in the selected profile")?;
+        let defaults = self
+            .package_schema(&package_id, &entry.version)?
+            .map(|schema| schema.defaults())
+            .unwrap_or_else(|| json!({}));
+        let revision = if profile.mod_config.remove(&package_id).is_some() {
+            self.profiles
+                .save(profile, expected_revision)
+                .map_err(|error| error.to_string())?
+        } else {
+            expected_revision
+        };
         Ok(json!({
             "profile_id": profile_id,
             "revision": revision,
             "package_id": package_id,
+            "config_json": defaults.to_string(),
             "has_config_override": false
         }))
     }

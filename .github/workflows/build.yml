@@ -52,7 +52,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Validate Markdown links and compatibility data
-        run: python3 .github/scripts/check_docs.py
+        run: |
+          python3 .github/scripts/check_docs.py
+          python3 .github/scripts/check_error_resources.py
       - uses: actions/cache@v6
         id: gettext-cache
         with:
@@ -280,7 +282,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install --yes build-essential pkg-config libgtk-4-dev libadwaita-1-dev
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes build-essential pkg-config libgtk-4-dev libadwaita-1-dev xvfb xauth dbus-daemon
       - name: Install Linux package and localization tools
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         run: |
@@ -373,6 +375,15 @@ jobs:
       - name: Check GTK 4 desktop shell
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && runner.os == 'Linux' }}
         run: cargo clippy --keep-going --locked -p waypoint-linux-shell --features native-ui --all-targets --target "${{ matrix.target }}" -- -D warnings
+      - name: Exercise native GTK navigation
+        if: runner.os == 'Linux'
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+          GTK_A11Y: none
+        run: |
+          export XDG_DATA_HOME="$(mktemp -d)"
+          dbus-run-session -- xvfb-run -a cargo test --locked -p waypoint-linux-shell --features native-ui --bin waypoint --target "${{ matrix.target }}" -- --test-threads=1
       - name: Build release artifacts
         env:
           WAYPOINT_BUILD_RUN_NUMBER: ${{ needs.release-preflight.outputs.publish_packages == 'true' && github.run_number || '' }}
@@ -421,6 +432,10 @@ jobs:
             /p:AppxPackage=false /p:WindowsPackageType=None `
             "/p:WaypointRustLibrary=$rustLibrary"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise WinUI navigation through UI Automation
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./platform/windows/Tests/Navigation.ps1
       - name: Build GTK 4 desktop shell
         if: runner.os == 'Linux'
         env:
@@ -431,6 +446,13 @@ jobs:
         env:
           WAYPOINT_RUST_LIB_DIR: ${{ github.workspace }}/target/${{ matrix.target }}/release
         run: swift build --package-path platform --configuration release
+      - name: Exercise SwiftUI navigation with a hosted window
+        if: runner.os == 'macOS'
+        env:
+          WAYPOINT_RUST_LIB_DIR: ${{ github.workspace }}/target/${{ matrix.target }}/release
+        run: |
+          export DYLD_LIBRARY_PATH="$WAYPOINT_RUST_LIB_DIR"
+          swift test --package-path platform --configuration release -Xlinker -L -Xlinker "$WAYPOINT_RUST_LIB_DIR"
       - name: Build unsigned MSIX for testing
         if: runner.os == 'Windows' && needs.release-preflight.outputs.publish_packages == 'true'
         shell: pwsh

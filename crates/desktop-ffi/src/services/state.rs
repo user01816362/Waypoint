@@ -30,6 +30,9 @@ impl CoreState {
         let onboarding_path = root.join("onboarding.json");
         let onboarding = load_onboarding(&onboarding_path)?;
         Ok(Self {
+            packages: Arc::new(
+                PackageStore::open(root.join("packages")).map_err(|error| error.to_string())?,
+            ),
             root,
             profiles,
             settings,

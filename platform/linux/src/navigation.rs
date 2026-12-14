@@ -162,3 +162,33 @@ pub(super) fn shortcut_hint(modifiers: &[String], key: &str) -> String {
         .collect::<Vec<_>>();
     format!("{}{}", labels.join("+"), key.to_ascii_uppercase())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_navigation_opens_every_destination() {
+        adw::init().expect("GTK display");
+        let application = adw::Application::builder()
+            .application_id("com.waypoint.NavigationTest")
+            .build();
+        application
+            .register(None::<&gtk::gio::Cancellable>)
+            .unwrap();
+        let (window, stack) = build_window(&application);
+        assert_eq!(stack.visible_child_name().as_deref(), Some("library"));
+        for (action, page) in NAVIGATION_SHORTCUT_ACTIONS.iter().rev().copied() {
+            window
+                .lookup_action(action)
+                .expect("registered navigation action")
+                .activate(None);
+            assert_eq!(
+                stack.visible_child_name().as_deref(),
+                Some(page),
+                "{action}"
+            );
+        }
+        window.close();
+    }
+}

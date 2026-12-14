@@ -69,7 +69,10 @@ final class CoreBridge: @unchecked Sendable {
             return result
         }
         let error = response["error"] as? [String: Any]
-        throw CoreBridgeError.requestFailed(error?["message"] as? String ?? waypointString("error.request_failed"))
+        let code = error?["code"] as? String ?? "operation_failed"
+        let key = "manager.error.\(code)"
+        let text = waypointString(key)
+        throw CoreBridgeError.requestFailed(text == key ? waypointString("error.request_failed") : text)
     }
 
 }

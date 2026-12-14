@@ -21,3 +21,22 @@ Waypoint keeps verified downloads in its data folder. Installation is manual. Ke
 ## Recover from an interrupted operation
 
 Open Activity and refresh recovery items. Review the listed files before restoring or discarding a pending operation. Preview diagnostics before exporting a support bundle.
+
+## Edit package settings
+
+Use **Configuration → Edit fields** for switches, numbers and text. Nested names use slash-separated paths and arrays use zero-based positions. A literal slash appears as `~1` and a tilde as `~0`. Edit the full JSON document for larger configurations. The form supports 64 editable values and up to eight levels. Clearing a profile override restores the package defaults, or an empty object if the package has none.
+
+Package authors can include a UTF-8 file named `waypoint.config.json` at the root of their archive. Waypoint checks this file against the stored ownership record. The file must fit in 64 KiB. This example declares three required settings.
+
+```json
+{
+  "schema_version": 1,
+  "fields": {
+    "showLabels": { "default": true },
+    "scale": { "default": 1, "minimum": 0.5, "maximum": 2 },
+    "layout": { "default": "compact", "choices": ["compact", "wide"] }
+  }
+}
+```
+
+Version 1 supports 1–64 top-level fields with boolean, number or string defaults. Numeric limits are inclusive and choices are case-sensitive. Additional JSON keys are preserved. Saving a profile validates the full document. A schema does not enable in-game loading or live configuration changes.

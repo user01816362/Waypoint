@@ -564,3 +564,58 @@ fn sample_catalog_index(catalog_id: CatalogId) -> CatalogIndex {
         ],
     }
 }
+
+#[test]
+fn package_schema_drives_defaults_validation_and_reset() {
+    use std::io::Write as _;
+    let root = test_root("settings-schema");
+    fs::create_dir_all(&root).unwrap();
+    let file = root.join("settings.zip");
+    let mut archive = ZipWriter::new(fs::File::create(&file).unwrap());
+    archive
+        .start_file(
+            "waypoint.config.json",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
+    archive
+        .write_all(
+            br#"{"schema_version":1,"fields":{"level":{"default":2,"minimum":0,"maximum":5}}}"#,
+        )
+        .unwrap();
+    drop(archive.finish().unwrap());
+
+    let client = ManagerClient::open(root.join("data"))
+        .unwrap()
+        .localized(|code| code.to_owned());
+    client
+        .request(json!({"type":"create-profile","name":"Demo"}))
+        .unwrap();
+    let review = client
+        .request(json!({"type":"review-local-package","archive_path":file}))
+        .unwrap();
+    client.request(json!({"type":"import-local-package","review_id":review["review_id"],
+        "profile_id":"demo","package_id":"example","version":"1.0.0","expected_revision":1,"confirmed":true})).unwrap();
+    let list = || {
+        client
+            .request(json!({"type":"list-profile-mods","profile_id":"demo"}))
+            .unwrap()
+    };
+    let read = || {
+        serde_json::from_str::<Value>(list()["mods"][0]["config_json"].as_str().unwrap()).unwrap()
+    };
+    assert_eq!(read(), json!({"level":2}));
+    let save = |level| {
+        client.request(
+            json!({"type":"set-profile-mod-config","profile_id":"demo","package_id":"example",
+        "expected_revision":2,"config_json":json!({"level":level,"extra":[true]}).to_string()}),
+        )
+    };
+    assert_eq!(save(6).unwrap_err(), "schema_value");
+    assert_eq!(save(4).unwrap()["revision"], 3);
+    assert_eq!(read(), json!({"level":4,"extra":[true]}));
+    client.request(json!({"type":"clear-profile-mod-config","profile_id":"demo","package_id":"example","expected_revision":3})).unwrap();
+    assert_eq!(read(), json!({"level":2}));
+    drop(client);
+    fs::remove_dir_all(root).unwrap();
+}

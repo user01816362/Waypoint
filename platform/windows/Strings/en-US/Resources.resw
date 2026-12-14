@@ -881,4 +881,33 @@
   <data name="DropOneMod" xml:space="preserve"><value>Drop one local mod on the active profile.</value></data>
   <data name="ModEnabledLabel" xml:space="preserve"><value>Enabled in profile</value></data>
   <data name="ClearActivityButton.Content" xml:space="preserve"><value>Clear recent activity</value></data>
+  <data name="ManagerError_invalid_request" xml:space="preserve"><value>Waypoint could not read the request. Check your entries and try again.</value></data>
+  <data name="ManagerError_unsupported_request" xml:space="preserve"><value>The app and manager versions do not match. Reinstall the same release.</value></data>
+  <data name="ManagerError_internal_error" xml:space="preserve"><value>Waypoint could not process the response. Restart the app and try again.</value></data>
+  <data name="ManagerError_manager_busy" xml:space="preserve"><value>The manager is unavailable. Restart Waypoint and try again.</value></data>
+  <data name="ManagerError_response_too_large" xml:space="preserve"><value>This operation exceeds the size limit. Select fewer items and try again.</value></data>
+  <data name="ManagerError_schema_invalid" xml:space="preserve"><value>The package settings definition is invalid or has changed. Check the package files.</value></data>
+  <data name="ManagerError_schema_value" xml:space="preserve"><value>Check the required fields, types, limits and allowed values in waypoint.config.json.</value></data>
+  <data name="ManagerError_profile_name" xml:space="preserve"><value>Enter a profile name with 1 to 80 visible characters.</value></data>
+  <data name="ManagerError_integrity" xml:space="preserve"><value>The files failed verification. Review the source and download a fresh copy.</value></data>
+  <data name="ManagerError_package_exists" xml:space="preserve"><value>A different copy of this package version is already stored. Check its source.</value></data>
+  <data name="ManagerError_catalog_disabled" xml:space="preserve"><value>Enable this catalog in Sources and try again.</value></data>
+  <data name="ManagerError_installation_missing" xml:space="preserve"><value>The game folder is unavailable. Reconnect the drive or choose another installation.</value></data>
+  <data name="ManagerError_profile_required" xml:space="preserve"><value>Open Manage Mods for a game before importing a package.</value></data>
+  <data name="ManagerError_invalid_version" xml:space="preserve"><value>Enter a version without spaces or path separators.</value></data>
+  <data name="ManagerError_config_invalid" xml:space="preserve"><value>Check the JSON syntax, value types and configuration size.</value></data>
+  <data name="ManagerError_dependency_required" xml:space="preserve"><value>Install and enable the required dependencies first.</value></data>
+  <data name="ManagerError_dependent" xml:space="preserve"><value>Another enabled mod needs this package. Disable the dependent mod first.</value></data>
+  <data name="ManagerError_review_changed" xml:space="preserve"><value>The selection or reviewed data changed. Refresh and review the operation again.</value></data>
+  <data name="ManagerError_profile_exists" xml:space="preserve"><value>A profile with this name already exists. Choose another name.</value></data>
+  <data name="ManagerError_confirmation" xml:space="preserve"><value>Review and confirm the changes before continuing.</value></data>
+  <data name="ManagerError_archive_invalid" xml:space="preserve"><value>Check the archive format, contents and size before importing again.</value></data>
+  <data name="ManagerError_source_conflict" xml:space="preserve"><value>This mod ID belongs to another source in the profile. Review the installed mod first.</value></data>
+  <data name="ManagerError_pinned" xml:space="preserve"><value>Clear the pinned version before choosing another release.</value></data>
+  <data name="ManagerError_ignored" xml:space="preserve"><value>Resume updates for this version before installing it.</value></data>
+  <data name="ManagerError_catalog_error" xml:space="preserve"><value>Check the catalog source and refresh its package data.</value></data>
+  <data name="ManagerError_profile_error" xml:space="preserve"><value>Check the profile and its storage location, then refresh.</value></data>
+  <data name="ManagerError_package_error" xml:space="preserve"><value>Check the package files and available space, then review Activity.</value></data>
+  <data name="ManagerError_update_error" xml:space="preserve"><value>Check your connection and update channel, then try again.</value></data>
+  <data name="ManagerError_operation_failed" xml:space="preserve"><value>Waypoint could not complete this action. Review Activity for details.</value></data>
 </root>

@@ -97,6 +97,7 @@ static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_PACKAGE_REVIEW_ID: AtomicU64 = AtomicU64::new(1);
 
 struct CoreState {
+    packages: Arc<PackageStore>,
     root: PathBuf,
     profiles: FileProfileStore,
     settings: SettingsStore,
@@ -188,7 +189,7 @@ struct ReviewedCatalogInstallPlan<'a> {
 pub struct CoreHandle {
     transfers: transfers::Transfers,
     state: Mutex<CoreState>,
-    packages: PackageStore,
+    packages: Arc<PackageStore>,
     package_imports: Mutex<()>,
     refreshing_catalogs: Mutex<BTreeSet<CatalogId>>,
 }
@@ -209,8 +210,7 @@ impl Drop for CatalogRefreshPermit<'_> {
 impl CoreHandle {
     fn open(data_directory: PathBuf) -> Result<Self, String> {
         let state = CoreState::open(data_directory)?;
-        let packages =
-            PackageStore::open(state.root.join("packages")).map_err(|error| error.to_string())?;
+        let packages = Arc::clone(&state.packages);
         Ok(Self {
             transfers: transfers::Transfers::default(),
             state: Mutex::new(state),
@@ -252,13 +252,27 @@ impl CoreHandle {
 #[derive(Clone)]
 pub struct ManagerClient {
     core: Arc<CoreHandle>,
+    translate: Option<fn(&str) -> String>,
 }
 
 impl ManagerClient {
     pub fn open(data_directory: impl Into<PathBuf>) -> Result<Self, String> {
         Ok(Self {
             core: Arc::new(CoreHandle::open(data_directory.into())?),
+            translate: None,
         })
+    }
+
+    pub fn localized(mut self, translate: fn(&str) -> String) -> Self {
+        self.translate = Some(translate);
+        self
+    }
+
+    fn error(&self, code: &str, detail: &str) -> String {
+        match self.translate {
+            Some(translate) => translate(code),
+            None => detail.to_owned(),
+        }
     }
 
     pub fn request(&self, command: Value) -> Result<Value, String> {
@@ -268,22 +282,30 @@ impl ManagerClient {
             "request_id": format!("rust-{request_id}"),
             "command": command
         });
-        let bytes =
-            serde_json::to_vec(&request).map_err(|_| "cannot encode manager request".to_owned())?;
+        let bytes = serde_json::to_vec(&request)
+            .map_err(|_| self.error("invalid_request", "cannot encode manager request"))?;
         if bytes.len() > MAX_REQUEST_BYTES {
-            return Err("manager request exceeds the supported size".to_owned());
+            return Err(self.error(
+                "response_too_large",
+                "manager request exceeds the supported size",
+            ));
         }
         let response = dispatch_core(&self.core, &bytes);
         let response: Value = serde_json::from_slice(&response)
-            .map_err(|_| "manager returned an invalid response".to_owned())?;
+            .map_err(|_| self.error("internal_error", "manager returned an invalid response"))?;
         if response.get("success").and_then(Value::as_bool) == Some(true) {
             return Ok(response.get("result").cloned().unwrap_or(Value::Null));
         }
-        Err(response
-            .pointer("/error/message")
-            .and_then(Value::as_str)
-            .unwrap_or("manager request failed")
-            .to_owned())
+        Err(self.error(
+            response
+                .pointer("/error/code")
+                .and_then(Value::as_str)
+                .unwrap_or("operation_failed"),
+            response
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("manager request failed"),
+        ))
     }
 }
 
@@ -402,7 +424,12 @@ fn encode_operation_error(request_id: String, message: String) -> Vec<u8> {
     })
 }
 
-fn encode_response(response: Response) -> Vec<u8> {
+fn encode_response(mut response: Response) -> Vec<u8> {
+    if let Some(error) = &mut response.error {
+        if error.code == "operation_failed" {
+            error.code = protocol::errors::presentation_code(&error.message);
+        }
+    }
     match serde_json::to_vec(&response) {
         Ok(bytes) if bytes.len() <= MAX_RESPONSE_BYTES => bytes,
         _ => {

@@ -13,6 +13,11 @@ let package = Package(
         .executable(name: "Waypoint", targets: ["Waypoint"]),
     ],
     targets: [
+        .testTarget(
+            name: "WaypointTests",
+            dependencies: ["Waypoint"],
+            path: "macos/Tests"
+        ),
         .systemLibrary(name: "WaypointCore", path: "include"),
         .executableTarget(
             name: "Waypoint",

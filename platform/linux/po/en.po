@@ -2814,3 +2814,90 @@ msgstr "Version {detail}"
 
 msgid "Installation details"
 msgstr "Installation details"
+
+msgid "Waypoint could not read the request. Check your entries and try again."
+msgstr "Waypoint could not read the request. Check your entries and try again."
+
+msgid "The app and manager versions do not match. Reinstall the same release."
+msgstr "The app and manager versions do not match. Reinstall the same release."
+
+msgid "Waypoint could not process the response. Restart the app and try again."
+msgstr "Waypoint could not process the response. Restart the app and try again."
+
+msgid "The manager is unavailable. Restart Waypoint and try again."
+msgstr "The manager is unavailable. Restart Waypoint and try again."
+
+msgid "This operation exceeds the size limit. Select fewer items and try again."
+msgstr "This operation exceeds the size limit. Select fewer items and try again."
+
+msgid "The package settings definition is invalid or has changed. Check the package files."
+msgstr "The package settings definition is invalid or has changed. Check the package files."
+
+msgid "Check the required fields, types, limits and allowed values in waypoint.config.json."
+msgstr "Check the required fields, types, limits and allowed values in waypoint.config.json."
+
+msgid "Enter a profile name with 1 to 80 visible characters."
+msgstr "Enter a profile name with 1 to 80 visible characters."
+
+msgid "The files failed verification. Review the source and download a fresh copy."
+msgstr "The files failed verification. Review the source and download a fresh copy."
+
+msgid "A different copy of this package version is already stored. Check its source."
+msgstr "A different copy of this package version is already stored. Check its source."
+
+msgid "Enable this catalog in Sources and try again."
+msgstr "Enable this catalog in Sources and try again."
+
+msgid "The game folder is unavailable. Reconnect the drive or choose another installation."
+msgstr "The game folder is unavailable. Reconnect the drive or choose another installation."
+
+msgid "Open Manage Mods for a game before importing a package."
+msgstr "Open Manage Mods for a game before importing a package."
+
+msgid "Enter a version without spaces or path separators."
+msgstr "Enter a version without spaces or path separators."
+
+msgid "Check the JSON syntax, value types and configuration size."
+msgstr "Check the JSON syntax, value types and configuration size."
+
+msgid "Install and enable the required dependencies first."
+msgstr "Install and enable the required dependencies first."
+
+msgid "Another enabled mod needs this package. Disable the dependent mod first."
+msgstr "Another enabled mod needs this package. Disable the dependent mod first."
+
+msgid "The selection or reviewed data changed. Refresh and review the operation again."
+msgstr "The selection or reviewed data changed. Refresh and review the operation again."
+
+msgid "A profile with this name already exists. Choose another name."
+msgstr "A profile with this name already exists. Choose another name."
+
+msgid "Review and confirm the changes before continuing."
+msgstr "Review and confirm the changes before continuing."
+
+msgid "Check the archive format, contents and size before importing again."
+msgstr "Check the archive format, contents and size before importing again."
+
+msgid "This mod ID belongs to another source in the profile. Review the installed mod first."
+msgstr "This mod ID belongs to another source in the profile. Review the installed mod first."
+
+msgid "Clear the pinned version before choosing another release."
+msgstr "Clear the pinned version before choosing another release."
+
+msgid "Resume updates for this version before installing it."
+msgstr "Resume updates for this version before installing it."
+
+msgid "Check the catalog source and refresh its package data."
+msgstr "Check the catalog source and refresh its package data."
+
+msgid "Check the profile and its storage location, then refresh."
+msgstr "Check the profile and its storage location, then refresh."
+
+msgid "Check the package files and available space, then review Activity."
+msgstr "Check the package files and available space, then review Activity."
+
+msgid "Check your connection and update channel, then try again."
+msgstr "Check your connection and update channel, then try again."
+
+msgid "Waypoint could not complete this action. Review Activity for details."
+msgstr "Waypoint could not complete this action. Review Activity for details."
