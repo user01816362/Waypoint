@@ -4,13 +4,25 @@
 //! must consume the staged package through its own explicit install contract.
 
 mod commit;
+mod config_files;
 mod configuration;
+mod conflicts;
+mod deploy;
 mod extraction;
 mod metadata;
 mod ownership;
 mod recovery;
 mod staging;
 mod zip_validation;
+
+pub use config_files::{
+    ConfigFileEntry, ConfigValueKind, ParsedConfigFile, apply_cfg_ini_edits, parse_cfg_ini,
+};
+pub use conflicts::ProfileFileConflict;
+pub use deploy::{
+    DeploymentBackup, DeploymentEngine, DeploymentFile, DeploymentJournal, DeploymentPhase,
+    DeploymentPlan, DeploymentVerification, RestoreOutcome,
+};
 
 use extraction::create_directory_tree;
 use extraction::extract_archive;

@@ -4,10 +4,13 @@ mod conflicts;
 mod management;
 mod revisions;
 mod selection;
+mod share_code;
 mod storage;
 mod sync;
 mod sync_files;
 mod transfer;
+
+pub use share_code::{MAX_SHARE_CODE_BYTES, MAX_SHARE_CODE_DECOMPRESSED_BYTES, SHARE_CODE_PREFIX};
 
 use conflicts::new_sync_archive;
 use conflicts::pending_shared_branches;
@@ -121,6 +124,14 @@ impl ImportPreview {
 
     pub fn source_target(&self) -> &ProfileTarget {
         &self.source_target
+    }
+
+    pub fn with_target(mut self, target: ProfileTarget) -> Result<Self, ProfileStoreError> {
+        target.validate()?;
+        self.profile.target = target;
+        self.profile.schema_version = PROFILE_SCHEMA_VERSION;
+        self.profile.validate()?;
+        Ok(self)
     }
 }
 

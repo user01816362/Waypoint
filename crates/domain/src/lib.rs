@@ -4,7 +4,7 @@ pub mod fs_atomic;
 pub use fs_atomic::sha256_eq;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fmt,
     str::FromStr,
 };
@@ -280,6 +280,91 @@ pub struct Profile {
     pub assets: Vec<ProfileAsset>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModTogglePreview {
+    pub package_id: PackageId,
+    pub target_enabled: bool,
+    pub already_in_state: bool,
+    pub dependencies_to_enable: Vec<PackageId>,
+    pub missing_dependencies: Vec<PackageId>,
+    pub dependants_to_disable: Vec<PackageId>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BulkToggleResult {
+    pub enabled: bool,
+    pub changed_packages: Vec<PackageId>,
+    pub skipped_missing_dependencies: BTreeMap<PackageId, Vec<PackageId>>,
+}
+
+fn collect_enable_dependencies(
+    mods: &BTreeMap<PackageId, ModEntry>,
+    current: &PackageId,
+    visited: &mut BTreeSet<PackageId>,
+    missing: &mut BTreeSet<PackageId>,
+    to_enable: &mut Vec<PackageId>,
+) {
+    let Some(entry) = mods.get(current) else {
+        return;
+    };
+    let mut dependencies: Vec<&PackageId> = entry.dependencies.iter().collect();
+    dependencies.sort();
+    for dependency in dependencies {
+        if !mods.contains_key(dependency) {
+            missing.insert(dependency.clone());
+            continue;
+        }
+        if !visited.insert(dependency.clone()) {
+            continue;
+        }
+        collect_enable_dependencies(mods, dependency, visited, missing, to_enable);
+        if mods
+            .get(dependency)
+            .is_some_and(|dep_entry| !dep_entry.enabled)
+        {
+            to_enable.push(dependency.clone());
+        }
+    }
+}
+
+fn collect_missing_and_check_cycle(
+    mods: &BTreeMap<PackageId, ModEntry>,
+    current: &PackageId,
+    visiting: &mut BTreeSet<PackageId>,
+    visited: &mut BTreeSet<PackageId>,
+    missing: &mut BTreeSet<PackageId>,
+) -> bool {
+    if !visiting.insert(current.clone()) {
+        return true;
+    }
+    let mut has_cycle = false;
+    if let Some(entry) = mods.get(current) {
+        let mut dependencies: Vec<&PackageId> = entry.dependencies.iter().collect();
+        dependencies.sort();
+        for dependency in dependencies {
+            if !mods.contains_key(dependency) {
+                missing.insert(dependency.clone());
+                continue;
+            }
+            if visiting.contains(dependency) {
+                has_cycle = true;
+                continue;
+            }
+            if visited.contains(dependency) {
+                continue;
+            }
+            if collect_missing_and_check_cycle(mods, dependency, visiting, visited, missing) {
+                has_cycle = true;
+            }
+        }
+    }
+    visiting.remove(current);
+    visited.insert(current.clone());
+    has_cycle
+}
+
 fn validate_mod_entry(package_id: &PackageId, entry: &ModEntry) -> Result<(), DomainError> {
     Version::new(entry.version.as_str())
         .map_err(|_| DomainError::InvalidProfileData("package has an invalid version"))?;
@@ -476,6 +561,252 @@ impl Profile {
         self.validate_enabled_dependencies_with(None, &order)?;
         self.load_order = order;
         Ok(())
+    }
+
+    pub fn preview_toggle(
+        &self,
+        package_id: &PackageId,
+        enabled: bool,
+    ) -> Result<ModTogglePreview, DomainError> {
+        let entry = self
+            .mods
+            .get(package_id)
+            .ok_or(DomainError::UnknownPackage)?;
+        if entry.enabled == enabled {
+            return Ok(ModTogglePreview {
+                package_id: package_id.clone(),
+                target_enabled: enabled,
+                already_in_state: true,
+                dependencies_to_enable: Vec::new(),
+                missing_dependencies: Vec::new(),
+                dependants_to_disable: Vec::new(),
+            });
+        }
+        if enabled {
+            let mut visited = BTreeSet::from([package_id.clone()]);
+            let mut missing = BTreeSet::new();
+            let mut dependencies_to_enable = Vec::new();
+            collect_enable_dependencies(
+                &self.mods,
+                package_id,
+                &mut visited,
+                &mut missing,
+                &mut dependencies_to_enable,
+            );
+            return Ok(ModTogglePreview {
+                package_id: package_id.clone(),
+                target_enabled: true,
+                already_in_state: false,
+                dependencies_to_enable,
+                missing_dependencies: missing.into_iter().collect(),
+                dependants_to_disable: Vec::new(),
+            });
+        }
+
+        let mut affected = BTreeSet::new();
+        let mut queue = VecDeque::from([package_id.clone()]);
+        while let Some(current) = queue.pop_front() {
+            for (candidate_id, candidate_entry) in &self.mods {
+                if candidate_entry.enabled
+                    && candidate_id != package_id
+                    && candidate_entry.dependencies.contains(&current)
+                    && affected.insert(candidate_id.clone())
+                {
+                    queue.push_back(candidate_id.clone());
+                }
+            }
+        }
+        let mut dependants_to_disable = Vec::with_capacity(affected.len());
+        let mut placed = BTreeSet::new();
+        for id in self.load_order.iter().rev() {
+            if affected.contains(id) && placed.insert(id.clone()) {
+                dependants_to_disable.push(id.clone());
+            }
+        }
+        for id in affected.iter().rev() {
+            if placed.insert(id.clone()) {
+                dependants_to_disable.push(id.clone());
+            }
+        }
+        Ok(ModTogglePreview {
+            package_id: package_id.clone(),
+            target_enabled: false,
+            already_in_state: false,
+            dependencies_to_enable: Vec::new(),
+            missing_dependencies: Vec::new(),
+            dependants_to_disable,
+        })
+    }
+
+    pub fn set_enabled_with_cascade(
+        &mut self,
+        package_id: &PackageId,
+        enabled: bool,
+        cascade: bool,
+    ) -> Result<Vec<PackageId>, DomainError> {
+        if !cascade {
+            let previously_enabled = self
+                .mods
+                .get(package_id)
+                .ok_or(DomainError::UnknownPackage)?
+                .enabled;
+            self.set_enabled(package_id, enabled)?;
+            return Ok(if previously_enabled == enabled {
+                Vec::new()
+            } else {
+                vec![package_id.clone()]
+            });
+        }
+
+        let preview = self.preview_toggle(package_id, enabled)?;
+        if preview.already_in_state {
+            return Ok(Vec::new());
+        }
+
+        let mut candidate = self.clone();
+        let changed = if enabled {
+            if let Some(missing) = preview.missing_dependencies.first() {
+                return Err(DomainError::MissingDependency(missing.clone()));
+            }
+            let mut changed = preview.dependencies_to_enable;
+            changed.push(package_id.clone());
+            for id in &changed {
+                candidate
+                    .mods
+                    .get_mut(id)
+                    .ok_or(DomainError::UnknownPackage)?
+                    .enabled = true;
+                if !candidate.load_order.contains(id) {
+                    candidate.load_order.push(id.clone());
+                }
+            }
+            let order = candidate.topological_order_with(None, &candidate.load_order)?;
+            candidate.load_order = order;
+            changed
+        } else {
+            let mut changed = preview.dependants_to_disable;
+            changed.push(package_id.clone());
+            let disable_set: BTreeSet<&PackageId> = changed.iter().collect();
+            for id in &changed {
+                candidate
+                    .mods
+                    .get_mut(id)
+                    .ok_or(DomainError::UnknownPackage)?
+                    .enabled = false;
+            }
+            candidate.load_order.retain(|id| !disable_set.contains(id));
+            changed
+        };
+        candidate.validate()?;
+        *self = candidate;
+        Ok(changed)
+    }
+
+    pub fn set_all_enabled(&mut self, enabled: bool) -> Result<BulkToggleResult, DomainError> {
+        let mut candidate = self.clone();
+        if !enabled {
+            let mut changed_packages = Vec::new();
+            let mut seen = BTreeSet::new();
+            for id in &candidate.load_order {
+                if candidate.mods.get(id).is_some_and(|entry| entry.enabled)
+                    && seen.insert(id.clone())
+                {
+                    changed_packages.push(id.clone());
+                }
+            }
+            for (id, entry) in &mut candidate.mods {
+                if entry.enabled {
+                    if seen.insert(id.clone()) {
+                        changed_packages.push(id.clone());
+                    }
+                    entry.enabled = false;
+                }
+            }
+            candidate.load_order.clear();
+            candidate.validate()?;
+            *self = candidate;
+            return Ok(BulkToggleResult {
+                enabled: false,
+                changed_packages,
+                skipped_missing_dependencies: BTreeMap::new(),
+            });
+        }
+
+        let mut skipped_missing_dependencies = BTreeMap::new();
+        let mut newly_enabled = BTreeSet::new();
+        for (package_id, entry) in &self.mods {
+            let mut visiting = BTreeSet::new();
+            let mut visited = BTreeSet::new();
+            let mut missing = BTreeSet::new();
+            let has_cycle = collect_missing_and_check_cycle(
+                &self.mods,
+                package_id,
+                &mut visiting,
+                &mut visited,
+                &mut missing,
+            );
+            if !missing.is_empty() {
+                skipped_missing_dependencies
+                    .insert(package_id.clone(), missing.into_iter().collect());
+                continue;
+            }
+            if has_cycle || entry.enabled {
+                continue;
+            }
+            newly_enabled.insert(package_id.clone());
+        }
+
+        for id in &newly_enabled {
+            candidate
+                .mods
+                .get_mut(id)
+                .ok_or(DomainError::UnknownPackage)?
+                .enabled = true;
+            if !candidate.load_order.contains(id) {
+                candidate.load_order.push(id.clone());
+            }
+        }
+        let order = candidate.topological_order_with(None, &candidate.load_order)?;
+        candidate.load_order = order;
+        candidate.validate()?;
+        let changed_packages = candidate
+            .load_order
+            .iter()
+            .filter(|id| newly_enabled.contains(*id))
+            .cloned()
+            .collect();
+        *self = candidate;
+        Ok(BulkToggleResult {
+            enabled: true,
+            changed_packages,
+            skipped_missing_dependencies,
+        })
+    }
+
+    pub fn move_in_load_order(
+        &mut self,
+        package_id: &PackageId,
+        target_index: usize,
+    ) -> Result<Vec<PackageId>, DomainError> {
+        let entry = self
+            .mods
+            .get(package_id)
+            .ok_or(DomainError::UnknownPackage)?;
+        if !entry.enabled {
+            return Err(DomainError::InvalidLoadOrder);
+        }
+        let current_index = self
+            .load_order
+            .iter()
+            .position(|id| id == package_id)
+            .ok_or(DomainError::InvalidLoadOrder)?;
+        let clamped_index = target_index.min(self.load_order.len().saturating_sub(1));
+        let mut candidate = self.load_order.clone();
+        let moved = candidate.remove(current_index);
+        candidate.insert(clamped_index, moved);
+        self.validate_enabled_dependencies_with(None, &candidate)?;
+        self.load_order = candidate;
+        Ok(self.load_order.clone())
     }
 
     fn topological_order_with<'a>(

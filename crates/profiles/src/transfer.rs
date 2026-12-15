@@ -30,11 +30,7 @@ impl FileProfileStore {
         target: ProfileTarget,
     ) -> Result<ImportPreview, ProfileStoreError> {
         target.validate()?;
-        let mut preview = self.preview_import(bytes)?;
-        preview.profile.target = target;
-        preview.profile.schema_version = PROFILE_SCHEMA_VERSION;
-        preview.profile.validate()?;
-        Ok(preview)
+        self.preview_import(bytes)?.with_target(target)
     }
 
     pub fn commit_import(

@@ -20,8 +20,10 @@ use validation::validate_adapter_metadata;
 use validation::validate_record;
 
 mod folders;
+mod inspect;
 mod providers;
 
+pub use inspect::{GameRuntimeInspection, inspect_installation_runtime};
 pub use providers::{
     LocalProviderObservations, ProviderDiscoveryOutcome, discover_epic_launcher_observations,
     discover_heroic_observations,

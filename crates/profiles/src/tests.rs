@@ -372,3 +372,158 @@ fn active_selection_pruning_bounds_history_without_losing_other_scopes() {
         id_b
     );
 }
+
+#[test]
+fn share_code_round_trips_deterministically_and_handles_import_resolutions() {
+    let source_dir = TestDirectory::new();
+    let source_store = store(&source_dir);
+    let mut source_profile = profile("shared-run", "Shared Run");
+    let mod_id = waypoint_domain::PackageId::new("quality-mod").expect("valid package ID");
+    source_profile
+        .upsert_mod(
+            mod_id.clone(),
+            ModEntry {
+                version: Version::new("2.1.0").expect("valid version"),
+                enabled: true,
+                source: PackageSource::Catalog {
+                    catalog_id: CatalogId::new("official").expect("valid catalog ID"),
+                },
+                dependencies: Vec::new(),
+                pinned_version: None,
+                ignored_version: None,
+            },
+        )
+        .expect("upsert mod");
+    source_store
+        .create(source_profile.clone())
+        .expect("create source profile");
+
+    let code_one = source_store
+        .export_share_code(&source_profile.id)
+        .expect("export share code");
+    let code_two = source_store
+        .export_share_code(&source_profile.id)
+        .expect("export deterministic share code");
+    assert_eq!(code_one, code_two);
+    assert!(code_one.starts_with(SHARE_CODE_PREFIX));
+
+    let dest_dir = TestDirectory::new();
+    let dest_store = store(&dest_dir);
+    let preview = dest_store
+        .preview_share_code(&format!("  {code_one}\n"))
+        .expect("preview share code");
+    assert_eq!(preview.profile().id, source_profile.id);
+    assert_eq!(preview.profile().name, "Shared Run");
+    assert_eq!(preview.profile().mods.len(), 1);
+    assert_eq!(preview.existing_revision(), None);
+
+    let (imported, revision) = dest_store
+        .commit_share_code(&code_one, ImportResolution::UseArchiveId)
+        .expect("commit share code cleanly");
+    assert_eq!(revision, 1);
+    assert_eq!(imported.id, source_profile.id);
+    assert!(imported.mods[&mod_id].enabled);
+
+    let collision_preview = dest_store
+        .preview_share_code(&code_one)
+        .expect("preview collision");
+    assert_eq!(collision_preview.existing_revision(), Some(1));
+    assert!(matches!(
+        dest_store.commit_share_code(&code_one, ImportResolution::UseArchiveId),
+        Err(ProfileStoreError::InvalidResolution(_))
+    ));
+
+    let copy_id = ProfileId::new("shared-run-copy").expect("valid copy ID");
+    let (copied, copy_revision) = dest_store
+        .commit_share_code(&code_one, ImportResolution::KeepBoth(copy_id.clone()))
+        .expect("keep both");
+    assert_eq!(copied.id, copy_id);
+    assert_eq!(copy_revision, 1);
+
+    let (replaced, replace_revision) = dest_store
+        .commit_share_code(
+            &code_one,
+            ImportResolution::ReplaceExisting {
+                expected_revision: 1,
+            },
+        )
+        .expect("replace existing");
+    assert_eq!(replaced.id, source_profile.id);
+    assert_eq!(replace_revision, 2);
+}
+
+#[test]
+fn share_code_decoder_rejects_bad_prefix_tampering_oversized_and_zip_bombs() {
+    use std::io::Cursor;
+    use zip::{CompressionMethod, DateTime, ZipWriter, write::SimpleFileOptions};
+
+    let directory = TestDirectory::new();
+    let store = store(&directory);
+
+    assert!(store.preview_share_code("wrong-prefix:AAAA").is_err());
+    assert!(
+        store
+            .preview_share_code(&format!("{SHARE_CODE_PREFIX}abc="))
+            .is_err()
+    );
+    assert!(
+        store
+            .preview_share_code(&format!("{SHARE_CODE_PREFIX}a"))
+            .is_err()
+    );
+
+    let oversized = format!("{SHARE_CODE_PREFIX}{}", "A".repeat(MAX_SHARE_CODE_BYTES));
+    assert!(matches!(
+        store.preview_share_code(&oversized),
+        Err(ProfileStoreError::TooLarge { .. })
+    ));
+
+    // Tampered valid profile share code fails cleanly.
+    store.create(profile("orig", "Original")).expect("create");
+    let valid = store
+        .export_share_code(&ProfileId::new("orig").expect("valid ID"))
+        .expect("export");
+    let mut tampered = valid.into_bytes();
+    let last_index = tampered.len() - 2;
+    tampered[last_index] = if tampered[last_index] == b'A' {
+        b'B'
+    } else {
+        b'A'
+    };
+    let tampered = String::from_utf8(tampered).expect("utf8");
+    assert!(store.preview_share_code(&tampered).is_err());
+
+    // Zip bomb: highly compressible zeros exceeding MAX_SHARE_CODE_DECOMPRESSED_BYTES.
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .last_modified_time(DateTime::default());
+    writer
+        .start_file("profile.json", options)
+        .expect("start bomb entry");
+    let bomb_bytes = vec![b' '; MAX_SHARE_CODE_DECOMPRESSED_BYTES + 1024];
+    writer.write_all(&bomb_bytes).expect("write bomb payload");
+    let zip_bytes = writer.finish().expect("finish bomb").into_inner();
+    let encoded_bomb = format!(
+        "{SHARE_CODE_PREFIX}{}",
+        share_code::encode_base64url(&zip_bytes)
+    );
+    assert!(encoded_bomb.len() < MAX_SHARE_CODE_BYTES);
+    assert!(matches!(
+        store.preview_share_code(&encoded_bomb),
+        Err(ProfileStoreError::TooLarge { .. })
+    ));
+
+    // Wrong entry name inside ZIP is rejected.
+    let mut wrong_writer = ZipWriter::new(Cursor::new(Vec::new()));
+    wrong_writer
+        .start_file("other.json", options)
+        .expect("start wrong entry");
+    wrong_writer.write_all(b"{}").expect("write");
+    let wrong_zip = wrong_writer.finish().expect("finish").into_inner();
+    let wrong_code = format!(
+        "{SHARE_CODE_PREFIX}{}",
+        share_code::encode_base64url(&wrong_zip)
+    );
+    assert!(store.preview_share_code(&wrong_code).is_err());
+}

@@ -225,6 +225,30 @@ impl CoreState {
             &self.compatibility,
         ))
     }
+
+    pub(crate) fn inspect_game_runtime(&mut self, installation_id: &str) -> Result<Value, String> {
+        self.installations
+            .reload()
+            .map_err(|error| error.to_string())?;
+        let installations = self.installations.list();
+        let installation = installations
+            .iter()
+            .find(|item| item.id == installation_id)
+            .ok_or_else(|| "selected installation is unavailable".to_owned())?;
+        let present = installation.is_present();
+        if !present {
+            return Err("selected installation is unavailable".to_owned());
+        }
+        let inspection = waypoint_discovery::inspect_installation_runtime(
+            &installation.path,
+            installation.steam_product_id(),
+        );
+        Ok(json!({
+            "installation_id": installation.id,
+            "present": present,
+            "inspection": inspection
+        }))
+    }
 }
 
 #[cfg(test)]

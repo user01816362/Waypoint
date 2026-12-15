@@ -548,3 +548,448 @@ fn uninstall_reports_missing_owned_file_as_modified() {
     ));
     fs::remove_dir_all(root).expect("clean test data");
 }
+
+#[test]
+fn profile_file_conflicts_detects_case_folded_overlaps_and_identical_content() {
+    let root = temp_dir("file-conflicts");
+    let store = PackageStore::open(root.join("managed")).expect("open store");
+    let version = Version::new("1.0.0").expect("valid version");
+
+    let mod_a = PackageId::new("mod-a").expect("valid id");
+    let mod_b = PackageId::new("mod-b").expect("valid id");
+    let missing_mod = PackageId::new("missing-mod").expect("valid id");
+
+    let zip_a = root.join("mod-a.zip");
+    write_zip(
+        &zip_a,
+        &[
+            ("Assets/Texture.png", b"texture-v1"),
+            ("Shared/Common.txt", b"same-bytes"),
+            ("OnlyA/info.txt", b"a"),
+        ],
+    );
+    let zip_b = root.join("mod-b.zip");
+    write_zip(
+        &zip_b,
+        &[
+            ("assets/texture.png", b"texture-v2"),
+            ("Shared/Common.txt", b"same-bytes"),
+            ("OnlyB/info.txt", b"b"),
+        ],
+    );
+
+    for (id, zip_path) in [(&mod_a, &zip_a), (&mod_b, &zip_b)] {
+        let preview = PackageStore::review_archive(zip_path).expect("review");
+        let staged = store
+            .stage_archive(zip_path, &preview, id.clone(), version.clone())
+            .expect("stage");
+        store.commit(staged).expect("commit");
+    }
+
+    store
+        .verify_installed_package(&mod_a, &version)
+        .expect("mod-a intact");
+    assert!(
+        store
+            .verify_installed_package(&missing_mod, &version)
+            .is_err()
+    );
+
+    let conflicts = store.profile_file_conflicts(&[
+        (mod_a.clone(), version.clone()),
+        (missing_mod, version.clone()),
+        (mod_b.clone(), version.clone()),
+    ]);
+    assert_eq!(conflicts.len(), 2);
+    assert_eq!(conflicts[0].relative_path, "Assets/Texture.png");
+    assert_eq!(conflicts[0].packages, vec![mod_a.clone(), mod_b.clone()]);
+    assert_eq!(conflicts[0].winning_package_id, mod_b);
+    assert!(!conflicts[0].identical_content);
+
+    assert_eq!(conflicts[1].relative_path, "Shared/Common.txt");
+    assert_eq!(conflicts[1].packages, vec![mod_a.clone(), mod_b.clone()]);
+    assert_eq!(conflicts[1].winning_package_id, mod_b);
+    assert!(conflicts[1].identical_content);
+
+    let installed_dir = store.package_directory(&mod_a, &version);
+    fs::write(installed_dir.join("OnlyA/info.txt"), b"tampered").expect("tamper");
+    assert!(store.verify_installed_package(&mod_a, &version).is_err());
+
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn cfg_ini_parser_and_lossless_editor_preserve_comments_crlf_and_validate_types() {
+    let original = concat!(
+        "## Settings file was created by plugin Example v1.0.0\r\n",
+        "\r\n",
+        "[General]\r\n",
+        "\r\n",
+        "## Enable the overlay.\r\n",
+        "# Setting type: Boolean\r\n",
+        "# Default value: true\r\n",
+        "Enabled = true\r\n",
+        "\r\n",
+        "## Movement multiplier.\r\n",
+        "# Setting type: Single\r\n",
+        "# Default value: 1.5\r\n",
+        "# Acceptable values: Range from 0.5 to 5.0\r\n",
+        "Speed = 1.5\r\n",
+        "\r\n",
+        "## Difficulty preset.\r\n",
+        "# Setting type: Difficulty\r\n",
+        "# Default value: Normal\r\n",
+        "# Acceptable values: Easy, Normal, Hard\r\n",
+        "Mode = Normal\r\n",
+        "\r\n",
+        "[Untouched]\r\n",
+        "; Keep this INI comment byte-for-byte\r\n",
+        "RetryCount=3\r\n",
+    );
+
+    let parsed = parse_cfg_ini("BepInEx/config/example.cfg", original).expect("parse cfg");
+    assert_eq!(parsed.format, "cfg");
+    assert_eq!(parsed.entries.len(), 4);
+    assert_eq!(parsed.entries[0].value_kind, ConfigValueKind::Boolean);
+    assert_eq!(parsed.entries[0].default_value.as_deref(), Some("true"));
+    assert_eq!(parsed.entries[1].value_kind, ConfigValueKind::Float);
+    assert_eq!(parsed.entries[1].min_value, Some(0.5));
+    assert_eq!(parsed.entries[1].max_value, Some(5.0));
+    assert_eq!(parsed.entries[2].value_kind, ConfigValueKind::Enum);
+    assert_eq!(
+        parsed.entries[2].acceptable_values,
+        vec!["Easy", "Normal", "Hard"]
+    );
+    assert_eq!(parsed.entries[3].value_kind, ConfigValueKind::Integer);
+
+    let mut edits = BTreeMap::new();
+    edits.insert("General::Enabled".to_owned(), "false".to_owned());
+    edits.insert("General::Speed".to_owned(), "2.25".to_owned());
+    edits.insert("General::Mode".to_owned(), "Hard".to_owned());
+    let updated = apply_cfg_ini_edits(original, &edits).expect("apply valid edits");
+
+    assert!(updated.contains("Enabled = false\r\n"));
+    assert!(updated.contains("Speed = 2.25\r\n"));
+    assert!(updated.contains("Mode = Hard\r\n"));
+    let header_line = "## Settings file was created by plugin Example v1.0.0\r\n";
+    let untouched_block = "; Keep this INI comment byte-for-byte\r\nRetryCount=3\r\n";
+    assert!(updated.contains(header_line));
+    assert!(updated.contains(untouched_block));
+
+    let mut bad_bool = BTreeMap::new();
+    bad_bool.insert("General::Enabled".to_owned(), "yes".to_owned());
+    assert!(apply_cfg_ini_edits(original, &bad_bool).is_err());
+
+    let mut out_of_range = BTreeMap::new();
+    out_of_range.insert("General::Speed".to_owned(), "9.5".to_owned());
+    assert!(apply_cfg_ini_edits(original, &out_of_range).is_err());
+
+    let mut bad_enum = BTreeMap::new();
+    bad_enum.insert("General::Mode".to_owned(), "Nightmare".to_owned());
+    assert!(apply_cfg_ini_edits(original, &bad_enum).is_err());
+
+    let mut line_injection = BTreeMap::new();
+    line_injection.insert(
+        "General::Mode".to_owned(),
+        "Hard\nInjected = true".to_owned(),
+    );
+    assert!(apply_cfg_ini_edits(original, &line_injection).is_err());
+
+    let root = temp_dir("package-cfg-files");
+    let store = PackageStore::open(root.join("managed")).expect("open store");
+    let archive = root.join("cfg-mod.zip");
+    write_zip(
+        &archive,
+        &[
+            ("BepInEx/config/mod.cfg", original.as_bytes()),
+            ("settings.ini", b"[UI]\nScale = 2\n"),
+            ("readme.txt", b"ignored"),
+        ],
+    );
+    let (package_id, version) = identity();
+    let review = PackageStore::review_archive(&archive).expect("review");
+    let staged = store
+        .stage_archive(&archive, &review, package_id.clone(), version.clone())
+        .expect("stage");
+    store.commit(staged).expect("commit");
+
+    let listed = store
+        .list_package_config_files(&package_id, &version)
+        .expect("list config files");
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0].relative_path, "BepInEx/config/mod.cfg");
+    assert_eq!(listed[1].relative_path, "settings.ini");
+    assert_eq!(listed[1].format, "ini");
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn deployment_engine_applies_verifies_restores_and_recovers_interrupted_transactions() {
+    let root = temp_dir("deploy-engine");
+    let target = root.join("game");
+    let rollback = root.join("rollback");
+    let sources = root.join("sources");
+    fs::create_dir_all(target.join("Data")).expect("create target");
+    fs::create_dir_all(&sources).expect("create sources");
+
+    let vanilla_bytes = b"vanilla-assembly";
+    fs::write(target.join("Data/existing.dll"), vanilla_bytes).expect("write vanilla file");
+
+    let replacement_bytes = b"modded-assembly";
+    let replacement_src = sources.join("existing.dll");
+    fs::write(&replacement_src, replacement_bytes).expect("write replacement source");
+
+    let added_bytes = b"brand-new-plugin";
+    let added_src = sources.join("plugin.dll");
+    fs::write(&added_src, added_bytes).expect("write added source");
+
+    let user_cfg_bytes = b"default=1";
+    let user_cfg_src = sources.join("user.cfg");
+    fs::write(&user_cfg_src, user_cfg_bytes).expect("write cfg source");
+
+    // Protected prefix must be rejected before mutating target_root.
+    let protected_plan = DeploymentPlan {
+        operation_id: "deploy-protected".to_owned(),
+        target_root: target.clone(),
+        rollback_dir: rollback.clone(),
+        protected_prefixes: vec!["Saves".to_owned()],
+        files: vec![DeploymentFile {
+            relative_path: "saves/slot1.dat".to_owned(),
+            source_path: added_src.clone(),
+            expected_sha256: sha256_hex(added_bytes),
+            size_bytes: added_bytes.len() as u64,
+        }],
+    };
+    assert!(DeploymentEngine::apply(&protected_plan).is_err());
+    assert!(!target.join("saves/slot1.dat").exists());
+
+    // Source digest mismatch must be rejected before mutating target_root.
+    let bad_hash_plan = DeploymentPlan {
+        operation_id: "deploy-bad-hash".to_owned(),
+        target_root: target.clone(),
+        rollback_dir: rollback.clone(),
+        protected_prefixes: Vec::new(),
+        files: vec![DeploymentFile {
+            relative_path: "BepInEx/plugins/plugin.dll".to_owned(),
+            source_path: added_src.clone(),
+            expected_sha256: "0".repeat(64),
+            size_bytes: added_bytes.len() as u64,
+        }],
+    };
+    assert!(matches!(
+        DeploymentEngine::apply(&bad_hash_plan),
+        Err(PackageError::IntegrityMismatch)
+    ));
+
+    let plan = DeploymentPlan {
+        operation_id: "deploy-1".to_owned(),
+        target_root: target.clone(),
+        rollback_dir: rollback.clone(),
+        protected_prefixes: vec!["Saves".to_owned()],
+        files: vec![
+            DeploymentFile {
+                relative_path: "Data/existing.dll".to_owned(),
+                source_path: replacement_src.clone(),
+                expected_sha256: sha256_hex(replacement_bytes),
+                size_bytes: replacement_bytes.len() as u64,
+            },
+            DeploymentFile {
+                relative_path: "BepInEx/plugins/plugin.dll".to_owned(),
+                source_path: added_src.clone(),
+                expected_sha256: sha256_hex(added_bytes),
+                size_bytes: added_bytes.len() as u64,
+            },
+            DeploymentFile {
+                relative_path: "BepInEx/config/user.cfg".to_owned(),
+                source_path: user_cfg_src,
+                expected_sha256: sha256_hex(user_cfg_bytes),
+                size_bytes: user_cfg_bytes.len() as u64,
+            },
+        ],
+    };
+
+    let journal = DeploymentEngine::apply(&plan).expect("apply deployment plan");
+    assert_eq!(journal.phase, DeploymentPhase::Committed);
+    assert_eq!(journal.backups.len(), 1);
+    assert_eq!(
+        fs::read(target.join("Data/existing.dll")).expect("read deployed"),
+        replacement_bytes
+    );
+
+    let verified = DeploymentEngine::verify(&target, &rollback).expect("verify deployed");
+    assert!(verified.intact);
+    assert!(verified.missing_files.is_empty());
+    assert!(verified.modified_files.is_empty());
+    assert!(verified.missing_backups.is_empty());
+
+    // Simulate user editing a deployed config file after deployment.
+    fs::write(target.join("BepInEx/config/user.cfg"), b"default=99").expect("user edit");
+    let modified_check = DeploymentEngine::verify(&target, &rollback).expect("verify modified");
+    assert!(!modified_check.intact);
+    assert_eq!(
+        modified_check.modified_files,
+        vec!["BepInEx/config/user.cfg".to_owned()]
+    );
+
+    let outcome = DeploymentEngine::restore_vanilla(&target, &rollback).expect("restore vanilla");
+    assert_eq!(
+        outcome.removed_files,
+        vec!["BepInEx/plugins/plugin.dll".to_owned()]
+    );
+    assert_eq!(
+        outcome.restored_backups,
+        vec!["Data/existing.dll".to_owned()]
+    );
+    assert_eq!(
+        outcome.preserved_modified_files,
+        vec!["BepInEx/config/user.cfg".to_owned()]
+    );
+    assert_eq!(
+        fs::read(target.join("Data/existing.dll")).expect("read restored vanilla"),
+        vanilla_bytes
+    );
+    assert!(!target.join("BepInEx/plugins/plugin.dll").exists());
+    assert!(!target.join("BepInEx/plugins").exists());
+    assert_eq!(
+        fs::read(target.join("BepInEx/config/user.cfg")).expect("user edit preserved"),
+        b"default=99"
+    );
+
+    // Simulate an interrupted Deploying transaction and verify crash recovery.
+    let rollback_interrupted = root.join("rollback-interrupted");
+    let plan2 = DeploymentPlan {
+        operation_id: "deploy-2".to_owned(),
+        target_root: target.clone(),
+        rollback_dir: rollback_interrupted.clone(),
+        protected_prefixes: Vec::new(),
+        files: vec![
+            DeploymentFile {
+                relative_path: "Data/existing.dll".to_owned(),
+                source_path: replacement_src,
+                expected_sha256: sha256_hex(replacement_bytes),
+                size_bytes: replacement_bytes.len() as u64,
+            },
+            DeploymentFile {
+                relative_path: "TempMod/extra.dll".to_owned(),
+                source_path: added_src,
+                expected_sha256: sha256_hex(added_bytes),
+                size_bytes: added_bytes.len() as u64,
+            },
+        ],
+    };
+    let mut interrupted_journal = DeploymentEngine::apply(&plan2).expect("apply second plan");
+    interrupted_journal.phase = DeploymentPhase::Deploying;
+    fs::write(
+        rollback_interrupted.join("journal.json"),
+        serde_json::to_vec_pretty(&interrupted_journal).expect("serialize journal"),
+    )
+    .expect("simulate interrupted journal");
+
+    let recovered = DeploymentEngine::recover_interrupted(&target, &rollback_interrupted)
+        .expect("recover interrupted");
+    assert_eq!(
+        recovered.restored_backups,
+        vec!["Data/existing.dll".to_owned()]
+    );
+    assert_eq!(
+        recovered.removed_files,
+        vec!["TempMod/extra.dll".to_owned()]
+    );
+    assert_eq!(
+        fs::read(target.join("Data/existing.dll")).expect("vanilla restored"),
+        vanilla_bytes
+    );
+    assert!(!target.join("TempMod").exists());
+
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn cfg_ini_handles_case_insensitive_bools_bare_cr_brackets_and_typed_acceptable_values() {
+    let bare_cr = concat!(
+        "[General]\r",
+        "# Setting type: Boolean\r",
+        "Enabled = True\r",
+        "# Setting type: Int32\r",
+        "# Acceptable values: 30, 60, 120\r",
+        "FpsLimit = 60\r",
+        "[BracketKey] = [BracketVal]\r",
+    );
+
+    let parsed = parse_cfg_ini("demo.cfg", bare_cr).expect("parse bare CR cfg");
+    assert!(!parsed.raw_text.contains('\r'));
+    assert_eq!(parsed.entries.len(), 3);
+    assert_eq!(parsed.entries[0].key, "Enabled");
+    assert_eq!(parsed.entries[0].value_kind, ConfigValueKind::Boolean);
+    assert_eq!(parsed.entries[1].key, "FpsLimit");
+    assert_eq!(parsed.entries[1].value_kind, ConfigValueKind::Integer);
+    let expected_fps = vec!["30", "60", "120"];
+    assert_eq!(parsed.entries[1].acceptable_values, expected_fps);
+    assert_eq!(parsed.entries[2].section, "General");
+    assert_eq!(parsed.entries[2].key, "[BracketKey]");
+    assert_eq!(parsed.entries[2].value, "[BracketVal]");
+
+    let mut valid_edits = BTreeMap::new();
+    valid_edits.insert("General::Enabled".to_owned(), "FALSE".to_owned());
+    valid_edits.insert("General::FpsLimit".to_owned(), "120".to_owned());
+    let updated = apply_cfg_ini_edits(bare_cr, &valid_edits).expect("apply valid edits");
+    assert!(!updated.contains('\r'));
+    assert!(updated.contains("Enabled = FALSE\n"));
+    assert!(updated.contains("FpsLimit = 120\n"));
+    assert!(updated.contains("[BracketKey] = [BracketVal]\n"));
+
+    let mut bad_fps = BTreeMap::new();
+    bad_fps.insert("General::FpsLimit".to_owned(), "45".to_owned());
+    assert!(apply_cfg_ini_edits(bare_cr, &bad_fps).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn deployment_rollback_rejects_intermediate_symlink_during_directory_cleanup() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_dir("deploy-symlink-cleanup");
+    let target = root.join("game");
+    let rollback = root.join("rollback");
+    let sources = root.join("sources");
+    let outside = root.join("outside");
+    let outside_plugins = outside.join("plugins");
+    fs::create_dir_all(&target).expect("create target");
+    fs::create_dir_all(&sources).expect("create sources");
+    fs::create_dir_all(&outside_plugins).expect("create outside dir");
+
+    let payload = b"plugin-bytes";
+    let src = sources.join("plugin.dll");
+    fs::write(&src, payload).expect("write source");
+
+    let plan = DeploymentPlan {
+        operation_id: "deploy-symlink-test".to_owned(),
+        target_root: target.clone(),
+        rollback_dir: rollback.clone(),
+        protected_prefixes: Vec::new(),
+        files: vec![DeploymentFile {
+            relative_path: "BepInEx/plugins/plugin.dll".to_owned(),
+            source_path: src,
+            expected_sha256: sha256_hex(payload),
+            size_bytes: payload.len() as u64,
+        }],
+    };
+    let mut journal = DeploymentEngine::apply(&plan).expect("apply plan");
+    assert!(target.join("BepInEx/plugins/plugin.dll").is_file());
+
+    // Replace BepInEx inside target_root with a symlink pointing outside target_root.
+    fs::remove_dir_all(target.join("BepInEx")).expect("remove real dir");
+    symlink(&outside, target.join("BepInEx")).expect("create intermediate symlink");
+
+    // Simulate an interrupted journal with no deployed files so directory cleanup runs directly.
+    journal.phase = DeploymentPhase::Deploying;
+    journal.deployed_files.clear();
+    let bytes = serde_json::to_vec_pretty(&journal).expect("encode journal");
+    fs::write(rollback.join("journal.json"), bytes).expect("write journal");
+
+    let result = DeploymentEngine::recover_interrupted(&target, &rollback);
+    assert!(matches!(result, Err(PackageError::InvalidStorePath)));
+    assert!(outside_plugins.is_dir());
+
+    fs::remove_dir_all(root).expect("clean test data");
+}

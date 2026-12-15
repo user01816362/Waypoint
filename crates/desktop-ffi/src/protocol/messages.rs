@@ -27,6 +27,9 @@ pub(crate) enum Command {
     GetStandardLaunchUri {
         installation_id: String,
     },
+    InspectGameRuntime {
+        installation_id: String,
+    },
     RecordStandardLaunchHandoff {
         installation_id: String,
         handed_off: bool,
@@ -98,6 +101,18 @@ pub(crate) enum Command {
     ExportProfile {
         profile_id: ProfileId,
     },
+    ExportProfileCode {
+        profile_id: ProfileId,
+    },
+    PreviewProfileCode {
+        code: String,
+    },
+    CommitProfileCode {
+        code: String,
+        resolution: ImportResolutionRequest,
+        #[serde(default)]
+        target: Option<ProfileTarget>,
+    },
     PreviewProfileImport {
         archive_json: String,
     },
@@ -124,6 +139,45 @@ pub(crate) enum Command {
     ListProfileMods {
         profile_id: ProfileId,
     },
+    AnalyzeProfileHealth {
+        profile_id: ProfileId,
+    },
+    PreviewModToggle {
+        profile_id: ProfileId,
+        package_id: PackageId,
+        enabled: bool,
+    },
+    SetAllProfileModsEnabled {
+        profile_id: ProfileId,
+        enabled: bool,
+        expected_revision: u64,
+    },
+    ReorderProfileMod {
+        profile_id: ProfileId,
+        package_id: PackageId,
+        target_index: usize,
+        expected_revision: u64,
+    },
+    ListProfileConfigFiles {
+        profile_id: ProfileId,
+        package_id: PackageId,
+    },
+    SaveProfileConfigFile {
+        profile_id: ProfileId,
+        package_id: PackageId,
+        relative_path: String,
+        #[serde(default)]
+        edits: BTreeMap<String, String>,
+        #[serde(default)]
+        raw_text: Option<String>,
+        expected_revision: u64,
+    },
+    ResetProfileConfigFile {
+        profile_id: ProfileId,
+        package_id: PackageId,
+        relative_path: String,
+        expected_revision: u64,
+    },
     PreviewProfileModUpdates {
         profile_id: ProfileId,
         expected_revision: u64,
@@ -149,6 +203,8 @@ pub(crate) enum Command {
         package_id: PackageId,
         enabled: bool,
         expected_revision: u64,
+        #[serde(default)]
+        cascade: bool,
     },
     SetProfileModPin {
         profile_id: ProfileId,

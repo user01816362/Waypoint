@@ -460,3 +460,280 @@ fn fs_atomic_helpers_write_publish_read_bounded_and_compare_sha256() {
 
     std::fs::remove_dir_all(root).expect("clean temp root");
 }
+
+#[test]
+fn preview_toggle_and_cascade_handle_transitive_dependencies_and_dependants() {
+    let mut profile =
+        Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily").expect("valid profile");
+    let core = package_id("core-lib");
+    let helper = package_id("helper-lib");
+    let feature = package_id("feature-mod");
+    let unrelated = package_id("unrelated-mod");
+
+    profile
+        .upsert_mod(unrelated.clone(), entry(true))
+        .expect("upsert unrelated");
+    profile
+        .upsert_mod(core.clone(), entry(false))
+        .expect("upsert core");
+    let mut helper_entry = entry(false);
+    helper_entry.dependencies.push(core.clone());
+    profile
+        .upsert_mod(helper.clone(), helper_entry)
+        .expect("upsert helper");
+    let mut feature_entry = entry(false);
+    feature_entry.dependencies.push(helper.clone());
+    feature_entry.dependencies.push(core.clone());
+    profile
+        .upsert_mod(feature.clone(), feature_entry)
+        .expect("upsert feature");
+
+    assert_eq!(
+        profile.preview_toggle(&package_id("unknown"), true),
+        Err(DomainError::UnknownPackage)
+    );
+
+    let already = profile
+        .preview_toggle(&unrelated, true)
+        .expect("already enabled preview");
+    assert!(already.already_in_state);
+    assert!(already.dependencies_to_enable.is_empty());
+
+    let enable_preview = profile
+        .preview_toggle(&feature, true)
+        .expect("preview cascade enable");
+    assert!(!enable_preview.already_in_state);
+    assert_eq!(
+        enable_preview.dependencies_to_enable,
+        vec![core.clone(), helper.clone()]
+    );
+    assert!(enable_preview.missing_dependencies.is_empty());
+    assert!(enable_preview.dependants_to_disable.is_empty());
+
+    assert_eq!(
+        profile.set_enabled_with_cascade(&feature, true, false),
+        Err(DomainError::DependencyDisabled(helper.clone()))
+    );
+
+    let enabled = profile
+        .set_enabled_with_cascade(&feature, true, true)
+        .expect("cascade enable");
+    assert_eq!(enabled, vec![core.clone(), helper.clone(), feature.clone()]);
+    assert_eq!(
+        profile.load_order,
+        vec![
+            unrelated.clone(),
+            core.clone(),
+            helper.clone(),
+            feature.clone(),
+        ]
+    );
+    profile.validate().expect("profile valid after cascade");
+
+    let disable_preview = profile
+        .preview_toggle(&core, false)
+        .expect("preview cascade disable");
+    assert_eq!(
+        disable_preview.dependants_to_disable,
+        vec![feature.clone(), helper.clone()]
+    );
+
+    let disabled = profile
+        .set_enabled_with_cascade(&core, false, true)
+        .expect("cascade disable");
+    assert_eq!(
+        disabled,
+        vec![feature.clone(), helper.clone(), core.clone()]
+    );
+    assert_eq!(profile.load_order, vec![unrelated]);
+    profile.validate().expect("profile valid after disable");
+}
+
+#[test]
+fn preview_toggle_and_cascade_handle_missing_dependencies_and_cycles_without_mutation() {
+    let mut profile =
+        Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily").expect("valid profile");
+    let broken = package_id("broken-mod");
+    let missing_a = package_id("missing-a");
+    let missing_b = package_id("missing-b");
+    let bridge = package_id("bridge-lib");
+
+    let mut bridge_entry = entry(false);
+    bridge_entry.dependencies.push(missing_a.clone());
+    profile
+        .upsert_mod(bridge.clone(), bridge_entry)
+        .expect("upsert bridge");
+    let mut broken_entry = entry(false);
+    broken_entry.dependencies.push(missing_b.clone());
+    broken_entry.dependencies.push(bridge.clone());
+    profile
+        .upsert_mod(broken.clone(), broken_entry)
+        .expect("upsert broken");
+
+    let preview = profile
+        .preview_toggle(&broken, true)
+        .expect("preview with missing deps");
+    assert_eq!(
+        preview.missing_dependencies,
+        vec![missing_a.clone(), missing_b]
+    );
+    let before = profile.clone();
+    assert_eq!(
+        profile.set_enabled_with_cascade(&broken, true, true),
+        Err(DomainError::MissingDependency(missing_a))
+    );
+    assert_eq!(profile, before);
+
+    let cyc_a = package_id("cycle-a");
+    let cyc_b = package_id("cycle-b");
+    let mut a_entry = entry(false);
+    a_entry.dependencies.push(cyc_b.clone());
+    let mut b_entry = entry(false);
+    b_entry.dependencies.push(cyc_a.clone());
+    profile
+        .upsert_mod(cyc_a.clone(), a_entry)
+        .expect("upsert cyc a");
+    profile
+        .upsert_mod(cyc_b.clone(), b_entry)
+        .expect("upsert cyc b");
+
+    let cycle_preview = profile
+        .preview_toggle(&cyc_a, true)
+        .expect("preview cycle safely");
+    assert_eq!(cycle_preview.dependencies_to_enable, vec![cyc_b]);
+    let before_cycle = profile.clone();
+    assert_eq!(
+        profile.set_enabled_with_cascade(&cyc_a, true, true),
+        Err(DomainError::DependencyOrder)
+    );
+    assert_eq!(profile, before_cycle);
+}
+
+#[test]
+fn set_all_enabled_enables_valid_closure_skips_missing_and_cycles_and_disables_all() {
+    let mut profile =
+        Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily").expect("valid profile");
+    let first = package_id("first-enabled");
+    let base = package_id("zeta-base");
+    let child = package_id("alpha-child");
+    let broken = package_id("broken-mod");
+    let broken_dep = package_id("broken-dependent");
+    let missing = package_id("missing-lib");
+    let cyc_a = package_id("cycle-a");
+    let cyc_b = package_id("cycle-b");
+
+    profile
+        .upsert_mod(first.clone(), entry(true))
+        .expect("upsert first");
+    profile
+        .upsert_mod(base.clone(), entry(false))
+        .expect("upsert base");
+    let mut child_entry = entry(false);
+    child_entry.dependencies.push(base.clone());
+    profile
+        .upsert_mod(child.clone(), child_entry)
+        .expect("upsert child");
+
+    let mut broken_entry = entry(false);
+    broken_entry.dependencies.push(missing.clone());
+    profile
+        .upsert_mod(broken.clone(), broken_entry)
+        .expect("upsert broken");
+    let mut broken_dep_entry = entry(false);
+    broken_dep_entry.dependencies.push(broken.clone());
+    profile
+        .upsert_mod(broken_dep.clone(), broken_dep_entry)
+        .expect("upsert broken dep");
+
+    let mut cyc_a_entry = entry(false);
+    cyc_a_entry.dependencies.push(cyc_b.clone());
+    let mut cyc_b_entry = entry(false);
+    cyc_b_entry.dependencies.push(cyc_a.clone());
+    profile
+        .upsert_mod(cyc_a.clone(), cyc_a_entry)
+        .expect("upsert cyc a");
+    profile
+        .upsert_mod(cyc_b.clone(), cyc_b_entry)
+        .expect("upsert cyc b");
+
+    let enable_result = profile.set_all_enabled(true).expect("enable all eligible");
+    assert!(enable_result.enabled);
+    assert_eq!(
+        enable_result.changed_packages,
+        vec![base.clone(), child.clone()]
+    );
+    assert_eq!(
+        enable_result.skipped_missing_dependencies.get(&broken),
+        Some(&vec![missing.clone()])
+    );
+    assert_eq!(
+        enable_result.skipped_missing_dependencies.get(&broken_dep),
+        Some(&vec![missing])
+    );
+    assert!(!profile.mods[&cyc_a].enabled);
+    assert!(!profile.mods[&cyc_b].enabled);
+    assert_eq!(
+        profile.load_order,
+        vec![first.clone(), base.clone(), child.clone()]
+    );
+    profile.validate().expect("valid after bulk enable");
+
+    let disable_result = profile.set_all_enabled(false).expect("disable all");
+    assert!(!disable_result.enabled);
+    assert_eq!(disable_result.changed_packages, vec![first, base, child]);
+    assert!(disable_result.skipped_missing_dependencies.is_empty());
+    assert!(profile.load_order.is_empty());
+    assert!(profile.mods.values().all(|item| !item.enabled));
+    profile.validate().expect("valid after bulk disable");
+}
+
+#[test]
+fn move_in_load_order_clamps_valid_moves_and_rejects_dependency_violations() {
+    let mut profile =
+        Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily").expect("valid profile");
+    let lib = package_id("lib");
+    let mod_a = package_id("mod-a");
+    let mod_b = package_id("mod-b");
+    let disabled = package_id("disabled-mod");
+
+    profile
+        .upsert_mod(lib.clone(), entry(true))
+        .expect("upsert lib");
+    let mut a_entry = entry(true);
+    a_entry.dependencies.push(lib.clone());
+    profile
+        .upsert_mod(mod_a.clone(), a_entry)
+        .expect("upsert mod a");
+    profile
+        .upsert_mod(mod_b.clone(), entry(true))
+        .expect("upsert mod b");
+    profile
+        .upsert_mod(disabled.clone(), entry(false))
+        .expect("upsert disabled");
+
+    assert_eq!(
+        profile.move_in_load_order(&package_id("unknown"), 0),
+        Err(DomainError::UnknownPackage)
+    );
+    assert_eq!(
+        profile.move_in_load_order(&disabled, 0),
+        Err(DomainError::InvalidLoadOrder)
+    );
+
+    let reordered = profile
+        .move_in_load_order(&mod_b, 0)
+        .expect("move unrelated mod to front");
+    assert_eq!(reordered, vec![mod_b.clone(), lib.clone(), mod_a.clone()]);
+
+    let clamped = profile
+        .move_in_load_order(&mod_b, 99)
+        .expect("clamp target index to end");
+    assert_eq!(clamped, vec![lib.clone(), mod_a.clone(), mod_b.clone()]);
+
+    let before_invalid = profile.load_order.clone();
+    assert_eq!(
+        profile.move_in_load_order(&mod_a, 0),
+        Err(DomainError::DependencyOrder)
+    );
+    assert_eq!(profile.load_order, before_invalid);
+}

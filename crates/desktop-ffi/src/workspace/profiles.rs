@@ -90,6 +90,91 @@ impl CoreState {
         Ok(json!({"profile_id": profile.id, "revision": 1}))
     }
 
+    pub(crate) fn export_profile_code(&self, profile_id: ProfileId) -> Result<Value, String> {
+        let code = self
+            .profiles
+            .export_share_code(&profile_id)
+            .map_err(|error| error.to_string())?;
+        Ok(json!({
+            "profile_id": profile_id,
+            "code": code
+        }))
+    }
+
+    pub(crate) fn preview_profile_code(&mut self, code: String) -> Result<Value, String> {
+        let source_preview = self
+            .profiles
+            .preview_share_code(&code)
+            .map_err(|error| error.to_string())?;
+        let target = self.resolve_import_target(source_preview.source_target())?;
+        let preview = source_preview
+            .with_target(target)
+            .map_err(|error| error.to_string())?;
+        let source_target_display_name = self.profile_target_display_name(preview.source_target());
+        let target_display_name = self.profile_target_display_name(&preview.profile().target);
+        let enabled_count = preview
+            .profile()
+            .mods
+            .values()
+            .filter(|entry| entry.enabled)
+            .count();
+        Ok(json!({
+            "profile_id": preview.profile().id,
+            "name": preview.profile().name,
+            "profile_name": preview.profile().name,
+            "mod_count": preview.profile().mods.len(),
+            "enabled_count": enabled_count,
+            "existing_revision": preview.existing_revision(),
+            "collision": preview.existing_revision().is_some(),
+            "source_target": preview.source_target(),
+            "source_target_display_name": source_target_display_name,
+            "target": preview.profile().target,
+            "target_display_name": target_display_name,
+            "scope_changed": preview.source_target() != &preview.profile().target
+        }))
+    }
+
+    pub(crate) fn commit_profile_code(
+        &mut self,
+        code: String,
+        resolution: ImportResolutionRequest,
+        target: Option<ProfileTarget>,
+    ) -> Result<Value, String> {
+        let source_preview = self
+            .profiles
+            .preview_share_code(&code)
+            .map_err(|error| error.to_string())?;
+        let target = match target {
+            Some(target) => target,
+            None => self.resolve_import_target(source_preview.source_target())?,
+        };
+        self.validate_import_profile_target(&target)?;
+        let preview = source_preview
+            .with_target(target.clone())
+            .map_err(|error| error.to_string())?;
+        let resolution = match resolution {
+            ImportResolutionRequest::UseArchiveId => ImportResolution::UseArchiveId,
+            ImportResolutionRequest::KeepBoth { new_id } => ImportResolution::KeepBoth(new_id),
+            ImportResolutionRequest::ReplaceExisting { expected_revision } => {
+                ImportResolution::ReplaceExisting { expected_revision }
+            }
+        };
+        let (profile_id, revision) = self
+            .profiles
+            .commit_import(preview, resolution)
+            .map_err(|error| error.to_string())?;
+        let (profile, _) = self
+            .profiles
+            .get(&profile_id)
+            .map_err(|error| error.to_string())?;
+        Ok(json!({
+            "profile_id": profile_id,
+            "revision": revision,
+            "name": profile.name,
+            "target": target
+        }))
+    }
+
     pub(crate) fn resolved_current_profile_target(&self) -> Result<ProfileTarget, String> {
         let target = self.current_profile_target();
         if target == ProfileTarget::Unassigned && self.installations.selected_id().is_some() {

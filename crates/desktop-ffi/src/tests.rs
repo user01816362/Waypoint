@@ -889,3 +889,529 @@ fn active_staging_operations_are_hidden_from_recovery_until_guard_drops() {
     drop(manager);
     fs::remove_dir_all(root).unwrap();
 }
+
+fn write_custom_zip(path: &Path, entries: &[(&str, &[u8])]) {
+    use std::io::Write as _;
+
+    let file = fs::File::create(path).unwrap();
+    let mut archive = ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for (name, bytes) in entries {
+        archive.start_file(*name, options).unwrap();
+        archive.write_all(bytes).unwrap();
+    }
+    archive.finish().unwrap();
+}
+
+fn import_local_zip(
+    manager: &ManagerClient,
+    profile_id: &str,
+    expected_revision: u64,
+    archive_path: &Path,
+    package_id: &str,
+    version: &str,
+) -> u64 {
+    let review = manager
+        .request(json!({
+            "type": "review-local-package",
+            "archive_path": archive_path.to_string_lossy()
+        }))
+        .unwrap();
+    let imported = manager
+        .request(json!({
+            "type": "import-local-package",
+            "review_id": review["review_id"],
+            "profile_id": profile_id,
+            "expected_revision": expected_revision,
+            "package_id": package_id,
+            "version": version,
+            "confirmed": true
+        }))
+        .unwrap();
+    imported["revision"].as_u64().unwrap()
+}
+
+#[test]
+fn cascade_bulk_reorder_conflicts_and_health_doctor_work_end_to_end() {
+    let root = test_root("ffi-cascade-health");
+    fs::create_dir_all(&root).unwrap();
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+
+    manager
+        .request(json!({"type": "create-profile", "name": "Primary"}))
+        .unwrap();
+
+    let lib_zip = root.join("base-lib.zip");
+    write_custom_zip(&lib_zip, &[("shared/data.bin", b"v1")]);
+    let mod_a_zip = root.join("mod-a.zip");
+    write_custom_zip(&mod_a_zip, &[("shared/data.bin", b"v2-a")]);
+    let mod_b_zip = root.join("mod-b.zip");
+    write_custom_zip(&mod_b_zip, &[("unique/b.bin", b"b-only")]);
+
+    let mut rev = 1;
+    rev = import_local_zip(&manager, "primary", rev, &lib_zip, "base-lib", "1.0.0");
+    rev = import_local_zip(&manager, "primary", rev, &mod_a_zip, "mod-a", "1.0.0");
+    rev = import_local_zip(&manager, "primary", rev, &mod_b_zip, "mod-b", "1.0.0");
+
+    // Add dependency edges: mod-a -> base-lib, broken-mod -> missing-dep (no files in store).
+    {
+        let state = manager.core.lock_state();
+        let pid = ProfileId::new("primary").unwrap();
+        let (mut profile, current_rev) = state.profiles.get(&pid).unwrap();
+        assert_eq!(current_rev, rev);
+        profile
+            .mods
+            .get_mut(&PackageId::new("mod-a").unwrap())
+            .unwrap()
+            .dependencies
+            .push(PackageId::new("base-lib").unwrap());
+        profile
+            .upsert_mod(
+                PackageId::new("broken-mod").unwrap(),
+                ModEntry {
+                    version: Version::new("1.0.0").unwrap(),
+                    enabled: false,
+                    source: PackageSource::Catalog {
+                        catalog_id: CatalogId::new("waypoint-official").unwrap(),
+                    },
+                    dependencies: vec![PackageId::new("missing-dep").unwrap()],
+                    pinned_version: None,
+                    ignored_version: None,
+                },
+            )
+            .unwrap();
+        rev = state.profiles.save(profile, rev).unwrap();
+    }
+
+    let preview = manager
+        .request(json!({
+            "type": "preview-mod-toggle",
+            "profile_id": "primary",
+            "package_id": "mod-a",
+            "enabled": true
+        }))
+        .unwrap();
+    assert_eq!(preview["already_in_state"], false);
+    assert_eq!(preview["dependencies_to_enable"], json!(["base-lib"]));
+    assert_eq!(preview["missing_dependencies"], json!([]));
+
+    let enabled = manager
+        .request(json!({
+            "type": "set-profile-mod-enabled",
+            "profile_id": "primary",
+            "package_id": "mod-a",
+            "enabled": true,
+            "expected_revision": rev,
+            "cascade": true
+        }))
+        .unwrap();
+    rev = enabled["revision"].as_u64().unwrap();
+    assert_eq!(enabled["affected_packages"], json!(["base-lib", "mod-a"]));
+    assert_eq!(enabled["load_order"], json!(["base-lib", "mod-a"]));
+
+    // Enable all remaining eligible mods (mod-b enabled, broken-mod skipped).
+    let bulk_on = manager
+        .request(json!({
+            "type": "set-all-profile-mods-enabled",
+            "profile_id": "primary",
+            "enabled": true,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    rev = bulk_on["revision"].as_u64().unwrap();
+    assert_eq!(bulk_on["changed_packages"], json!(["mod-b"]));
+    assert_eq!(
+        bulk_on["skipped_missing_dependencies"]["broken-mod"],
+        json!(["missing-dep"])
+    );
+    assert_eq!(bulk_on["load_order"], json!(["base-lib", "mod-a", "mod-b"]));
+
+    // Reorder mod-b to front; reject moving mod-a before base-lib.
+    let moved = manager
+        .request(json!({
+            "type": "reorder-profile-mod",
+            "profile_id": "primary",
+            "package_id": "mod-b",
+            "target_index": 0,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    rev = moved["revision"].as_u64().unwrap();
+    assert_eq!(moved["load_order"], json!(["mod-b", "base-lib", "mod-a"]));
+
+    assert!(
+        manager
+            .request(json!({
+                "type": "reorder-profile-mod",
+                "profile_id": "primary",
+                "package_id": "mod-a",
+                "target_index": 0,
+                "expected_revision": rev
+            }))
+            .is_err()
+    );
+
+    // File conflicts surfaced in list-profile-mods.
+    let listed = manager
+        .request(json!({"type": "list-profile-mods", "profile_id": "primary"}))
+        .unwrap();
+    assert_eq!(listed["load_order"], json!(["mod-b", "base-lib", "mod-a"]));
+    let conflicts = listed["file_conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["relative_path"], "shared/data.bin");
+    assert_eq!(conflicts[0]["winning_package_id"], "mod-a");
+    assert_eq!(conflicts[0]["identical_content"], false);
+
+    // Health doctor flags missing dep, missing files, conflict, and unassigned scope.
+    let health = manager
+        .request(json!({"type": "analyze-profile-health", "profile_id": "primary"}))
+        .unwrap();
+    assert_eq!(health["status"], "error");
+    assert_eq!(health["missing_dependency_count"], 1);
+    assert_eq!(health["file_conflict_count"], 1);
+    assert!(health["error_count"].as_u64().unwrap() >= 2);
+    assert!(health["warning_count"].as_u64().unwrap() >= 1);
+
+    // Cascade disable base-lib also disables mod-a.
+    let disable_preview = manager
+        .request(json!({
+            "type": "preview-mod-toggle",
+            "profile_id": "primary",
+            "package_id": "base-lib",
+            "enabled": false
+        }))
+        .unwrap();
+    assert_eq!(disable_preview["dependants_to_disable"], json!(["mod-a"]));
+
+    let disabled = manager
+        .request(json!({
+            "type": "set-profile-mod-enabled",
+            "profile_id": "primary",
+            "package_id": "base-lib",
+            "enabled": false,
+            "expected_revision": rev,
+            "cascade": true
+        }))
+        .unwrap();
+    rev = disabled["revision"].as_u64().unwrap();
+    assert_eq!(disabled["affected_packages"], json!(["mod-a", "base-lib"]));
+    assert_eq!(disabled["load_order"], json!(["mod-b"]));
+
+    let bulk_off = manager
+        .request(json!({
+            "type": "set-all-profile-mods-enabled",
+            "profile_id": "primary",
+            "enabled": false,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    assert_eq!(bulk_off["changed_packages"], json!(["mod-b"]));
+    assert_eq!(bulk_off["load_order"], json!([]));
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn share_code_runtime_inspection_and_cfg_file_commands_round_trip() {
+    let root = test_root("ffi-share-inspect-cfg");
+    let game_dir = root.join("SampleUnityGame");
+    fs::create_dir_all(game_dir.join("SampleUnityGame_Data/Managed")).unwrap();
+    fs::create_dir_all(game_dir.join("BepInEx/core")).unwrap();
+    let mut pe64 = vec![0_u8; 0x100];
+    pe64[0] = b'M';
+    pe64[1] = b'Z';
+    pe64[60..64].copy_from_slice(&0x80_u32.to_le_bytes());
+    pe64[0x80..0x84].copy_from_slice(b"PE\0\0");
+    pe64[0x84..0x86].copy_from_slice(&0x8664_u16.to_le_bytes());
+    pe64[0x94..0x96].copy_from_slice(&2_u16.to_le_bytes());
+    pe64[0x96..0x98].copy_from_slice(&0x0002_u16.to_le_bytes());
+    pe64[0x98..0x9a].copy_from_slice(&0x020b_u16.to_le_bytes());
+    fs::write(game_dir.join("SampleUnityGame.exe"), pe64).unwrap();
+    fs::write(
+        game_dir.join("SampleUnityGame_Data/Managed/Assembly-CSharp.dll"),
+        b"managed",
+    )
+    .unwrap();
+    fs::write(game_dir.join("doorstop_config.ini"), b"[General]\n").unwrap();
+
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    let installation = manager
+        .request(json!({
+            "type": "add-game-installation",
+            "path": game_dir.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_id = installation["id"].as_str().unwrap();
+
+    let inspected = manager
+        .request(json!({
+            "type": "inspect-game-runtime",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+    assert_eq!(inspected["present"], true);
+    assert_eq!(inspected["inspection"]["executable_format"], "pe64");
+    assert_eq!(inspected["inspection"]["engine"], "unity-mono");
+    assert_eq!(inspected["inspection"]["runtime"], "mono");
+    assert_eq!(
+        inspected["inspection"]["detected_loaders"],
+        json!(["bepinex", "unity-doorstop"])
+    );
+
+    manager
+        .request(json!({"type": "create-profile", "name": "ConfigProfile"}))
+        .unwrap();
+    let cfg_text = concat!(
+        "[General]\n",
+        "## Toggle feature\n",
+        "# Setting type: Boolean\n",
+        "# Default value: true\n",
+        "Enabled = true\n",
+    );
+    let cfg_zip = root.join("cfg-mod.zip");
+    write_custom_zip(
+        &cfg_zip,
+        &[("BepInEx/config/demo.cfg", cfg_text.as_bytes())],
+    );
+    let rev = import_local_zip(&manager, "configprofile", 1, &cfg_zip, "cfg-mod", "1.0.0");
+
+    let listed_cfg = manager
+        .request(json!({
+            "type": "list-profile-config-files",
+            "profile_id": "configprofile",
+            "package_id": "cfg-mod"
+        }))
+        .unwrap();
+    assert_eq!(listed_cfg["files"].as_array().unwrap().len(), 1);
+    assert_eq!(listed_cfg["files"][0]["has_override"], false);
+    assert_eq!(listed_cfg["files"][0]["entries"][0]["value"], "true");
+
+    let saved_cfg = manager
+        .request(json!({
+            "type": "save-profile-config-file",
+            "profile_id": "configprofile",
+            "package_id": "cfg-mod",
+            "relative_path": "BepInEx/config/demo.cfg",
+            "edits": {"General::Enabled": "false"},
+            "expected_revision": rev
+        }))
+        .unwrap();
+    let rev = saved_cfg["revision"].as_u64().unwrap();
+    assert_eq!(saved_cfg["file"]["has_override"], true);
+    assert_eq!(saved_cfg["file"]["entries"][0]["value"], "false");
+    assert!(
+        saved_cfg["file"]["raw_text"]
+            .as_str()
+            .unwrap()
+            .contains("## Toggle feature\n")
+    );
+
+    let reset_cfg = manager
+        .request(json!({
+            "type": "reset-profile-config-file",
+            "profile_id": "configprofile",
+            "package_id": "cfg-mod",
+            "relative_path": "BepInEx/config/demo.cfg",
+            "expected_revision": rev
+        }))
+        .unwrap();
+    assert_eq!(reset_cfg["file"]["has_override"], false);
+    assert_eq!(reset_cfg["file"]["entries"][0]["value"], "true");
+
+    // Share code export, preview (with collision), and commit (keep-both).
+    let exported = manager
+        .request(json!({
+            "type": "export-profile-code",
+            "profile_id": "configprofile"
+        }))
+        .unwrap();
+    let code = exported["code"].as_str().unwrap();
+    assert!(code.starts_with("waypoint-profile:v1:"));
+
+    let preview = manager
+        .request(json!({
+            "type": "preview-profile-code",
+            "code": code
+        }))
+        .unwrap();
+    assert_eq!(preview["profile_id"], "configprofile");
+    assert_eq!(preview["profile_name"], "ConfigProfile");
+    assert_eq!(preview["mod_count"], 1);
+    assert_eq!(preview["enabled_count"], 0);
+    assert_eq!(preview["collision"], true);
+
+    let committed = manager
+        .request(json!({
+            "type": "commit-profile-code",
+            "code": code,
+            "resolution": {"type": "keep-both", "new_id": "configprofile-copy"}
+        }))
+        .unwrap();
+    assert_eq!(committed["profile_id"], "configprofile-copy");
+    assert_eq!(committed["revision"], 1);
+    assert_eq!(committed["name"], "ConfigProfile");
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cfg_file_overrides_and_json_mod_config_remain_isolated() {
+    let root = test_root("ffi-cfg-json-isolation");
+    fs::create_dir_all(&root).unwrap();
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    manager
+        .request(json!({"type": "create-profile", "name": "Isolated"}))
+        .unwrap();
+
+    let schema_json =
+        br#"{"schema_version":1,"fields":{"level":{"default":2,"minimum":0,"maximum":5}}}"#;
+    let cfg_text = "[General]\n# Setting type: Boolean\nEnabled = true\n";
+    let mod_zip = root.join("combo-mod.zip");
+    write_custom_zip(
+        &mod_zip,
+        &[
+            ("waypoint.config.json", schema_json),
+            ("BepInEx/config/demo.cfg", cfg_text.as_bytes()),
+        ],
+    );
+    let rev = import_local_zip(&manager, "isolated", 1, &mod_zip, "combo-mod", "1.0.0");
+
+    // Empty edits with no existing override must be a no-op without bumping revision.
+    let noop_cfg = manager
+        .request(json!({
+            "type": "save-profile-config-file",
+            "profile_id": "isolated",
+            "package_id": "combo-mod",
+            "relative_path": "BepInEx/config/demo.cfg",
+            "edits": {},
+            "expected_revision": rev
+        }))
+        .unwrap();
+    assert_eq!(noop_cfg["revision"], rev);
+    assert_eq!(noop_cfg["file"]["has_override"], false);
+
+    // Save a .cfg override and verify it does not leak into list-profile-mods.
+    let saved_cfg = manager
+        .request(json!({
+            "type": "save-profile-config-file",
+            "profile_id": "isolated",
+            "package_id": "combo-mod",
+            "relative_path": "BepInEx/config/demo.cfg",
+            "edits": {"General::Enabled": "false"},
+            "expected_revision": rev
+        }))
+        .unwrap();
+    let rev = saved_cfg["revision"].as_u64().unwrap();
+    assert_eq!(saved_cfg["file"]["has_override"], true);
+
+    let listed = manager
+        .request(json!({"type": "list-profile-mods", "profile_id": "isolated"}))
+        .unwrap();
+    assert_eq!(listed["mods"][0]["has_config_override"], false);
+    let listed_cfg: Value =
+        serde_json::from_str(listed["mods"][0]["config_json"].as_str().unwrap()).unwrap();
+    assert_eq!(listed_cfg, json!({"level": 2}));
+    assert!(listed_cfg.get("__waypoint_cfg_files").is_none());
+
+    // Reject reserved internal key in user JSON config.
+    assert!(
+        manager
+            .request(json!({
+                "type": "set-profile-mod-config",
+                "profile_id": "isolated",
+                "package_id": "combo-mod",
+                "config_json": r#"{"level":3,"__waypoint_cfg_files":{}}"#,
+                "expected_revision": rev
+            }))
+            .is_err()
+    );
+
+    // Setting JSON config preserves saved .cfg overrides and hides internal key.
+    let saved_json = manager
+        .request(json!({
+            "type": "set-profile-mod-config",
+            "profile_id": "isolated",
+            "package_id": "combo-mod",
+            "config_json": r#"{"level":4}"#,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    let rev = saved_json["revision"].as_u64().unwrap();
+    assert_eq!(saved_json["has_config_override"], true);
+
+    let listed = manager
+        .request(json!({"type": "list-profile-mods", "profile_id": "isolated"}))
+        .unwrap();
+    assert_eq!(listed["mods"][0]["has_config_override"], true);
+    let listed_cfg: Value =
+        serde_json::from_str(listed["mods"][0]["config_json"].as_str().unwrap()).unwrap();
+    assert_eq!(listed_cfg, json!({"level": 4}));
+
+    let cfg_files = manager
+        .request(json!({
+            "type": "list-profile-config-files",
+            "profile_id": "isolated",
+            "package_id": "combo-mod"
+        }))
+        .unwrap();
+    assert_eq!(cfg_files["files"][0]["has_override"], true);
+    assert_eq!(cfg_files["files"][0]["entries"][0]["value"], "false");
+
+    // Clearing JSON config restores schema defaults while preserving .cfg overrides.
+    let cleared = manager
+        .request(json!({
+            "type": "clear-profile-mod-config",
+            "profile_id": "isolated",
+            "package_id": "combo-mod",
+            "expected_revision": rev
+        }))
+        .unwrap();
+    let rev = cleared["revision"].as_u64().unwrap();
+    assert_eq!(cleared["has_config_override"], false);
+
+    let cleared_again = manager
+        .request(json!({
+            "type": "clear-profile-mod-config",
+            "profile_id": "isolated",
+            "package_id": "combo-mod",
+            "expected_revision": rev
+        }))
+        .unwrap();
+    assert_eq!(cleared_again["revision"], rev);
+
+    let cfg_files = manager
+        .request(json!({
+            "type": "list-profile-config-files",
+            "profile_id": "isolated",
+            "package_id": "combo-mod"
+        }))
+        .unwrap();
+    assert_eq!(cfg_files["files"][0]["has_override"], true);
+    assert_eq!(cfg_files["files"][0]["entries"][0]["value"], "false");
+
+    // Resetting the last .cfg override cleans up the internal mod_config entry completely.
+    let reset = manager
+        .request(json!({
+            "type": "reset-profile-config-file",
+            "profile_id": "isolated",
+            "package_id": "combo-mod",
+            "relative_path": "BepInEx/config/demo.cfg",
+            "expected_revision": rev
+        }))
+        .unwrap();
+    assert_eq!(reset["file"]["has_override"], false);
+    assert_eq!(reset["file"]["entries"][0]["value"], "true");
+
+    {
+        let state = manager.core.lock_state();
+        let pid = ProfileId::new("isolated").unwrap();
+        let pkg = PackageId::new("combo-mod").unwrap();
+        let (profile, _) = state.profiles.get(&pid).unwrap();
+        assert!(!profile.mod_config.contains_key(&pkg));
+    }
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}

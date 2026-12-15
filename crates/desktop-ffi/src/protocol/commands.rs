@@ -35,6 +35,9 @@ impl CoreState {
             Command::GetStandardLaunchUri { installation_id } => {
                 self.standard_launch_uri(&installation_id)
             }
+            Command::InspectGameRuntime { installation_id } => {
+                self.inspect_game_runtime(&installation_id)
+            }
             Command::RecordStandardLaunchHandoff {
                 installation_id,
                 handed_off,
@@ -214,6 +217,13 @@ impl CoreState {
                     .map_err(|_| "profile archive encoding is invalid".to_owned())?;
                 Ok(json!({"profile_id": profile_id, "archive_json": archive_json}))
             }
+            Command::ExportProfileCode { profile_id } => self.export_profile_code(profile_id),
+            Command::PreviewProfileCode { code } => self.preview_profile_code(code),
+            Command::CommitProfileCode {
+                code,
+                resolution,
+                target,
+            } => self.commit_profile_code(code, resolution, target),
             Command::PreviewProfileImport { archive_json } => {
                 let source_preview = self
                     .profiles
@@ -284,6 +294,55 @@ impl CoreState {
                 Err("local package import must run outside the manager state lock".to_owned())
             }
             Command::ListProfileMods { profile_id } => self.list_profile_mods(&profile_id),
+            Command::AnalyzeProfileHealth { profile_id } => {
+                self.analyze_profile_health(&profile_id)
+            }
+            Command::PreviewModToggle {
+                profile_id,
+                package_id,
+                enabled,
+            } => self.preview_mod_toggle(profile_id, package_id, enabled),
+            Command::SetAllProfileModsEnabled {
+                profile_id,
+                enabled,
+                expected_revision,
+            } => self.set_all_profile_mods_enabled(profile_id, enabled, expected_revision),
+            Command::ReorderProfileMod {
+                profile_id,
+                package_id,
+                target_index,
+                expected_revision,
+            } => self.reorder_profile_mod(profile_id, package_id, target_index, expected_revision),
+            Command::ListProfileConfigFiles {
+                profile_id,
+                package_id,
+            } => self.list_profile_config_files(profile_id, package_id),
+            Command::SaveProfileConfigFile {
+                profile_id,
+                package_id,
+                relative_path,
+                edits,
+                raw_text,
+                expected_revision,
+            } => self.save_profile_config_file(
+                profile_id,
+                package_id,
+                relative_path,
+                edits,
+                raw_text,
+                expected_revision,
+            ),
+            Command::ResetProfileConfigFile {
+                profile_id,
+                package_id,
+                relative_path,
+                expected_revision,
+            } => self.reset_profile_config_file(
+                profile_id,
+                package_id,
+                relative_path,
+                expected_revision,
+            ),
             Command::PreviewProfileModUpdates {
                 profile_id,
                 expected_revision,
@@ -323,7 +382,14 @@ impl CoreState {
                 package_id,
                 enabled,
                 expected_revision,
-            } => self.set_profile_mod_enabled(profile_id, package_id, enabled, expected_revision),
+                cascade,
+            } => self.set_profile_mod_enabled(
+                profile_id,
+                package_id,
+                enabled,
+                expected_revision,
+                cascade,
+            ),
             Command::SetProfileModPin {
                 profile_id,
                 package_id,

@@ -57,10 +57,20 @@ impl Command {
                 "profile_exported",
                 "Profile exported.",
             ),
+            Self::ExportProfileCode { .. } => (
+                LogComponent::Profile,
+                "profile_code_exported",
+                "Profile share code exported.",
+            ),
             Self::CommitProfileImport { .. } => (
                 LogComponent::Profile,
                 "profile_imported",
                 "Profile imported.",
+            ),
+            Self::CommitProfileCode { .. } => (
+                LogComponent::Profile,
+                "profile_code_imported",
+                "Profile share code imported.",
             ),
             Self::ImportLocalPackage { .. } => (
                 LogComponent::Package,
@@ -76,6 +86,31 @@ impl Command {
                 LogComponent::Profile,
                 "profile_mod_disabled",
                 "Package disabled in profile.",
+            ),
+            Self::SetAllProfileModsEnabled { enabled: true, .. } => (
+                LogComponent::Profile,
+                "profile_mods_all_enabled",
+                "All eligible packages enabled in profile.",
+            ),
+            Self::SetAllProfileModsEnabled { enabled: false, .. } => (
+                LogComponent::Profile,
+                "profile_mods_all_disabled",
+                "All packages disabled in profile.",
+            ),
+            Self::ReorderProfileMod { .. } => (
+                LogComponent::Profile,
+                "profile_load_order_changed",
+                "Profile load order changed.",
+            ),
+            Self::SaveProfileConfigFile { .. } => (
+                LogComponent::Profile,
+                "profile_config_file_saved",
+                "Package configuration file saved to profile.",
+            ),
+            Self::ResetProfileConfigFile { .. } => (
+                LogComponent::Profile,
+                "profile_config_file_reset",
+                "Package configuration file reset to package defaults.",
             ),
             Self::SetProfileModPin { .. } => (
                 LogComponent::Profile,
@@ -190,6 +225,7 @@ impl Command {
             | Self::ConfigFields { .. }
             | Self::ListGameInstallations
             | Self::GetStandardLaunchUri { .. }
+            | Self::InspectGameRuntime { .. }
             | Self::RecordStandardLaunchHandoff { .. }
             | Self::OpenMods
             | Self::ClearRecentActivity
@@ -203,9 +239,13 @@ impl Command {
             | Self::ListStagedUpdates
             | Self::RecoverStagedUpdate { .. }
             | Self::PreviewProfileImport { .. }
+            | Self::PreviewProfileCode { .. }
             | Self::ReviewLocalPackage { .. }
             | Self::CancelLocalPackageReview { .. }
             | Self::ListProfileMods { .. }
+            | Self::AnalyzeProfileHealth { .. }
+            | Self::PreviewModToggle { .. }
+            | Self::ListProfileConfigFiles { .. }
             | Self::PreviewProfileModUpdates { .. }
             | Self::GetSettings
             | Self::GetOnboarding

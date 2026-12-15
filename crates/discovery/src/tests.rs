@@ -384,3 +384,263 @@ fn manual_folder_scan_detects_macho_executables() {
 
     fs::remove_dir_all(root).expect("remove test root");
 }
+
+fn synthetic_pe(machine: u16, optional_magic: u16) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 0x100];
+    bytes[0] = b'M';
+    bytes[1] = b'Z';
+    let pe_offset = 0x80_u32;
+    bytes[60..64].copy_from_slice(&pe_offset.to_le_bytes());
+    let off = pe_offset as usize;
+    bytes[off..off + 4].copy_from_slice(b"PE\0\0");
+    bytes[off + 4..off + 6].copy_from_slice(&machine.to_le_bytes());
+    bytes[off + 20..off + 22].copy_from_slice(&2_u16.to_le_bytes());
+    bytes[off + 22..off + 24].copy_from_slice(&0x0002_u16.to_le_bytes());
+    bytes[off + 24..off + 26].copy_from_slice(&optional_magic.to_le_bytes());
+    bytes
+}
+
+fn synthetic_elf(class: u8, e_type: u16, machine: u16) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 64];
+    bytes[0..4].copy_from_slice(b"\x7fELF");
+    bytes[4] = class;
+    bytes[5] = 1;
+    bytes[16..18].copy_from_slice(&e_type.to_le_bytes());
+    bytes[18..20].copy_from_slice(&machine.to_le_bytes());
+    bytes
+}
+
+fn synthetic_elf64(machine: u16) -> Vec<u8> {
+    synthetic_elf(2, 3, machine)
+}
+
+fn synthetic_macho64(cputype: u32) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 32];
+    bytes[0..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
+    bytes[4..8].copy_from_slice(&cputype.to_le_bytes());
+    bytes[12..16].copy_from_slice(&2_u32.to_le_bytes());
+    bytes
+}
+
+fn synthetic_macho_universal(cputypes: &[u32]) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 8 + cputypes.len() * 20];
+    bytes[0..4].copy_from_slice(&[0xca, 0xfe, 0xba, 0xbe]);
+    bytes[4..8].copy_from_slice(&(cputypes.len() as u32).to_be_bytes());
+    for (index, cputype) in cputypes.iter().enumerate() {
+        let offset = 8 + index * 20;
+        bytes[offset..offset + 4].copy_from_slice(&cputype.to_be_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn runtime_inspector_parses_pe_elf_and_macho_headers() {
+    use super::inspect::parse_binary_header;
+
+    assert_eq!(
+        parse_binary_header(&synthetic_pe(0x8664, 0x020b)),
+        Some(("pe64", vec!["x86_64".to_owned()]))
+    );
+    assert_eq!(
+        parse_binary_header(&synthetic_pe(0x014c, 0x010b)),
+        Some(("pe32", vec!["x86".to_owned()]))
+    );
+    assert_eq!(
+        parse_binary_header(&synthetic_elf64(0x003e)),
+        Some(("elf64", vec!["x86_64".to_owned()]))
+    );
+    assert_eq!(
+        parse_binary_header(&synthetic_macho64(0x0100_000c)),
+        Some(("macho-arm64", vec!["arm64".to_owned()]))
+    );
+    assert_eq!(
+        parse_binary_header(&synthetic_macho64(0x0100_0007)),
+        Some(("macho-x86_64", vec!["x86_64".to_owned()]))
+    );
+    let universal = parse_binary_header(&synthetic_macho_universal(&[0x0100_0007, 0x0100_000c]));
+    let expected_archs = vec!["arm64".to_owned(), "x86_64".to_owned()];
+    assert_eq!(universal, Some(("macho-universal", expected_archs)));
+
+    // ELF relocatable objects (ET_REL=1) and core dumps (ET_CORE=4) are ignored.
+    assert_eq!(
+        parse_binary_header(&synthetic_elf(2, 2, 0x003e)),
+        Some(("elf64", vec!["x86_64".to_owned()]))
+    );
+    assert_eq!(parse_binary_header(&synthetic_elf(2, 1, 0x003e)), None);
+    assert_eq!(parse_binary_header(&synthetic_elf(2, 4, 0x003e)), None);
+}
+
+#[test]
+fn runtime_inspector_detects_unity_mono_il2cpp_godot_loaders_proton_and_rosetta() {
+    use super::inspect::{inspect_installation_runtime, inspect_installation_runtime_for_host};
+
+    let root = temporary_root("runtime-inspect");
+
+    // 1. Unity Mono + BepInEx + Doorstop under Steam Proton layout.
+    let proton_game = root.join("steamapps/common/MonoGame");
+    let proton_pfx = root.join("steamapps/compatdata/413150/pfx");
+    fs::create_dir_all(proton_game.join("MonoGame_Data/Managed")).expect("create mono data");
+    fs::create_dir_all(proton_game.join("BepInEx/core")).expect("create bepinex");
+    fs::create_dir_all(&proton_pfx).expect("create proton prefix");
+    fs::write(
+        proton_game.join("MonoGame.exe"),
+        synthetic_pe(0x8664, 0x020b),
+    )
+    .expect("write pe64");
+    fs::write(
+        proton_game.join("MonoGame_Data/Managed/Assembly-CSharp.dll"),
+        b"managed",
+    )
+    .expect("write assembly");
+    fs::write(proton_game.join("doorstop_config.ini"), b"[General]").expect("write doorstop");
+
+    let mono_linux =
+        inspect_installation_runtime_for_host(&proton_game, Some(413150), "linux", "x86_64");
+    assert_eq!(mono_linux.executable_format.as_deref(), Some("pe64"));
+    assert_eq!(mono_linux.architectures, vec!["x86_64".to_owned()]);
+    assert_eq!(
+        mono_linux.primary_executable.as_deref(),
+        Some("MonoGame.exe")
+    );
+    assert_eq!(mono_linux.engine, "unity-mono");
+    assert_eq!(mono_linux.runtime, "mono");
+    assert_eq!(mono_linux.execution_environment, "steam-proton");
+    assert_eq!(
+        mono_linux.detected_loaders,
+        vec!["bepinex".to_owned(), "unity-doorstop".to_owned()]
+    );
+    let root_text = root.to_string_lossy();
+    assert!(
+        mono_linux
+            .evidence
+            .iter()
+            .all(|line| !line.contains(root_text.as_ref()))
+    );
+
+    let mono_windows =
+        inspect_installation_runtime_for_host(&proton_game, Some(413150), "windows", "x86_64");
+    assert_eq!(mono_windows.execution_environment, "native");
+
+    // 2. Unity IL2CPP fixture.
+    let il2cpp_game = root.join("Il2CppGame");
+    fs::create_dir_all(il2cpp_game.join("Game_Data/il2cpp_data/Metadata")).expect("create il2cpp");
+    fs::write(il2cpp_game.join("Game.exe"), synthetic_pe(0x8664, 0x020b)).expect("write exe");
+    fs::write(il2cpp_game.join("GameAssembly.dll"), b"il2cpp").expect("write gameassembly");
+    fs::write(
+        il2cpp_game.join("Game_Data/il2cpp_data/Metadata/global-metadata.dat"),
+        b"meta",
+    )
+    .expect("write metadata");
+    let il2cpp = inspect_installation_runtime(&il2cpp_game, None);
+    assert_eq!(il2cpp.engine, "unity-il2cpp");
+    assert_eq!(il2cpp.runtime, "il2cpp");
+
+    // 3. Godot + GDWeave + ELF64 fixture.
+    let godot_game = root.join("GodotGame");
+    fs::create_dir_all(godot_game.join("GDWeave")).expect("create gdweave");
+    let elf_bytes = synthetic_elf64(0x003e);
+    fs::write(godot_game.join("GodotGame.x86_64"), elf_bytes).expect("write elf");
+    fs::write(godot_game.join("GodotGame.pck"), b"GDPC").expect("write pck");
+    let godot = inspect_installation_runtime_for_host(&godot_game, None, "linux", "x86_64");
+    assert_eq!(godot.executable_format.as_deref(), Some("elf64"));
+    assert_eq!(godot.engine, "godot");
+    assert_eq!(godot.runtime, "gdscript-native");
+    assert_eq!(godot.execution_environment, "native");
+    assert_eq!(godot.detected_loaders, vec!["gdweave".to_owned()]);
+
+    // 4. macOS Rosetta vs Universal bundle fixture.
+    let rosetta_app = root.join("RosettaGame.app");
+    fs::create_dir_all(rosetta_app.join("Contents/MacOS")).expect("create app bundle");
+    fs::write(
+        rosetta_app.join("Contents/MacOS/RosettaGame"),
+        synthetic_macho64(0x0100_0007),
+    )
+    .expect("write x86_64 macho");
+    let rosetta = inspect_installation_runtime_for_host(&rosetta_app, None, "macos", "aarch64");
+    assert_eq!(rosetta.executable_format.as_deref(), Some("macho-x86_64"));
+    assert_eq!(rosetta.execution_environment, "macos-rosetta");
+
+    let universal_app = root.join("UniversalGame.app");
+    fs::create_dir_all(universal_app.join("Contents/MacOS")).expect("create universal bundle");
+    fs::write(
+        universal_app.join("Contents/MacOS/UniversalGame"),
+        synthetic_macho_universal(&[0x0100_0007, 0x0100_000c]),
+    )
+    .expect("write universal macho");
+    let universal = inspect_installation_runtime_for_host(&universal_app, None, "macos", "aarch64");
+    assert_eq!(
+        universal.executable_format.as_deref(),
+        Some("macho-universal")
+    );
+    assert_eq!(universal.execution_environment, "native");
+
+    fs::remove_dir_all(root).expect("remove test root");
+}
+
+#[test]
+fn runtime_inspector_checks_binary_architecture_against_host_architecture() {
+    use super::inspect::inspect_installation_runtime_for_host;
+
+    let root = temporary_root("runtime-arch");
+    let env = |dir: &std::path::Path, os: &str, arch: &str| {
+        inspect_installation_runtime_for_host(dir, None, os, arch).execution_environment
+    };
+
+    // macOS: arm64-only Mach-O on x86_64 host is incompatible; universal is native.
+    let arm64_app = root.join("Arm64Game.app");
+    fs::create_dir_all(arm64_app.join("Contents/MacOS")).expect("create arm64 app");
+    let bin = arm64_app.join("Contents/MacOS/Arm64Game");
+    fs::write(bin, synthetic_macho64(0x0100_000c)).expect("write arm64 macho");
+    assert_eq!(env(&arm64_app, "macos", "x86_64"), "incompatible-arch");
+    assert_eq!(env(&arm64_app, "macos", "aarch64"), "native");
+
+    let uni_app = root.join("Universal.app");
+    fs::create_dir_all(uni_app.join("Contents/MacOS")).expect("create universal app");
+    let bin = uni_app.join("Contents/MacOS/Universal");
+    let uni_bytes = synthetic_macho_universal(&[0x0100_0007, 0x0100_000c]);
+    fs::write(bin, uni_bytes).expect("write universal macho");
+    assert_eq!(env(&uni_app, "macos", "x86_64"), "native");
+
+    // Linux: x86_64 ELF on aarch64 is incompatible; x86 ELF32 on x86_64 is native multilib.
+    let elf_x64 = root.join("ElfX64");
+    fs::create_dir_all(&elf_x64).expect("create elf x64 dir");
+    let bin = elf_x64.join("game.x86_64");
+    fs::write(bin, synthetic_elf64(0x003e)).expect("write elf64");
+    assert_eq!(env(&elf_x64, "linux", "aarch64"), "incompatible-arch");
+
+    let elf_arm = root.join("ElfArm64");
+    fs::create_dir_all(&elf_arm).expect("create elf arm64 dir");
+    let bin = elf_arm.join("game.arm64");
+    fs::write(bin, synthetic_elf64(0x00b7)).expect("write arm64 elf");
+    assert_eq!(env(&elf_arm, "linux", "aarch64"), "native");
+    assert_eq!(env(&elf_arm, "linux", "x86_64"), "incompatible-arch");
+
+    let elf32 = root.join("ElfX86");
+    fs::create_dir_all(&elf32).expect("create elf32 dir");
+    let bin = elf32.join("game.x86");
+    fs::write(bin, synthetic_elf(1, 2, 0x0003)).expect("write elf32");
+    assert_eq!(env(&elf32, "linux", "x86_64"), "native");
+
+    // Windows: arm64 PE on x86_64 is incompatible; x86/x86_64 PE on aarch64 is emulated.
+    let pe_arm = root.join("WinArm64");
+    fs::create_dir_all(&pe_arm).expect("create pe arm64 dir");
+    let bin = pe_arm.join("Game.exe");
+    fs::write(bin, synthetic_pe(0xaa64, 0x020b)).expect("write arm64 pe");
+    assert_eq!(env(&pe_arm, "windows", "x86_64"), "incompatible-arch");
+    assert_eq!(env(&pe_arm, "windows", "aarch64"), "native");
+
+    let pe_x64 = root.join("WinX64");
+    fs::create_dir_all(&pe_x64).expect("create pe x64 dir");
+    let bin = pe_x64.join("Game.exe");
+    fs::write(bin, synthetic_pe(0x8664, 0x020b)).expect("write x64 pe");
+    assert_eq!(env(&pe_x64, "windows", "aarch64"), "windows-emulation");
+
+    let pe_x86 = root.join("WinX86");
+    fs::create_dir_all(&pe_x86).expect("create pe x86 dir");
+    let bin = pe_x86.join("Game.exe");
+    fs::write(bin, synthetic_pe(0x014c, 0x010b)).expect("write x86 pe");
+    assert_eq!(env(&pe_x86, "windows", "x86_64"), "native");
+    assert_eq!(env(&pe_x86, "windows", "aarch64"), "windows-emulation");
+
+    fs::remove_dir_all(root).expect("remove test root");
+}
