@@ -107,11 +107,7 @@ pub(super) fn clear_box(container: &GtkBox) {
     }
 }
 
-pub(super) fn invalidate_catalog_search(
-    results: &GtkBox,
-    status: &Label,
-    generation: &Cell<u64>,
-) {
+pub(super) fn invalidate_catalog_search(results: &GtkBox, status: &Label, generation: &Cell<u64>) {
     generation.set(generation.get().wrapping_add(1));
     clear_box(results);
     status.set_text(&gettext(

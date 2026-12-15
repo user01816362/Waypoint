@@ -42,38 +42,28 @@ const UNIX_ELOOP: i32 = 62;
 #[cfg(target_os = "linux")]
 const UNIX_ELOOP: i32 = 40;
 
+#[cfg(windows)]
+fn is_reparse_point(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_meta: &fs::Metadata) -> bool {
+    false
+}
+
 /// Return `true` when `meta` describes a regular file that is neither a
 /// symbolic link nor (on Windows) a reparse point.
 pub fn is_non_symlink_regular_file(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return false;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            return false;
-        }
-    }
-    true
+    !meta.file_type().is_symlink() && meta.is_file() && !is_reparse_point(meta)
 }
 
 /// Return `true` when `meta` describes a real directory that is neither a
 /// symbolic link nor (on Windows) a reparse point (such as a junction).
 pub fn is_non_symlink_directory(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return false;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            return false;
-        }
-    }
-    true
+    !meta.file_type().is_symlink() && meta.is_dir() && !is_reparse_point(meta)
 }
 
 /// Open an existing regular file for reading without following symbolic links

@@ -329,11 +329,9 @@ impl CoreState {
                 profile_id,
                 package_id,
                 include_installation_configs,
-            } => self.list_profile_config_files(
-                profile_id,
-                package_id,
-                include_installation_configs,
-            ),
+            } => {
+                self.list_profile_config_files(profile_id, package_id, include_installation_configs)
+            }
             Command::SaveProfileConfigFile {
                 profile_id,
                 package_id,

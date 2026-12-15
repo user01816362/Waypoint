@@ -886,8 +886,7 @@ fn steam_launch_options_preview_quotes_shell_metacharacters_and_literal_placehol
         let reparsed = parse_launch_args(expected_preview).expect("reparse formatted preview");
         assert_eq!(reparsed.env_vars, plan.env_vars, "env: {input}");
         assert_eq!(
-            reparsed.wrapper_prefix,
-            plan.wrapper_prefix,
+            reparsed.wrapper_prefix, plan.wrapper_prefix,
             "wrapper mismatch for {input}"
         );
         assert_eq!(reparsed.args, plan.args, "args: {input}");

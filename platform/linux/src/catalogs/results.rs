@@ -1,6 +1,8 @@
 use super::*;
 
-use super::release::{artifact_checksum_display, find_compatible_artifact, install_catalog_release};
+use super::release::{
+    artifact_checksum_display, find_compatible_artifact, install_catalog_release,
+};
 
 pub(super) fn append_catalog_result(
     manager: &ManagerClient,
@@ -305,7 +307,10 @@ fn render_package_detail_body(
         .and_then(Value::as_str)
         .unwrap_or("unknown");
     if response.get("catalog_id").and_then(Value::as_str) != Some(expected_catalog_id)
-        || response.get("catalog_name").and_then(Value::as_str).is_none()
+        || response
+            .get("catalog_name")
+            .and_then(Value::as_str)
+            .is_none()
         || package.get("id").and_then(Value::as_str) != Some(expected_package_id)
         || package.get("name").and_then(Value::as_str).is_none()
         || package.get("author").and_then(Value::as_str).is_none()

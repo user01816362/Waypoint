@@ -70,9 +70,7 @@ impl UpdateArtifact {
     fn checksum_display(&self) -> String {
         match self.sha256.as_deref() {
             Some(digest) if !digest.is_empty() => digest.to_owned(),
-            _ if self.checksum_status == "computed-on-download" => {
-                gettext("Computed on download")
-            }
+            _ if self.checksum_status == "computed-on-download" => gettext("Computed on download"),
             _ => gettext("Unknown"),
         }
     }

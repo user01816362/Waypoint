@@ -168,18 +168,20 @@ pub(crate) fn dispatch_catalog_package_download(
         let version = item.release.version.clone();
         let operation_id = core.packages.reserve_operation_id();
         let guard = core.register_active_staging(operation_id.clone());
-        match core.packages.stage_catalog_download_with_id_optional_sha256(
-            &operation_id,
-            package_id,
-            version,
-            artifact.size_bytes,
-            artifact.sha256.as_deref(),
-            |output| {
-                fetcher
-                    .stream_artifact(artifact, &mut transfers::TrackedWriter(output, &transfer))
-                    .map(|_| ())
-            },
-        ) {
+        match core
+            .packages
+            .stage_catalog_download_with_id_optional_sha256(
+                &operation_id,
+                package_id,
+                version,
+                artifact.size_bytes,
+                artifact.sha256.as_deref(),
+                |output| {
+                    fetcher
+                        .stream_artifact(artifact, &mut transfers::TrackedWriter(output, &transfer))
+                        .map(|_| ())
+                },
+            ) {
             Ok(package) => staged.push((package, guard)),
             Err(error) => {
                 drop(guard);

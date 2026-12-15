@@ -3,9 +3,9 @@ use std::path::Component;
 use waypoint_discovery::IdentityStatus;
 use waypoint_domain::fs_atomic;
 
-use super::*;
 use super::library::evaluate_installation_compatibility;
 use super::mods::CFG_FILES_CONFIG_KEY;
+use super::*;
 
 const DEPLOYMENT_JOURNAL_SCHEMA_VERSION: u32 = 1;
 const DEPLOYMENT_JOURNAL_FILE: &str = "journal.json";

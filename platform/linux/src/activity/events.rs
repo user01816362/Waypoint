@@ -152,12 +152,8 @@ fn activity_title(code: &str) -> String {
         "installation_vanilla_restored" => gettext("Game folder restored to vanilla"),
         "local_package_import_failed" => gettext("Local package import failed"),
         "local_package_imported" => gettext("Local package imported"),
-        "local_package_profile_save_failed" => {
-            gettext("Could not save imported package to preset")
-        }
-        "local_package_store_retained" => {
-            gettext("Removed mod copy retained for preset history")
-        }
+        "local_package_profile_save_failed" => gettext("Could not save imported package to preset"),
+        "local_package_store_retained" => gettext("Removed mod copy retained for preset history"),
         "manager_request_failed" => gettext("Manager operation failed"),
         "manager_state_lock_recovered" => gettext("Manager state lock recovered"),
         "official_catalog_source_migrated" => gettext("Included Waypoint catalog source updated"),

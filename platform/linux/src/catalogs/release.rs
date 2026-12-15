@@ -80,8 +80,7 @@ pub(super) fn install_catalog_release(
         gettext("Checking the active preset…"),
         move |profile_list| {
             let Some(profiles) = profile_list.as_array() else {
-                status_for_profiles
-                    .set_text(&gettext("Manager returned an invalid preset list."));
+                status_for_profiles.set_text(&gettext("Manager returned an invalid preset list."));
                 return;
             };
             let Some(profile) = profiles
@@ -143,8 +142,7 @@ pub(super) fn install_catalog_release(
                         == Some(catalog_id.as_str())
                         && preview.get("package_id").and_then(Value::as_str)
                             == Some(package_id.as_str())
-                        && preview.get("version").and_then(Value::as_str)
-                            == Some(version.as_str())
+                        && preview.get("version").and_then(Value::as_str) == Some(version.as_str())
                         && preview.get("profile_id").and_then(Value::as_str)
                             == Some(profile_id.as_str())
                         && preview.get("revision").and_then(Value::as_u64)

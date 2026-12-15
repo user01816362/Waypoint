@@ -201,9 +201,7 @@ pub(super) fn add_catalogs_page(
             "Connect any trusted HTTPS Waypoint JSON index or Thunderstore community API endpoint.",
         ))
         .build();
-    let source_id = adw::EntryRow::builder()
-        .title(gettext("Source ID"))
-        .build();
+    let source_id = adw::EntryRow::builder().title(gettext("Source ID")).build();
     let source_name = adw::EntryRow::builder()
         .title(gettext("Source Name"))
         .build();

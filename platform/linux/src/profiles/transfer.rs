@@ -302,8 +302,7 @@ pub(crate) fn export_profile(
                 }
             };
             let Some(archive) = archive else {
-                status_for_dialog
-                    .set_text(&gettext("Manager returned an invalid preset archive."));
+                status_for_dialog.set_text(&gettext("Manager returned an invalid preset archive."));
                 return;
             };
             let dialog = FileDialog::builder()

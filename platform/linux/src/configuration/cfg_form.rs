@@ -553,8 +553,7 @@ pub(super) fn render_cfg_ini_editor(
                             if let Some(reset_file) =
                                 response.get("file").and_then(parse_single_cfg_file)
                             {
-                                if let Some(slot) = files_state.borrow_mut().get_mut(selected_idx)
-                                {
+                                if let Some(slot) = files_state.borrow_mut().get_mut(selected_idx) {
                                     *slot = reset_file;
                                 }
                                 sync_file_dropdown_model(

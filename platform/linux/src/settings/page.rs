@@ -468,7 +468,9 @@ pub(crate) fn add_settings_page(
                 shortcuts_for_save.set_sensitive(false);
                 prefs_for_save.update_channel.set_sensitive(false);
                 prefs_for_save.startup_switch.set_sensitive(false);
-                prefs_for_save.automatic_download_switch.set_sensitive(false);
+                prefs_for_save
+                    .automatic_download_switch
+                    .set_sensitive(false);
                 library::submit_command(
                     &manager_for_save,
                     json!({
@@ -697,129 +699,133 @@ fn refresh_staged_updates_list(
     let container = container.clone();
     let status = status.clone();
     let details = details.clone();
-    async_bridge::request_async(manager, json!({"type": "list-staged-updates"}), move |result| {
-        while let Some(child) = container.first_child() {
-            container.remove(&child);
-        }
-        let Ok(response) = result else {
-            container.set_visible(false);
-            return;
-        };
-        let tags: Vec<String> = response
-            .get("tags")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .filter(|tag| !tag.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if tags.is_empty() {
-            container.set_visible(false);
-            return;
-        }
-        let heading = Label::builder()
-            .label(gettext("Previously staged updates"))
-            .xalign(0.0)
-            .css_classes(["heading"])
-            .build();
-        container.append(&heading);
-        for tag in tags {
-            let row = responsive_row();
-            row.add_css_class("card");
-            row.add_css_class("waypoint-mod-row");
-            let tag_label = Label::builder()
-                .label(&tag)
-                .xalign(0.0)
-                .hexpand(true)
-                .build();
-            let recover_btn = Button::with_label(&gettext("Verify & Inspect"));
-            let open_btn = Button::with_label(&gettext("Open Folder"));
-            open_btn.set_visible(false);
-            let open_folder_path: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
-            {
-                let win = window.clone();
-                let st = status.clone();
-                let folder_state = Rc::clone(&open_folder_path);
-                open_btn.connect_clicked(move |_| {
-                    let Some(folder) = folder_state.borrow().clone() else {
-                        return;
-                    };
-                    let st_done = st.clone();
-                    dialogs::open_local_folder(&win, &folder, move |res| {
-                        if let Err(error) = res {
-                            st_done.set_text(&interpolate(
-                                gettext("Could not open staged update folder: {detail}"),
-                                &[("detail", &error)],
-                            ));
-                        }
-                    });
-                });
+    async_bridge::request_async(
+        manager,
+        json!({"type": "list-staged-updates"}),
+        move |result| {
+            while let Some(child) = container.first_child() {
+                container.remove(&child);
             }
-            let manager_for_recover = manager_for_done.clone();
-            let status_for_recover = status.clone();
-            let details_for_recover = details.clone();
-            let open_btn_for_recover = open_btn.clone();
-            let folder_for_recover = Rc::clone(&open_folder_path);
-            let tag_for_recover = tag.clone();
-            recover_btn.connect_clicked(move |button| {
-                button.set_sensitive(false);
-                status_for_recover.set_text(&gettext("Verifying staged update offline…"));
-                let button_weak = button.downgrade();
-                let status_for_done = status_for_recover.clone();
-                let details_for_done = details_for_recover.clone();
-                let open_btn_for_done = open_btn_for_recover.clone();
-                let folder_for_done = Rc::clone(&folder_for_recover);
-                async_bridge::request_async(
-                    &manager_for_recover,
-                    json!({
-                        "type": "recover-staged-update",
-                        "tag": tag_for_recover
-                    }),
-                    move |recover_result| {
-                        if let Some(button) = button_weak.upgrade() {
-                            button.set_sensitive(true);
-                        }
-                        match recover_result {
-                            Ok(response) => {
-                                if let Some((path, summary)) =
-                                    format_recovered_staged_update(&response)
-                                {
-                                    details_for_done.buffer().set_text(&summary);
-                                    status_for_done
-                                        .set_text(&gettext("Staged update verified offline."));
-                                    let folder = std::path::Path::new(&path)
-                                        .parent()
-                                        .map(|parent| parent.to_string_lossy().into_owned())
-                                        .unwrap_or(path);
-                                    *folder_for_done.borrow_mut() = Some(folder);
-                                    open_btn_for_done.set_visible(true);
-                                } else {
-                                    status_for_done.set_text(&gettext(
-                                        "Recovered staged update metadata was incomplete.",
-                                    ));
-                                }
-                            }
-                            Err(error) => {
-                                status_for_done.set_text(&interpolate(
-                                    gettext("Could not verify staged update: {detail}"),
+            let Ok(response) = result else {
+                container.set_visible(false);
+                return;
+            };
+            let tags: Vec<String> = response
+                .get("tags")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|tag| !tag.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if tags.is_empty() {
+                container.set_visible(false);
+                return;
+            }
+            let heading = Label::builder()
+                .label(gettext("Previously staged updates"))
+                .xalign(0.0)
+                .css_classes(["heading"])
+                .build();
+            container.append(&heading);
+            for tag in tags {
+                let row = responsive_row();
+                row.add_css_class("card");
+                row.add_css_class("waypoint-mod-row");
+                let tag_label = Label::builder()
+                    .label(&tag)
+                    .xalign(0.0)
+                    .hexpand(true)
+                    .build();
+                let recover_btn = Button::with_label(&gettext("Verify & Inspect"));
+                let open_btn = Button::with_label(&gettext("Open Folder"));
+                open_btn.set_visible(false);
+                let open_folder_path: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+                {
+                    let win = window.clone();
+                    let st = status.clone();
+                    let folder_state = Rc::clone(&open_folder_path);
+                    open_btn.connect_clicked(move |_| {
+                        let Some(folder) = folder_state.borrow().clone() else {
+                            return;
+                        };
+                        let st_done = st.clone();
+                        dialogs::open_local_folder(&win, &folder, move |res| {
+                            if let Err(error) = res {
+                                st_done.set_text(&interpolate(
+                                    gettext("Could not open staged update folder: {detail}"),
                                     &[("detail", &error)],
                                 ));
                             }
-                        }
-                    },
-                );
-            });
-            row.append(&tag_label);
-            row.append(&recover_btn);
-            row.append(&open_btn);
-            container.append(&row);
-        }
-        container.set_visible(true);
-    });
+                        });
+                    });
+                }
+                let manager_for_recover = manager_for_done.clone();
+                let status_for_recover = status.clone();
+                let details_for_recover = details.clone();
+                let open_btn_for_recover = open_btn.clone();
+                let folder_for_recover = Rc::clone(&open_folder_path);
+                let tag_for_recover = tag.clone();
+                recover_btn.connect_clicked(move |button| {
+                    button.set_sensitive(false);
+                    status_for_recover.set_text(&gettext("Verifying staged update offline…"));
+                    let button_weak = button.downgrade();
+                    let status_for_done = status_for_recover.clone();
+                    let details_for_done = details_for_recover.clone();
+                    let open_btn_for_done = open_btn_for_recover.clone();
+                    let folder_for_done = Rc::clone(&folder_for_recover);
+                    async_bridge::request_async(
+                        &manager_for_recover,
+                        json!({
+                            "type": "recover-staged-update",
+                            "tag": tag_for_recover
+                        }),
+                        move |recover_result| {
+                            if let Some(button) = button_weak.upgrade() {
+                                button.set_sensitive(true);
+                            }
+                            match recover_result {
+                                Ok(response) => {
+                                    if let Some((path, summary)) =
+                                        format_recovered_staged_update(&response)
+                                    {
+                                        details_for_done.buffer().set_text(&summary);
+                                        status_for_done
+                                            .set_text(&gettext("Staged update verified offline."));
+                                        let folder = std::path::Path::new(&path)
+                                            .parent()
+                                            .map(|parent| parent.to_string_lossy().into_owned())
+                                            .unwrap_or(path);
+                                        *folder_for_done.borrow_mut() = Some(folder);
+                                        open_btn_for_done.set_visible(true);
+                                    } else {
+                                        status_for_done.set_text(&gettext(
+                                            "Recovered staged update metadata was incomplete.",
+                                        ));
+                                    }
+                                }
+                                Err(error) => {
+                                    status_for_done.set_text(&interpolate(
+                                        gettext("Could not verify staged update: {detail}"),
+                                        &[("detail", &error)],
+                                    ));
+                                }
+                            }
+                        },
+                    );
+                });
+                row.append(&tag_label);
+                row.append(&recover_btn);
+                row.append(&open_btn);
+                container.append(&row);
+            }
+            container.set_visible(true);
+        },
+    );
 }
 
 fn format_prune_outcome(response: &Value) -> String {

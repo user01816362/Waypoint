@@ -333,10 +333,7 @@ impl FileProfileStore {
             }
         }
 
-        let history_only_refs = historical_refs
-            .difference(&current_refs)
-            .cloned()
-            .collect();
+        let history_only_refs = historical_refs.difference(&current_refs).cloned().collect();
         Ok((current_refs, history_only_refs))
     }
 }

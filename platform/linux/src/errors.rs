@@ -42,9 +42,7 @@ pub(super) fn message(code: &str) -> String {
         "review_changed" => gettext(
             "The selection or reviewed data changed. Refresh and review the operation again.",
         ),
-        "profile_exists" => {
-            gettext("A preset with this name already exists. Choose another name.")
-        }
+        "profile_exists" => gettext("A preset with this name already exists. Choose another name."),
         "confirmation" => gettext("Review and confirm the changes before continuing."),
         "archive_invalid" => {
             gettext("Check the archive format, contents and size before importing again.")

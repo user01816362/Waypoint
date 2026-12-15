@@ -744,7 +744,10 @@ fn move_in_load_order_clamps_valid_moves_and_rejects_dependency_violations() {
 fn valid_installation_id_enforces_prefix_length_and_lowercase_hex() {
     assert!(valid_installation_id("install-0123456789abcdef01234567"));
     assert!(!valid_installation_id("install-short"));
-    assert!(!valid_installation_id(&format!("install-{}", "A".repeat(24))));
+    assert!(!valid_installation_id(&format!(
+        "install-{}",
+        "A".repeat(24)
+    )));
     assert!(!valid_installation_id(&format!("other-{}", "a".repeat(24))));
 }
 
@@ -887,7 +890,7 @@ fn apply_bulk_mod_action_handles_enable_disable_and_remove_atomically() {
 
     // Disable with cascade disables dependants before dependencies.
     let cascade_disable = profile
-        .apply_bulk_mod_action(BulkModAction::Disable, &[core.clone()], true)
+        .apply_bulk_mod_action(BulkModAction::Disable, std::slice::from_ref(&core), true)
         .expect("bulk disable with cascade");
     assert_eq!(
         cascade_disable.changed_packages,
@@ -902,7 +905,7 @@ fn apply_bulk_mod_action_handles_enable_disable_and_remove_atomically() {
 
     // Remove without cascade skips core when mid still depends on it.
     let blocked_remove = profile
-        .apply_bulk_mod_action(BulkModAction::Remove, &[core.clone()], false)
+        .apply_bulk_mod_action(BulkModAction::Remove, std::slice::from_ref(&core), false)
         .expect("bulk remove blocked");
     assert!(blocked_remove.changed_packages.is_empty());
     assert_eq!(

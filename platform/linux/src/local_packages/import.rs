@@ -172,10 +172,7 @@ fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value
         entry_text.push_str(relative);
         if !is_directory {
             let entry_size = crate::async_bridge::format_bytes(bytes);
-            entry_text.push_str(&interpolate(
-                gettext(" · {size}"),
-                &[("size", &entry_size)],
-            ));
+            entry_text.push_str(&interpolate(gettext(" · {size}"), &[("size", &entry_size)]));
         }
         entry_text.push('\n');
     }

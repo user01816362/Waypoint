@@ -563,7 +563,10 @@ fn thunderstore_streaming_parser_normalizes_and_skips_malformed_entries() {
         .iter()
         .map(|release| release.version.as_str())
         .collect();
-    assert_eq!(versions, vec!["4.0.0", "3.0.0", "2.0.0", "1.2.3+4", "1.2.3"]);
+    assert_eq!(
+        versions,
+        vec!["4.0.0", "3.0.0", "2.0.0", "1.2.3+4", "1.2.3"]
+    );
     assert_eq!(more_company.releases[0].dependencies.len(), 1);
     assert_eq!(
         more_company.releases[0].dependencies[0].package_id.as_str(),

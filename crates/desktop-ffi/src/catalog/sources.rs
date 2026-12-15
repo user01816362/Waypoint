@@ -34,8 +34,8 @@ impl CatalogStore {
                     || source.format != official.format
                 {
                     migrate_official = true;
-                    official_url_changed = source.index_url != official.index_url
-                        || source.format != official.format;
+                    official_url_changed =
+                        source.index_url != official.index_url || source.format != official.format;
                 }
             }
             // Preserve existing custom sources, including a colliding ID.

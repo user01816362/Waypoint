@@ -214,60 +214,56 @@ fn schedule_active_download_poll(
         let timer_active_for_result = Rc::clone(&timer_active);
         let grace_polls_for_result = Rc::clone(&grace_polls);
         let download_rows_for_result = Rc::clone(&download_rows);
-        async_bridge::request_async(
-            &manager,
-            json!({"type": "list-downloads"}),
-            move |result| {
-                request_in_flight_for_result.set(false);
-                let (Some(button), Some(rows)) = (
-                    weak_button_for_result.upgrade(),
-                    weak_rows_for_result.upgrade(),
-                ) else {
+        async_bridge::request_async(&manager, json!({"type": "list-downloads"}), move |result| {
+            request_in_flight_for_result.set(false);
+            let (Some(button), Some(rows)) = (
+                weak_button_for_result.upgrade(),
+                weak_rows_for_result.upgrade(),
+            ) else {
+                grace_polls_for_result.set(0);
+                timer_active_for_result.set(false);
+                return;
+            };
+            let items = match result {
+                Ok(value) => value
+                    .get("downloads")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+                Err(_) => {
                     grace_polls_for_result.set(0);
                     timer_active_for_result.set(false);
                     return;
-                };
-                let items = match result {
-                    Ok(value) => value
-                        .get("downloads")
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default(),
-                    Err(_) => {
-                        grace_polls_for_result.set(0);
-                        timer_active_for_result.set(false);
-                        return;
-                    }
-                };
-                button.set_visible(!items.is_empty());
-                if items.is_empty() {
-                    if !download_rows_for_result.borrow().is_empty() {
-                        while let Some(child) = rows.first_child() {
-                            rows.remove(&child);
-                        }
-                        download_rows_for_result.borrow_mut().clear();
-                    }
-                    if let Some(popover) = weak_popover_for_result.upgrade() {
-                        popover.popdown();
-                    }
-                    let remaining = grace_polls_for_result.get();
-                    if remaining > 0 {
-                        grace_polls_for_result.set(remaining - 1);
-                    } else {
-                        timer_active_for_result.set(false);
-                    }
-                    return;
                 }
-                grace_polls_for_result.set(0);
-                sync_download_rows(
-                    &rows,
-                    &items,
-                    &client_for_result,
-                    &feedback_for_result,
-                    &download_rows_for_result,
-                );
-            },
-        );
+            };
+            button.set_visible(!items.is_empty());
+            if items.is_empty() {
+                if !download_rows_for_result.borrow().is_empty() {
+                    while let Some(child) = rows.first_child() {
+                        rows.remove(&child);
+                    }
+                    download_rows_for_result.borrow_mut().clear();
+                }
+                if let Some(popover) = weak_popover_for_result.upgrade() {
+                    popover.popdown();
+                }
+                let remaining = grace_polls_for_result.get();
+                if remaining > 0 {
+                    grace_polls_for_result.set(remaining - 1);
+                } else {
+                    timer_active_for_result.set(false);
+                }
+                return;
+            }
+            grace_polls_for_result.set(0);
+            sync_download_rows(
+                &rows,
+                &items,
+                &client_for_result,
+                &feedback_for_result,
+                &download_rows_for_result,
+            );
+        });
         gtk::glib::ControlFlow::Continue
     });
 }

@@ -176,11 +176,7 @@ pub(crate) fn launch_active_installation(
             }
             Err(error) => {
                 button_for_uri.set_sensitive(true);
-                show_launch_notice(
-                    &window_for_err,
-                    &gettext("Could not launch game"),
-                    &error,
-                );
+                show_launch_notice(&window_for_err, &gettext("Could not launch game"), &error);
             }
         },
     );
