@@ -12,6 +12,10 @@ namespace winrt::WaypointWindows::implementation
         CatalogPackageProgressRing().Visibility(busy ? Visibility::Visible : Visibility::Collapsed);
         UpdateCatalogControls();
         UpdateCatalogReleaseControls();
+        if (!busy)
+        {
+            UpdateDownloadsPollingTimer();
+        }
     }
 
     winrt::fire_and_forget MainWindow::DownloadCatalogPackage_Click(IInspectable const&, RoutedEventArgs const&)
@@ -29,7 +33,7 @@ namespace winrt::WaypointWindows::implementation
         }
         auto const profile = ActiveProfile();
         if (!profile || profile->id != m_profile_mods_profile_id || m_profile_mods_loading
-            || m_profile_mod_operation_running || m_profile_mod_toggle_running
+            || m_profile_mod_operation_running || IsModToggleBusy()
             || m_profile_folder_sync_running)
         {
             CatalogPackageOperationStatusText().Text(Text(L"CatalogPackageProfileRequiredStatus"));
@@ -38,7 +42,7 @@ namespace winrt::WaypointWindows::implementation
         auto const selected_profile_revision = m_profile_mods_revision;
 
         auto const release = m_catalog_releases[static_cast<std::size_t>(selected_index)];
-        auto const version = release.GetNamedString(L"version", L"");
+        auto const version = TryGetString(release, L"version").value_or(hstring{});
         auto const artifacts = TryGetArray(release, L"artifacts");
         bool has_platform_artifact{};
         if (artifacts)
@@ -51,8 +55,9 @@ namespace winrt::WaypointWindows::implementation
                     continue;
                 }
                 auto const artifact = value.GetObject();
-                if (artifact.GetNamedString(L"operating_system", L"") == L"windows"
-                    && artifact.GetNamedString(L"architecture", L"") == CurrentCatalogArchitecture())
+                auto const os = TryGetString(artifact, L"operating_system").value_or(hstring{});
+                auto const arch = TryGetString(artifact, L"architecture").value_or(hstring{});
+                if (IsCompatibleCatalogPlatform(os, arch))
                 {
                     has_platform_artifact = true;
                     break;
@@ -147,6 +152,7 @@ namespace winrt::WaypointWindows::implementation
                 auto const artifact = TryGetObject(item, L"artifact");
                 auto const filename = artifact ? TryGetString(artifact, L"filename") : std::optional<hstring>{};
                 auto const artifact_sha = artifact ? TryGetString(artifact, L"sha256") : std::optional<hstring>{};
+                auto const checksum_status = artifact ? TryGetString(artifact, L"checksum_status") : std::optional<hstring>{};
                 auto const artifact_size = artifact ? TryGetPositiveInteger(artifact, L"size_bytes") : std::optional<std::uint64_t>{};
                 std::optional<hstring> previous_version;
                 if (raw_previous && raw_previous.ValueType() == JsonValueType::String)
@@ -158,13 +164,14 @@ namespace winrt::WaypointWindows::implementation
                     valid_preview = false;
                     break;
                 }
+                bool const sha_valid = (artifact_sha && IsSha256Hex(Utf8(*artifact_sha)))
+                    || (!artifact_sha && checksum_status && *checksum_status == L"computed-on-download");
                 if (!item_catalog || item_catalog->empty() || !item_package || item_package->empty()
                     || !item_version || item_version->empty() || !action
                     || (*action != L"add" && *action != L"update" && *action != L"keep")
                     || !enabled_value || enabled_value.ValueType() != JsonValueType::Boolean
                     || !dependencies || dependencies->Size() > 256
-                    || !filename || filename->empty() || !artifact_sha
-                    || !IsSha256Hex(Utf8(*artifact_sha)) || !artifact_size)
+                    || !filename || filename->empty() || !sha_valid || !artifact_size)
                 {
                     valid_preview = false;
                     break;
@@ -201,13 +208,16 @@ namespace winrt::WaypointWindows::implementation
                     previous_label = hstring(L" · ") + Text(L"CatalogPackagePlanPreviousPrefix")
                         + L" " + *previous_version;
                 }
+                auto const hash_display = artifact_sha
+                    ? *artifact_sha
+                    : Text(L"CatalogChecksumComputedOnDownload");
                 auto const line = hstring(L"• ") + *item_package + L" · " + *item_version
                     + L" · " + action_label + previous_label + L" · "
                     + Text(L"CatalogPackagePlanEnabledPrefix") + L" "
                     + Text(enabled_value.GetBoolean() ? L"CatalogPackagePlanEnabledYes" : L"CatalogPackagePlanEnabledNo") + L"\n"
                     + L"  " + Text(L"CatalogPackagePlanDependenciesPrefix") + L" " + dependency_text + L"\n"
-                    + L"  " + *filename + L" · " + to_hstring(*artifact_size) + L" "
-                    + Text(L"LocalPackageBytesSuffix") + L" · " + Text(L"CatalogArtifactHashLabel") + L" " + *artifact_sha + L"\n";
+                    + L"  " + *filename + L" · " + FormatByteSize(*artifact_size)
+                    + L" · " + Text(L"CatalogArtifactHashLabel") + L": " + hash_display + L"\n";
                 planned_package_text.append(line.c_str());
             }
             valid_preview = valid_preview && root_found;
@@ -290,7 +300,7 @@ namespace winrt::WaypointWindows::implementation
 
         SetCatalogPackageOperationBusy(true);
         CatalogPackageOperationStatusText().Text(Text(L"CatalogPackageDownloadingStatus"));
-        RefreshDownloads();
+        UpdateDownloadsPollingTimer();
 
         winrt::apartment_context ui_thread;
         hstring error_message;
@@ -345,8 +355,7 @@ namespace winrt::WaypointWindows::implementation
             bool const valid_flags = raw_cleanup_pending && raw_cleanup_pending.ValueType() == JsonValueType::Boolean
                 && raw_game_files_modified && raw_game_files_modified.ValueType() == JsonValueType::Boolean
                 && !raw_game_files_modified.GetBoolean()
-                && raw_modded_launch_available && raw_modded_launch_available.ValueType() == JsonValueType::Boolean
-                && !raw_modded_launch_available.GetBoolean();
+                && raw_modded_launch_available && raw_modded_launch_available.ValueType() == JsonValueType::Boolean;
             valid_result = raw_profile_id && raw_profile_id.ValueType() == JsonValueType::String
                 && Utf8(raw_profile_id.GetString()) == expected_profile_id
                 && raw_root_package_id && raw_root_package_id.ValueType() == JsonValueType::String

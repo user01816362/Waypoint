@@ -26,7 +26,8 @@ namespace winrt::WaypointWindows::implementation
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_profile_mods_loading || m_profile_mod_operation_running
-            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
+            || m_deployment_operation_running
             || m_profile_mod_update_confirmation_open || m_catalog_operation_running
             || m_catalog_package_operation_running || m_catalog_package_confirmation_open)
         {
@@ -256,15 +257,33 @@ namespace winrt::WaypointWindows::implementation
                         ? TryGetString(root_artifact_json, L"filename") : std::optional<hstring>{};
                     auto const root_size = root_artifact_json
                         ? TryGetPositiveInteger(root_artifact_json, L"size_bytes") : std::optional<std::uint64_t>{};
-                    auto const root_sha256 = root_artifact_json
-                        ? TryGetString(root_artifact_json, L"sha256") : std::optional<hstring>{};
+                    auto const root_sha_val = root_artifact_json
+                        ? root_artifact_json.GetNamedValue(L"sha256", nullptr) : nullptr;
+                    auto const root_checksum_status = root_artifact_json
+                        ? TryGetString(root_artifact_json, L"checksum_status") : std::optional<hstring>{};
+                    std::optional<std::string> parsed_root_sha256;
+                    bool valid_root_sha = true;
+                    if (root_sha_val && root_sha_val.ValueType() == JsonValueType::String)
+                    {
+                        auto sha = Utf8(root_sha_val.GetString());
+                        if (!IsSha256Hex(sha)) valid_root_sha = false;
+                        else parsed_root_sha256 = std::move(sha);
+                    }
+                    else if (root_sha_val && root_sha_val.ValueType() != JsonValueType::Null)
+                    {
+                        valid_root_sha = false;
+                    }
+                    auto const root_checksum_str = root_checksum_status
+                        ? Utf8(*root_checksum_status)
+                        : (parsed_root_sha256 ? std::string("verified") : std::string("computed-on-download"));
                     if (!plan_sha256 || !IsSha256Hex(Utf8(*plan_sha256)) || !dependency_count
                         || plan_packages->Size() == 0 || *dependency_count != plan_packages->Size() - 1
-                        || !root_filename || !root_size || !root_sha256
-                        || !IsSha256Hex(Utf8(*root_sha256)) || !source_candidate.artifact
+                        || !root_filename || !root_size || !valid_root_sha
+                        || (!parsed_root_sha256 && root_checksum_str != "computed-on-download")
+                        || !source_candidate.artifact
                         || Utf8(*root_filename) != source_candidate.artifact->filename
                         || *root_size != source_candidate.artifact->size_bytes
-                        || Utf8(*root_sha256) != source_candidate.artifact->sha256)
+                        || parsed_root_sha256 != source_candidate.artifact->sha256)
                     {
                         invalid_response = true;
                         failed_package_id = reviewed.package_id;
@@ -294,15 +313,33 @@ namespace winrt::WaypointWindows::implementation
                             ? TryGetString(artifact_json, L"filename") : std::optional<hstring>{};
                         auto const size_bytes = artifact_json
                             ? TryGetPositiveInteger(artifact_json, L"size_bytes") : std::optional<std::uint64_t>{};
-                        auto const sha256 = artifact_json
-                            ? TryGetString(artifact_json, L"sha256") : std::optional<hstring>{};
+                        auto const sha_val = artifact_json
+                            ? artifact_json.GetNamedValue(L"sha256", nullptr) : nullptr;
+                        auto const checksum_status = artifact_json
+                            ? TryGetString(artifact_json, L"checksum_status") : std::optional<hstring>{};
+                        std::optional<std::string> parsed_sha256;
+                        bool valid_sha = true;
+                        if (sha_val && sha_val.ValueType() == JsonValueType::String)
+                        {
+                            auto sha = Utf8(sha_val.GetString());
+                            if (!IsSha256Hex(sha)) valid_sha = false;
+                            else parsed_sha256 = std::move(sha);
+                        }
+                        else if (sha_val && sha_val.ValueType() != JsonValueType::Null)
+                        {
+                            valid_sha = false;
+                        }
+                        auto const checksum_str = checksum_status
+                            ? Utf8(*checksum_status)
+                            : (parsed_sha256 ? std::string("verified") : std::string("computed-on-download"));
                         if (!catalog_id || catalog_id->empty() || !package_id || package_id->empty() || !package_version
                             || package_version->empty() || !action
                             || (*action != L"add" && *action != L"update" && *action != L"keep")
                             || !previous_version_value || !dependencies || !enabled
                             || enabled.ValueType() != JsonValueType::Boolean
-                            || !filename || filename->empty() || !size_bytes || !sha256
-                            || !IsSha256Hex(Utf8(*sha256)) || !planned_ids.insert(Utf8(*package_id)).second)
+                            || !filename || filename->empty() || !size_bytes || !valid_sha
+                            || (!parsed_sha256 && checksum_str != "computed-on-download")
+                            || !planned_ids.insert(Utf8(*package_id)).second)
                         {
                             invalid_response = true;
                             break;
@@ -339,7 +376,7 @@ namespace winrt::WaypointWindows::implementation
                         package.previous_version = std::move(previous_version);
                         package.enabled = enabled.GetBoolean();
                         package.artifact = ReviewedProfileModArtifact{
-                            Utf8(*filename), *size_bytes, Utf8(*sha256)
+                            Utf8(*filename), *size_bytes, std::move(parsed_sha256), checksum_str
                         };
                         for (std::uint32_t dependency_index = 0; dependency_index < dependencies->Size(); ++dependency_index)
                         {
@@ -360,7 +397,7 @@ namespace winrt::WaypointWindows::implementation
                                 && package.catalog_id == reviewed.catalog_id
                                 && package.artifact.filename == Utf8(*root_filename)
                                 && package.artifact.size_bytes == *root_size
-                                && package.artifact.sha256 == Utf8(*root_sha256);
+                                && package.artifact.sha256 == parsed_root_sha256;
                         }
                         planned_versions[package.package_id] = package.version;
                         reviewed.plan_packages.emplace_back(std::move(package));
@@ -450,13 +487,16 @@ namespace winrt::WaypointWindows::implementation
                     ? FromUtf8(*package.previous_version) : Text(L"ProfileModUpdatePlanNewPackage");
                 auto const enabled_label = Text(package.enabled
                     ? L"ProfileModUpdatePlanCurrentlyEnabled" : L"ProfileModUpdatePlanCurrentlyDisabled");
+                auto const hash_display = package.artifact.sha256
+                    ? FromUtf8(*package.artifact.sha256)
+                    : Text(L"CatalogChecksumComputedOnDownload");
                 auto const package_line = hstring(L"• ") + action_label + L" · " + FromUtf8(package.package_id)
                     + L" · " + Text(L"ProfileModUpdateCandidateVersionLabel") + L" " + FromUtf8(package.version)
                     + L" · " + Text(L"ProfileModUpdatePlanPreviousVersion") + L" " + previous
                     + L" · " + enabled_label + L"\n"
                     + hstring(L"  ") + FromUtf8(package.artifact.filename) + L" · "
-                    + Text(L"CatalogArtifactSizeLabel") + L" " + to_hstring(package.artifact.size_bytes)
-                    + L" · " + Text(L"CatalogArtifactHashLabel") + L" " + FromUtf8(package.artifact.sha256) + L"\n";
+                    + Text(L"CatalogArtifactSizeLabel") + L" " + FormatByteSize(package.artifact.size_bytes)
+                    + L" · " + Text(L"CatalogArtifactHashLabel") + L" " + hash_display + L"\n";
                 review.append(package_line.c_str());
                 if (!package.dependencies.empty())
                 {
@@ -511,6 +551,8 @@ namespace winrt::WaypointWindows::implementation
             BeginProfileModsRefresh();
             co_return;
         }
+
+        UpdateDownloadsPollingTimer();
 
         for (std::size_t index = 0; index < reviewed_updates.size(); ++index)
         {

@@ -36,16 +36,7 @@ namespace winrt::WaypointWindows::implementation
             UpdateConfigurationControls();
             co_return;
         }
-        ContentDialog confirm;
-        confirm.Title(winrt::box_value(Text(L"ConfigurationSaveConfirmTitle")));
-        confirm.Content(winrt::box_value(Text(L"ConfigurationSaveConfirmDescription") + L"\n\n" + FromUtf8(m_configuration_package_id)));
-        confirm.PrimaryButtonText(Text(L"ConfigurationSaveAction"));
-        confirm.CloseButtonText(Text(L"CancelButton"));
-        confirm.DefaultButton(ContentDialogButton::Close);
-        if (co_await ShowDialogSafelyAsync(confirm) == ContentDialogResult::Primary)
-        {
-            co_await PersistProfileConfigurationAsync(false);
-        }
+        (void)co_await PersistProfileConfigurationAsync(false);
     }
 
     winrt::fire_and_forget MainWindow::ClearProfileConfig_Click(IInspectable const&, RoutedEventArgs const&)

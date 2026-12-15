@@ -31,25 +31,97 @@ namespace winrt::WaypointWindows::implementation
 
     hstring MainWindow::ActivityTitle(hstring const& code) const
     {
-        if (code == L"profile_created") return Text(L"ActivityProfileCreated");
-        if (code == L"profile_selected") return Text(L"ActivityProfileSelected");
-        if (code == L"profile_cloned") return Text(L"ActivityProfileCloned");
-        if (code == L"profile_renamed") return Text(L"ActivityProfileRenamed");
-        if (code == L"profile_deleted") return Text(L"ActivityProfileDeleted");
-        if (code == L"profile_restored") return Text(L"ActivityProfileRestored");
-        if (code == L"profile_exported") return Text(L"ActivityProfileExported");
-        if (code == L"profile_imported") return Text(L"ActivityProfileImported");
+        if (code == L"app_update_checked") return Text(L"ActivityAppUpdateChecked");
+        if (code == L"app_update_operation_failed") return Text(L"ActivityAppUpdateOperationFailed");
+        if (code == L"app_update_staged") return Text(L"ActivityAppUpdateStaged");
+        if (code == L"catalog_cache_unavailable") return Text(L"ActivityCatalogCacheUnavailable");
+        if (code == L"catalog_disabled") return Text(L"ActivityCatalogDisabled");
+        if (code == L"catalog_enabled") return Text(L"ActivityCatalogEnabled");
+        if (code == L"catalog_package_download_failed") return Text(L"ActivityCatalogPackageDownloadFailed");
+        if (code == L"catalog_packages_staged") return Text(L"ActivityCatalogPackagesStaged");
+        if (code == L"catalog_refresh_failed") return Text(L"ActivityCatalogRefreshFailed");
+        if (code == L"catalog_refreshed") return Text(L"ActivityCatalogRefreshed");
+        if (code == L"catalog_source_added") return Text(L"ActivityCatalogSourceAdded");
+        if (code == L"catalog_source_removed") return Text(L"ActivityCatalogSourceRemoved");
+        if (code == L"diagnostic_log_lines_skipped") return Text(L"ActivityDiagnosticLogLinesSkipped");
+        if (code == L"download_cancelled") return Text(L"ActivityDownloadCancelled");
+        if (code == L"epic_launcher_manifest_directory_unreadable") return Text(L"ActivityEpicLauncherManifestDirectoryUnreadable");
+        if (code == L"epic_launcher_manifest_entry_limit") return Text(L"ActivityEpicLauncherManifestEntryLimit");
+        if (code == L"epic_launcher_manifest_entry_unreadable") return Text(L"ActivityEpicLauncherManifestEntryUnreadable");
+        if (code == L"epic_launcher_manifest_invalid") return Text(L"ActivityEpicLauncherManifestInvalid");
+        if (code == L"epic_launcher_manifest_record_skipped") return Text(L"ActivityEpicLauncherManifestRecordSkipped");
+        if (code == L"epic_launcher_registry_update_failed") return Text(L"ActivityEpicLauncherRegistryUpdateFailed");
+        if (code == L"game_discovery_completed") return Text(L"ActivityGameDiscoveryCompleted");
+        if (code == L"game_installation_added") return Text(L"ActivityGameInstallationAdded");
+        if (code == L"game_installation_removed") return Text(L"ActivityGameInstallationRemoved");
+        if (code == L"game_installation_selected") return Text(L"ActivityGameInstallationSelected");
+        if (code == L"game_registry_unavailable") return Text(L"ActivityGameRegistryUnavailable");
+        if (code == L"heroic_epic_metadata_invalid") return Text(L"ActivityHeroicEpicMetadataInvalid");
+        if (code == L"heroic_epic_metadata_unreadable") return Text(L"ActivityHeroicEpicMetadataUnreadable");
+        if (code == L"heroic_gog_metadata_invalid") return Text(L"ActivityHeroicGogMetadataInvalid");
+        if (code == L"heroic_gog_metadata_unreadable") return Text(L"ActivityHeroicGogMetadataUnreadable");
+        if (code == L"heroic_registry_update_failed") return Text(L"ActivityHeroicRegistryUpdateFailed");
+        if (code == L"installation_deployment_committed") return Text(L"ActivityInstallationDeploymentCommitted");
+        if (code == L"installation_deployment_failed") return Text(L"ActivityInstallationDeploymentFailed");
+        if (code == L"installation_deployment_recovered") return Text(L"ActivityInstallationDeploymentRecovered");
+        if (code == L"installation_launch_options_saved") return Text(L"ActivityInstallationLaunchOptionsSaved");
+        if (code == L"installation_vanilla_restored") return Text(L"ActivityInstallationVanillaRestored");
+        if (code == L"local_package_import_failed") return Text(L"ActivityLocalPackageImportFailed");
+        if (code == L"local_package_imported") return Text(L"ActivityLocalPackageImported");
+        if (code == L"local_package_profile_save_failed") return Text(L"ActivityLocalPackageProfileSaveFailed");
+        if (code == L"local_package_store_retained") return Text(L"ActivityLocalPackageStoreRetained");
+        if (code == L"manager_request_failed") return Text(L"ActivityManagerRequestFailed");
+        if (code == L"manager_state_lock_recovered") return Text(L"ActivityManagerStateLockRecovered");
+        if (code == L"official_catalog_source_migrated") return Text(L"ActivityOfficialCatalogSourceMigrated");
+        if (code == L"package_recovery_failed") return Text(L"ActivityPackageRecoveryFailed");
         if (code == L"package_staging_discarded") return Text(L"ActivityPackageStagingDiscarded");
         if (code == L"package_uninstall_restored") return Text(L"ActivityPackageUninstallRestored");
+        if (code == L"profile_bundle_exported") return Text(L"ActivityProfileBundleExported");
+        if (code == L"profile_bundle_imported") return Text(L"ActivityProfileBundleImported");
+        if (code == L"profile_cloned") return Text(L"ActivityProfileCloned");
+        if (code == L"profile_code_exported") return Text(L"ActivityProfileCodeExported");
+        if (code == L"profile_code_imported") return Text(L"ActivityProfileCodeImported");
+        if (code == L"profile_config_file_reset") return Text(L"ActivityProfileConfigFileReset");
+        if (code == L"profile_config_file_saved") return Text(L"ActivityProfileConfigFileSaved");
+        if (code == L"profile_created") return Text(L"ActivityProfileCreated");
+        if (code == L"profile_deleted") return Text(L"ActivityProfileDeleted");
+        if (code == L"profile_exported") return Text(L"ActivityProfileExported");
+        if (code == L"profile_folder_sync_checked") return Text(L"ActivityProfileFolderSyncChecked");
+        if (code == L"profile_folder_sync_resolved") return Text(L"ActivityProfileFolderSyncResolved");
+        if (code == L"profile_imported") return Text(L"ActivityProfileImported");
+        if (code == L"profile_load_order_changed") return Text(L"ActivityProfileLoadOrderChanged");
+        if (code == L"profile_mod_configuration_reset") return Text(L"ActivityProfileModConfigurationReset");
+        if (code == L"profile_mod_configuration_saved") return Text(L"ActivityProfileModConfigurationSaved");
+        if (code == L"profile_mod_disabled") return Text(L"ActivityProfileModDisabled");
+        if (code == L"profile_mod_enabled") return Text(L"ActivityProfileModEnabled");
+        if (code == L"profile_mod_ignore_changed") return Text(L"ActivityProfileModIgnoreChanged");
+        if (code == L"profile_mod_pin_changed") return Text(L"ActivityProfileModPinChanged");
+        if (code == L"profile_mod_removed") return Text(L"ActivityProfileModRemoved");
+        if (code == L"profile_mods_all_disabled") return Text(L"ActivityProfileModsAllDisabled");
+        if (code == L"profile_mods_all_enabled") return Text(L"ActivityProfileModsAllEnabled");
+        if (code == L"profile_mods_bulk_disabled") return Text(L"ActivityProfileModsBulkDisabled");
+        if (code == L"profile_mods_bulk_enabled") return Text(L"ActivityProfileModsBulkEnabled");
+        if (code == L"profile_mods_bulk_removed") return Text(L"ActivityProfileModsBulkRemoved");
+        if (code == L"profile_renamed") return Text(L"ActivityProfileRenamed");
+        if (code == L"profile_restored") return Text(L"ActivityProfileRestored");
+        if (code == L"profile_selected") return Text(L"ActivityProfileSelected");
+        if (code == L"profile_target_changed") return Text(L"ActivityProfileTargetChanged");
         if (code == L"settings_saved") return Text(L"ActivitySettingsSaved");
-        if (code == L"setup_resumed") return Text(L"ActivitySetupResumed");
         if (code == L"setup_advanced") return Text(L"ActivitySetupAdvanced");
-        if (code == L"setup_skipped") return Text(L"ActivitySetupSkipped");
-        if (code == L"setup_reset") return Text(L"ActivitySetupReset");
         if (code == L"setup_installation_selected") return Text(L"ActivitySetupInstallationSelected");
         if (code == L"setup_profile_selected") return Text(L"ActivitySetupProfileSelected");
+        if (code == L"setup_reset") return Text(L"ActivitySetupReset");
+        if (code == L"setup_resumed") return Text(L"ActivitySetupResumed");
         if (code == L"setup_reviewed") return Text(L"ActivitySetupReviewed");
-        if (code == L"manager_request_failed") return Text(L"ActivityManagerRequestFailed");
+        if (code == L"setup_skipped") return Text(L"ActivitySetupSkipped");
+        if (code == L"staged_update_recovered") return Text(L"ActivityStagedUpdateRecovered");
+        if (code == L"standard_launch_handed_off") return Text(L"ActivityStandardLaunchHandedOff");
+        if (code == L"standard_launch_handoff_failed") return Text(L"ActivityStandardLaunchHandoffFailed");
+        if (code == L"steam_app_manifest_unreadable") return Text(L"ActivitySteamAppManifestUnreadable");
+        if (code == L"steam_library_list_unreadable") return Text(L"ActivitySteamLibraryListUnreadable");
+        if (code == L"steam_library_unreadable") return Text(L"ActivitySteamLibraryUnreadable");
+        if (code == L"steam_scan_failed") return Text(L"ActivitySteamScanFailed");
+        if (code == L"unused_packages_pruned") return Text(L"ActivityUnusedPackagesPruned");
         return Text(L"ActivityUnknownOperation");
     }
 
@@ -187,26 +259,7 @@ namespace winrt::WaypointWindows::implementation
 
         m_active_downloads = download_rows;
         UpdateDownloadsHeaderUI();
-
-        for (auto const& row : download_rows)
-        {
-            TextBlock bytes;
-            bytes.Text((row.kind == "manager" ? Text(L"AppDisplayName") : Text(L"DownloadMods"))
-                + L" · " + to_hstring(row.completed_bytes)
-                + L" / " + FormatCount(Text(L"DownloadBytes"), row.total_bytes));
-            bytes.TextWrapping(TextWrapping::Wrap);
-            ActivityEvents().Children().Append(bytes);
-            Button cancel;
-            cancel.Content(box_value(Text(L"DownloadCancel")));
-            cancel.IsEnabled(!row.cancel_requested);
-            cancel.Click([weak = get_weak(), id = row.id](auto const&, auto const&) {
-                if (auto self = weak.get())
-                {
-                    self->CancelDownloadAsync(id);
-                }
-            });
-            ActivityEvents().Children().Append(cancel);
-        }
+        UpdateDownloadsPollingTimer();
 
         if (event_rows.empty())
         {
@@ -217,6 +270,7 @@ namespace winrt::WaypointWindows::implementation
             co_return;
         }
 
+        auto const secondary_style = LookupStyle(L"WaypointSecondaryTextStyle");
         for (auto const& event : event_rows)
         {
             auto const timestamp = event.timestamp_unix_millis;
@@ -245,7 +299,7 @@ namespace winrt::WaypointWindows::implementation
             auto const component = ActivityComponent(FromUtf8(event.component));
             auto const level = ActivityLevel(FromUtf8(event.level));
             StackPanel row;
-            row.Spacing(3);
+            row.Spacing(2);
             TextBlock title;
             auto title_text = formatted_time.str();
             title_text += L" · ";
@@ -257,7 +311,8 @@ namespace winrt::WaypointWindows::implementation
             details_text += L" · ";
             details_text += level.c_str();
             details.Text(details_text);
-            details.TextWrapping(TextWrapping::Wrap);
+            if (secondary_style) details.Style(secondary_style);
+            else details.TextWrapping(TextWrapping::Wrap);
             row.Children().Append(title);
             row.Children().Append(details);
             ActivityEvents().Children().Append(row);

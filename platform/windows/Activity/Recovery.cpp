@@ -150,7 +150,12 @@ namespace winrt::WaypointWindows::implementation
                 : reason_code == L"verification-required" ? Text(L"PackageRecoveryReasonVerificationRequired")
                 : reason_code.empty() ? hstring{} : Text(L"PackageRecoveryReasonUnavailable");
             TextBlock summary;
-            summary.Text(reason.empty() ? Text(L"PackageRecoveryVerifiedOperationStatus") : reason);
+            auto summary_text = reason.empty() ? Text(L"PackageRecoveryVerifiedOperationStatus") : reason;
+            if (operation.total_file_bytes > 0)
+            {
+                summary_text = summary_text + L" · " + FormatByteSize(operation.total_file_bytes);
+            }
+            summary.Text(summary_text);
             summary.TextWrapping(TextWrapping::Wrap);
             body.Children().Append(summary);
 
@@ -282,10 +287,15 @@ namespace winrt::WaypointWindows::implementation
                 }
             }
             auto const total_file_count = TryGetUnsigned(preview, L"total_file_count").value_or(files.Size());
+            auto const total_file_bytes = TryGetUnsigned(preview, L"total_file_bytes").value_or(0);
             if (total_file_count > count)
             {
                 confirmation << Text(L"PackageRecoveryFilePreviewCountStatus").c_str() << L" "
                     << count << L" / " << total_file_count << L"\n";
+            }
+            if (total_file_bytes > 0)
+            {
+                confirmation << FormatByteSize(total_file_bytes).c_str() << L"\n";
             }
         }
 

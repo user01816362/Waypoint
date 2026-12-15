@@ -10,8 +10,13 @@ namespace winrt::WaypointWindows::implementation
         m_app_update_operation_running = busy;
         CheckForUpdatesButton().IsEnabled(!busy);
         StageAppUpdateButton().IsEnabled(!busy && m_availableAppUpdate.has_value());
+        if (RefreshStagedUpdatesButton()) RefreshStagedUpdatesButton().IsEnabled(!busy && !m_staged_updates_loading);
         AppUpdateProgressRing().IsActive(busy);
         AppUpdateProgressRing().Visibility(busy ? Visibility::Visible : Visibility::Collapsed);
+        if (!busy)
+        {
+            UpdateDownloadsPollingTimer();
+        }
     }
 
     void MainWindow::BeginAppUpdateCheck(bool allowAutomaticStaging)
@@ -152,7 +157,7 @@ namespace winrt::WaypointWindows::implementation
                     update.release_notes = Utf8(*release_notes);
                     update.source = Utf8(*source);
                     update.asset_name = Utf8(*asset_name);
-                    update.size_bytes = std::to_string(*size);
+                    update.size_bytes = *size;
                     update.expected_sha256 = Utf8(*sha256);
                     update_available = true;
                 }
@@ -232,7 +237,7 @@ namespace winrt::WaypointWindows::implementation
             + Text(L"AppUpdateSourceLabel") + L": " + source + L"\n"
             + Text(L"AppUpdatePublishedLabel") + L": " + FromUtf8(update.published_at) + L"\n"
             + Text(L"AppUpdateAssetLabel") + L": " + FromUtf8(update.asset_name) + L"\n"
-            + Text(L"AppUpdateSizeLabel") + L": " + FromUtf8(update.size_bytes) + L"\n"
+            + Text(L"AppUpdateSizeLabel") + L": " + FormatByteSize(update.size_bytes) + L"\n"
             + Text(L"AppUpdateExpectedHashLabel") + L": " + FromUtf8(update.expected_sha256) + L"\n"
             + Text(L"AppUpdateSignatureLabel") + L": " + Text(L"AppUpdateSignatureUnsigned");
         if (!update.release_notes.empty())
@@ -273,7 +278,8 @@ namespace winrt::WaypointWindows::implementation
         ContentDialog confirm;
         confirm.Title(winrt::box_value(Text(L"AppUpdateConfirmTitle")));
         confirm.Content(winrt::box_value(Text(L"AppUpdateConfirmDescription") + L"\n\n" + Text(L"AppUpdateTagLabel")
-            + L": " + FromUtf8(m_availableAppUpdate->tag)));
+            + L": " + FromUtf8(m_availableAppUpdate->tag)
+            + L" (" + FormatByteSize(m_availableAppUpdate->size_bytes) + L")"));
         confirm.PrimaryButtonText(Text(L"AppUpdateConfirmStage"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
@@ -292,40 +298,27 @@ namespace winrt::WaypointWindows::implementation
         auto const selected_update = m_availableAppUpdate;
         auto command = MakeCommand(L"stage-app-update");
         command.Insert(L"expected_tag", JsonValue::CreateStringValue(FromUtf8(expected_tag)));
-        std::uint64_t expected_size{};
         if (!selected_update || selected_update->tag != expected_tag
-            || !IsSha256Hex(selected_update->expected_sha256))
+            || !IsSha256Hex(selected_update->expected_sha256)
+            || selected_update->size_bytes == 0 || selected_update->size_bytes > 2'147'483'648ULL)
         {
             SetAppUpdateBusy(false);
             AppUpdateStatusText().Text(Text(L"AppUpdateCheckAgainStatus"));
             co_return;
         }
-        try
-        {
-            expected_size = std::stoull(selected_update->size_bytes);
-        }
-        catch (std::exception const&)
-        {
-            SetAppUpdateBusy(false);
-            AppUpdateStatusText().Text(Text(L"AppUpdateCheckAgainStatus"));
-            co_return;
-        }
-        if (expected_size == 0 || expected_size > 2'147'483'648ULL)
-        {
-            SetAppUpdateBusy(false);
-            AppUpdateStatusText().Text(Text(L"AppUpdateCheckAgainStatus"));
-            co_return;
-        }
+        auto const expected_size = selected_update->size_bytes;
         command.Insert(L"expected_sha256", JsonValue::CreateStringValue(FromUtf8(selected_update->expected_sha256)));
         command.Insert(L"expected_size", JsonValue::CreateNumberValue(static_cast<double>(expected_size)));
         command.Insert(L"confirmed", JsonValue::CreateBooleanValue(true));
+        UpdateDownloadsPollingTimer();
+
         hstring error_message;
         std::string staged_path;
         std::string verified_hash;
         std::string integrity_status;
         std::string tag;
         std::string platform_target;
-        std::string size_bytes;
+        std::uint64_t staged_size_bytes{};
         bool malformed_response{};
 
         co_await winrt::resume_background();
@@ -347,14 +340,14 @@ namespace winrt::WaypointWindows::implementation
                 && raw_tag && Utf8(*raw_tag) == expected_tag
                 && raw_platform_target && *raw_platform_target == CurrentUpdatePlatformTarget()
                 && raw_signature && *raw_signature == L"unsigned"
-                && size && std::to_string(*size) == selected_update->size_bytes)
+                && size && *size == selected_update->size_bytes)
             {
                 staged_path = Utf8(*raw_path);
                 verified_hash = Utf8(*raw_hash);
                 integrity_status = Utf8(*raw_integrity);
                 tag = Utf8(*raw_tag);
                 platform_target = Utf8(*raw_platform_target);
-                size_bytes = std::to_string(*size);
+                staged_size_bytes = *size;
             }
             else
             {
@@ -396,7 +389,7 @@ namespace winrt::WaypointWindows::implementation
         auto details = Text(L"AppUpdateTagLabel") + L": " + FromUtf8(tag) + L"\n"
             + Text(L"AppUpdatePlatformLabel") + L": " + FromUtf8(platform_target) + L"\n"
             + Text(L"AppUpdateStagedPathLabel") + L": " + FromUtf8(staged_path) + L"\n"
-            + Text(L"AppUpdateSizeLabel") + L": " + FromUtf8(size_bytes) + L"\n"
+            + Text(L"AppUpdateSizeLabel") + L": " + FormatByteSize(staged_size_bytes) + L"\n"
             + Text(L"AppUpdateVerifiedHashLabel") + L": " + FromUtf8(verified_hash) + L"\n"
             + Text(L"AppUpdateSignatureLabel") + L": " + Text(L"AppUpdateSignatureUnsigned");
         if (!integrity_status.empty())
@@ -409,6 +402,516 @@ namespace winrt::WaypointWindows::implementation
         AppUpdateDetailsText().Text(details);
         AppUpdateDetailsText().Visibility(Visibility::Visible);
         AppUpdateStatusText().Text(Text(automatic ? L"AppUpdateAutoStagedStatus" : L"AppUpdateStagedStatus"));
+        RefreshStagedUpdates();
+    }
+
+    void MainWindow::RefreshStagedUpdates_Click(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (StagedUpdatesSection())
+        {
+            StagedUpdatesSection().Visibility(Visibility::Visible);
+        }
+        RefreshStagedUpdates();
+    }
+
+    void MainWindow::RefreshStagedUpdates()
+    {
+        if (!m_core || m_staged_updates_loading)
+        {
+            return;
+        }
+        m_staged_updates_loading = true;
+        if (RefreshStagedUpdatesButton()) RefreshStagedUpdatesButton().IsEnabled(false);
+        RefreshStagedUpdatesAsync();
+    }
+
+    winrt::fire_and_forget MainWindow::RefreshStagedUpdatesAsync()
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        winrt::apartment_context ui_thread;
+        std::vector<std::string> tags;
+        hstring error_message;
+
+        co_await winrt::resume_background();
+        try
+        {
+            auto const result = m_core->Request(MakeCommand(L"list-staged-updates")).GetObject();
+            if (auto const arr = TryGetArray(result, L"tags"))
+            {
+                tags.reserve(arr->Size());
+                for (std::uint32_t i = 0; i < arr->Size(); ++i)
+                {
+                    if (arr->GetAt(i).ValueType() == JsonValueType::String)
+                    {
+                        auto tag = Utf8(arr->GetStringAt(i));
+                        if (!tag.empty()) tags.emplace_back(std::move(tag));
+                    }
+                }
+            }
+        }
+        catch (hresult_error const& error)
+        {
+            error_message = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            error_message = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        m_staged_updates_loading = false;
+        if (RefreshStagedUpdatesButton()) RefreshStagedUpdatesButton().IsEnabled(!m_app_update_operation_running);
+        if (!StagedUpdatesSection() || !StagedUpdatesList() || !StagedUpdatesStatusText())
+        {
+            co_return;
+        }
+        StagedUpdatesList().Children().Clear();
+        if (!error_message.empty())
+        {
+            StagedUpdatesStatusText().Text(Text(L"OperationFailedPrefix") + L" " + error_message);
+            co_return;
+        }
+        m_staged_update_tags = std::move(tags);
+        if (m_staged_update_tags.empty())
+        {
+            StagedUpdatesStatusText().Text(Text(L"StagedUpdatesNoneStatus"));
+            co_return;
+        }
+        StagedUpdatesSection().Visibility(Visibility::Visible);
+        StagedUpdatesStatusText().Text(FormatCount(Text(L"StagedUpdatesCountStatus"), m_staged_update_tags.size()));
+        for (auto const& tag : m_staged_update_tags)
+        {
+            Grid row;
+            row.ColumnSpacing(8);
+            ColumnDefinition label_col;
+            label_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+            ColumnDefinition action_col;
+            action_col.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(label_col);
+            row.ColumnDefinitions().Append(action_col);
+
+            TextBlock tag_text;
+            tag_text.Text(FromUtf8(tag));
+            tag_text.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
+            tag_text.VerticalAlignment(VerticalAlignment::Center);
+            Grid::SetColumn(tag_text, 0);
+            row.Children().Append(tag_text);
+
+            Button recover_btn;
+            recover_btn.Content(winrt::box_value(Text(L"RecoverStagedUpdateButton")));
+            recover_btn.Click([weak = get_weak(), tag](IInspectable const&, RoutedEventArgs const&)
+            {
+                if (auto self = weak.get())
+                {
+                    self->RecoverStagedUpdateAsync(tag);
+                }
+            });
+            Grid::SetColumn(recover_btn, 1);
+            row.Children().Append(recover_btn);
+
+            StagedUpdatesList().Children().Append(row);
+        }
+    }
+
+    winrt::fire_and_forget MainWindow::RecoverStagedUpdateAsync(std::string tag)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core || tag.empty() || m_app_update_operation_running)
+        {
+            co_return;
+        }
+        SetAppUpdateBusy(true);
+        AppUpdateStatusText().Text(Text(L"StagedUpdateRecoveringStatus"));
+
+        auto command = MakeCommand(L"recover-staged-update");
+        command.Insert(L"tag", JsonValue::CreateStringValue(FromUtf8(tag)));
+
+        winrt::apartment_context ui_thread;
+        hstring error_message;
+        std::string recovered_tag;
+        std::string platform_target;
+        std::string path;
+        std::uint64_t size_bytes{};
+        std::string sha256;
+        std::string integrity_status;
+
+        co_await winrt::resume_background();
+        try
+        {
+            auto const result = m_core->Request(command).GetObject();
+            recovered_tag = Utf8(result.GetNamedString(L"tag", L""));
+            platform_target = Utf8(result.GetNamedString(L"platform_target", L""));
+            path = Utf8(result.GetNamedString(L"path", L""));
+            size_bytes = TryGetUnsigned(result, L"size_bytes").value_or(0);
+            sha256 = Utf8(TryGetString(result, L"sha256").value_or(L""));
+            integrity_status = Utf8(result.GetNamedString(L"integrity_status", L""));
+        }
+        catch (hresult_error const& error)
+        {
+            error_message = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            error_message = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        SetAppUpdateBusy(false);
+        if (!error_message.empty())
+        {
+            AppUpdateStatusText().Text(Text(L"StagedUpdateRecoverFailedStatus") + L" " + error_message);
+            co_return;
+        }
+        auto details = Text(L"AppUpdateTagLabel") + L": " + FromUtf8(recovered_tag) + L"\n"
+            + Text(L"AppUpdatePlatformLabel") + L": " + FromUtf8(platform_target) + L"\n"
+            + Text(L"AppUpdateStagedPathLabel") + L": " + FromUtf8(path) + L"\n"
+            + Text(L"AppUpdateSizeLabel") + L": " + FormatByteSize(size_bytes) + L"\n"
+            + Text(L"AppUpdateVerifiedHashLabel") + L": " + FromUtf8(sha256) + L"\n"
+            + Text(L"AppUpdateSignatureLabel") + L": " + Text(L"AppUpdateSignatureUnsigned");
+        if (!integrity_status.empty())
+        {
+            auto const integrity = integrity_status == "sha256-verified"
+                ? Text(L"AppUpdateIntegritySha256Verified")
+                : FromUtf8(integrity_status);
+            details = details + L"\n" + Text(L"AppUpdateIntegrityLabel") + L": " + integrity;
+        }
+        AppUpdateDetailsText().Text(details);
+        AppUpdateDetailsText().Visibility(Visibility::Visible);
+        AppUpdateStatusText().Text(Text(L"StagedUpdateRecoveredStatus"));
+        RefreshStagedUpdates();
+        RefreshActivity();
+    }
+
+    void MainWindow::ClearStorageCleanupScanResults()
+    {
+        if (m_storage_cleanup_running)
+        {
+            return;
+        }
+        m_unused_packages.clear();
+        m_unused_total_reclaimable_bytes = 0;
+        m_last_scan_include_history = false;
+        if (PruneStorageCleanupButton())
+        {
+            PruneStorageCleanupButton().IsEnabled(false);
+        }
+        if (StorageCleanupDetailsText())
+        {
+            StorageCleanupDetailsText().Text({});
+            StorageCleanupDetailsText().Visibility(Visibility::Collapsed);
+        }
+        if (StorageCleanupStatusText())
+        {
+            StorageCleanupStatusText().Text(Text(L"StorageCleanupRescanPromptStatus"));
+        }
+    }
+
+    void MainWindow::ScanStorageCleanup_Click(IInspectable const&, RoutedEventArgs const&)
+    {
+        ScanStorageCleanup();
+    }
+
+    void MainWindow::ScanStorageCleanup()
+    {
+        if (!m_core || m_storage_cleanup_running)
+        {
+            return;
+        }
+        bool const include_history = IncludeHistoryRetainedCheckBox()
+            && IncludeHistoryRetainedCheckBox().IsChecked()
+            && IncludeHistoryRetainedCheckBox().IsChecked().Value();
+        ScanStorageCleanupAsync(include_history);
+    }
+
+    winrt::fire_and_forget MainWindow::ScanStorageCleanupAsync(bool include_history_retained)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core || m_storage_cleanup_running)
+        {
+            co_return;
+        }
+        m_storage_cleanup_running = true;
+        if (IncludeHistoryRetainedCheckBox()) IncludeHistoryRetainedCheckBox().IsEnabled(false);
+        if (ScanStorageCleanupButton()) ScanStorageCleanupButton().IsEnabled(false);
+        if (PruneStorageCleanupButton()) PruneStorageCleanupButton().IsEnabled(false);
+        if (StorageCleanupProgressRing())
+        {
+            StorageCleanupProgressRing().IsActive(true);
+            StorageCleanupProgressRing().Visibility(Visibility::Visible);
+        }
+        if (StorageCleanupStatusText())
+        {
+            StorageCleanupStatusText().Text(Text(L"StorageCleanupScanningStatus"));
+        }
+
+        auto command = MakeCommand(L"list-unused-packages");
+        command.Insert(L"include_history_retained", JsonValue::CreateBooleanValue(include_history_retained));
+
+        winrt::apartment_context ui_thread;
+        hstring error_message;
+        std::vector<UnusedPackageRow> rows;
+        std::uint64_t total_reclaimable_bytes{};
+        std::uint64_t total_stored_bytes{};
+        std::uint64_t total_stored_count{};
+
+        co_await winrt::resume_background();
+        try
+        {
+            auto const result = m_core->Request(command).GetObject();
+            total_reclaimable_bytes = TryGetUnsigned(result, L"total_reclaimable_bytes").value_or(0);
+            total_stored_bytes = TryGetUnsigned(result, L"total_stored_bytes").value_or(0);
+            total_stored_count = TryGetUnsigned(result, L"total_stored_count").value_or(0);
+            if (auto const pkgs = TryGetArray(result, L"packages"))
+            {
+                rows.reserve(pkgs->Size());
+                for (std::uint32_t i = 0; i < pkgs->Size(); ++i)
+                {
+                    if (pkgs->GetAt(i).ValueType() != JsonValueType::Object) continue;
+                    auto const pkg = pkgs->GetObjectAt(i);
+                    UnusedPackageRow row;
+                    row.package_id = Utf8(pkg.GetNamedString(L"package_id", L""));
+                    row.version = Utf8(pkg.GetNamedString(L"version", L""));
+                    row.file_count = TryGetUnsigned(pkg, L"file_count").value_or(0);
+                    row.total_bytes = TryGetUnsigned(pkg, L"total_bytes").value_or(0);
+                    row.retained_for_history = pkg.GetNamedBoolean(L"retained_for_history", false);
+                    if (!row.package_id.empty() && !row.version.empty())
+                    {
+                        rows.emplace_back(std::move(row));
+                    }
+                }
+            }
+        }
+        catch (hresult_error const& error)
+        {
+            error_message = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            error_message = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        m_storage_cleanup_running = false;
+        if (IncludeHistoryRetainedCheckBox()) IncludeHistoryRetainedCheckBox().IsEnabled(true);
+        if (ScanStorageCleanupButton()) ScanStorageCleanupButton().IsEnabled(true);
+        if (StorageCleanupProgressRing())
+        {
+            StorageCleanupProgressRing().IsActive(false);
+            StorageCleanupProgressRing().Visibility(Visibility::Collapsed);
+        }
+        if (!error_message.empty())
+        {
+            if (PruneStorageCleanupButton())
+            {
+                PruneStorageCleanupButton().IsEnabled(!m_unused_packages.empty());
+            }
+            if (StorageCleanupStatusText())
+            {
+                StorageCleanupStatusText().Text(Text(L"StorageCleanupFailedStatus") + L" " + error_message);
+            }
+            co_return;
+        }
+
+        m_unused_packages = std::move(rows);
+        m_unused_total_reclaimable_bytes = total_reclaimable_bytes;
+        m_unused_total_stored_bytes = total_stored_bytes;
+        m_unused_total_stored_count = total_stored_count;
+        m_last_scan_include_history = include_history_retained;
+
+        if (PruneStorageCleanupButton())
+        {
+            PruneStorageCleanupButton().IsEnabled(!m_unused_packages.empty());
+        }
+        if (StorageCleanupStatusText())
+        {
+            if (m_unused_packages.empty())
+            {
+                StorageCleanupStatusText().Text(
+                    Text(L"StorageCleanupNoneFoundStatus") + L" · "
+                    + Text(L"StorageCleanupStoredTotalPrefix") + L" "
+                    + FormatByteSize(m_unused_total_stored_bytes)
+                    + L" (" + to_hstring(m_unused_total_stored_count) + L")");
+            }
+            else
+            {
+                StorageCleanupStatusText().Text(
+                    FormatCount(Text(L"StorageCleanupReclaimableCountStatus"), m_unused_packages.size())
+                    + L" · " + FormatByteSize(m_unused_total_reclaimable_bytes)
+                    + L" / " + FormatByteSize(m_unused_total_stored_bytes));
+            }
+        }
+        if (StorageCleanupDetailsText())
+        {
+            if (m_unused_packages.empty())
+            {
+                StorageCleanupDetailsText().Text({});
+                StorageCleanupDetailsText().Visibility(Visibility::Collapsed);
+            }
+            else
+            {
+                std::wstring lines;
+                auto const limit = std::min<std::size_t>(m_unused_packages.size(), 20U);
+                for (std::size_t i = 0; i < limit; ++i)
+                {
+                    auto const& pkg = m_unused_packages[i];
+                    if (i != 0U) lines += L"\n";
+                    lines += L"• ";
+                    lines += FromUtf8(pkg.package_id).c_str();
+                    lines += L" ";
+                    lines += FromUtf8(pkg.version).c_str();
+                    lines += L" · ";
+                    lines += FormatByteSize(pkg.total_bytes).c_str();
+                }
+                if (m_unused_packages.size() > limit)
+                {
+                    lines += L"\n…";
+                }
+                StorageCleanupDetailsText().Text(hstring(lines));
+                StorageCleanupDetailsText().Visibility(Visibility::Visible);
+            }
+        }
+    }
+
+    winrt::fire_and_forget MainWindow::PruneStorageCleanup_Click(IInspectable const&, RoutedEventArgs const&)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core || m_storage_cleanup_running || m_unused_packages.empty())
+        {
+            co_return;
+        }
+        bool const include_history = m_last_scan_include_history;
+        auto const packages_snapshot = m_unused_packages;
+        auto const reclaimable_snapshot = m_unused_total_reclaimable_bytes;
+
+        ContentDialog confirm;
+        confirm.Title(winrt::box_value(Text(L"StorageCleanupConfirmTitle")));
+        confirm.Content(winrt::box_value(
+            Text(L"StorageCleanupConfirmDescription") + L"\n\n"
+            + FormatCount(Text(L"StorageCleanupReclaimableCountStatus"), packages_snapshot.size())
+            + L" · " + FormatByteSize(reclaimable_snapshot)));
+        confirm.PrimaryButtonText(Text(L"StorageCleanupConfirmAction"));
+        confirm.CloseButtonText(Text(L"CancelButton"));
+        confirm.DefaultButton(ContentDialogButton::Close);
+        if (co_await ShowDialogSafelyAsync(confirm) != ContentDialogResult::Primary)
+        {
+            co_return;
+        }
+        if (!m_core || m_storage_cleanup_running || m_unused_packages.empty()
+            || m_last_scan_include_history != include_history
+            || m_unused_packages != packages_snapshot)
+        {
+            co_return;
+        }
+
+        m_storage_cleanup_running = true;
+        if (IncludeHistoryRetainedCheckBox()) IncludeHistoryRetainedCheckBox().IsEnabled(false);
+        if (ScanStorageCleanupButton()) ScanStorageCleanupButton().IsEnabled(false);
+        if (PruneStorageCleanupButton()) PruneStorageCleanupButton().IsEnabled(false);
+        if (StorageCleanupProgressRing())
+        {
+            StorageCleanupProgressRing().IsActive(true);
+            StorageCleanupProgressRing().Visibility(Visibility::Visible);
+        }
+        if (StorageCleanupStatusText())
+        {
+            StorageCleanupStatusText().Text(Text(L"StorageCleanupPruningStatus"));
+        }
+
+        JsonArray pkgs_json;
+        for (auto const& pkg : packages_snapshot)
+        {
+            JsonObject entry;
+            entry.Insert(L"package_id", JsonValue::CreateStringValue(FromUtf8(pkg.package_id)));
+            entry.Insert(L"version", JsonValue::CreateStringValue(FromUtf8(pkg.version)));
+            pkgs_json.Append(entry);
+        }
+        auto command = MakeCommand(L"prune-unused-packages");
+        command.Insert(L"packages", pkgs_json);
+        command.Insert(L"include_history_retained", JsonValue::CreateBooleanValue(include_history));
+        command.Insert(L"confirmed", JsonValue::CreateBooleanValue(true));
+
+        winrt::apartment_context ui_thread;
+        hstring error_message;
+        std::size_t removed_count{};
+        std::size_t skipped_referenced_count{};
+        std::size_t skipped_modified_count{};
+        std::size_t pending_recovery_count{};
+        std::uint64_t reclaimed_bytes{};
+
+        co_await winrt::resume_background();
+        try
+        {
+            auto const result = m_core->Request(command).GetObject();
+            if (auto const removed = TryGetArray(result, L"removed")) removed_count = removed->Size();
+            if (auto const skipped_ref = TryGetArray(result, L"skipped_referenced")) skipped_referenced_count = skipped_ref->Size();
+            if (auto const skipped_mod = TryGetArray(result, L"skipped_modified")) skipped_modified_count = skipped_mod->Size();
+            if (auto const pending = TryGetArray(result, L"pending_recovery")) pending_recovery_count = pending->Size();
+            reclaimed_bytes = TryGetUnsigned(result, L"reclaimed_bytes").value_or(0);
+        }
+        catch (hresult_error const& error)
+        {
+            error_message = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            error_message = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        m_storage_cleanup_running = false;
+        if (IncludeHistoryRetainedCheckBox()) IncludeHistoryRetainedCheckBox().IsEnabled(true);
+        if (ScanStorageCleanupButton()) ScanStorageCleanupButton().IsEnabled(true);
+        if (StorageCleanupProgressRing())
+        {
+            StorageCleanupProgressRing().IsActive(false);
+            StorageCleanupProgressRing().Visibility(Visibility::Collapsed);
+        }
+        if (!error_message.empty())
+        {
+            if (PruneStorageCleanupButton())
+            {
+                PruneStorageCleanupButton().IsEnabled(!m_unused_packages.empty());
+            }
+            if (StorageCleanupStatusText())
+            {
+                StorageCleanupStatusText().Text(Text(L"StorageCleanupFailedStatus") + L" " + error_message);
+            }
+            co_return;
+        }
+        m_unused_packages.clear();
+        m_unused_total_reclaimable_bytes = 0;
+        if (PruneStorageCleanupButton())
+        {
+            PruneStorageCleanupButton().IsEnabled(false);
+        }
+        if (StorageCleanupDetailsText())
+        {
+            StorageCleanupDetailsText().Text({});
+            StorageCleanupDetailsText().Visibility(Visibility::Collapsed);
+        }
+        if (StorageCleanupStatusText())
+        {
+            auto status = FormatCount(Text(L"StorageCleanupPrunedStatus"), removed_count)
+                + L" · " + FormatByteSize(reclaimed_bytes);
+            if (skipped_referenced_count > 0U)
+            {
+                status = status + L" · " + FormatCount(Text(L"StorageCleanupSkippedReferencedCount"), skipped_referenced_count);
+            }
+            if (skipped_modified_count > 0U)
+            {
+                status = status + L" · " + FormatCount(Text(L"StorageCleanupSkippedModifiedCount"), skipped_modified_count);
+            }
+            if (pending_recovery_count > 0U)
+            {
+                status = status + L" · " + FormatCount(Text(L"StorageCleanupPendingRecoveryCount"), pending_recovery_count);
+            }
+            StorageCleanupStatusText().Text(status);
+        }
+        if (pending_recovery_count > 0U)
+        {
+            RefreshPackageRecovery();
+        }
+        RefreshActivity();
     }
 
     winrt::fire_and_forget MainWindow::SaveSettings_Click(IInspectable const&, RoutedEventArgs const&)

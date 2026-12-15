@@ -329,6 +329,18 @@ namespace winrt::WaypointWindows::implementation
                 });
                 overflow_menu.Items().Append(details_item);
 
+                MenuFlyoutItem launch_options_item;
+                launch_options_item.Text(Text(L"GameCardLaunchOptionsLabel"));
+                launch_options_item.Icon(SymbolIcon(Symbol::Setting));
+                launch_options_item.Click([weak = get_weak(), installation_id](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->ShowGameLaunchOptionsDialogAsync(installation_id);
+                    }
+                });
+                overflow_menu.Items().Append(launch_options_item);
+
                 if (row.present)
                 {
                     MenuFlyoutItem open_folder_item;
@@ -548,6 +560,7 @@ namespace winrt::WaypointWindows::implementation
             ? completion_status
             : Text(L"GameInstallationsCountPrefix") + L" " + to_hstring(m_game_installations.size()));
         RefreshProfiles();
+        RefreshDeploymentStatus();
         if (open_mods)
         {
             RequestNavigationToPage(L"mods");

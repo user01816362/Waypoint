@@ -11,18 +11,7 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
-        auto const index = ProfilesList().SelectedIndex();
-        if (index < 0 || static_cast<std::size_t>(index) >= m_profiles.size())
-        {
-            return;
-        }
-        auto const selected = m_profiles[static_cast<std::size_t>(index)];
         UpdateProfileFolderSyncControls();
-        if (selected.active)
-        {
-            return;
-        }
-        SelectProfileAsync(selected.id, selected.name);
     }
 
     winrt::fire_and_forget MainWindow::SelectProfileAsync(std::string profile_id, std::string profile_name)
@@ -71,10 +60,10 @@ namespace winrt::WaypointWindows::implementation
     void MainWindow::ProfileAction_Click(IInspectable const& sender, RoutedEventArgs const&)
     {
         auto const button = sender.as<Button>();
-        HandleProfileAction(unbox_value<hstring>(button.Tag()));
+        HandleProfileActionForId(unbox_value<hstring>(button.Tag()), std::nullopt);
     }
 
-    winrt::fire_and_forget MainWindow::HandleProfileAction(hstring action)
+    winrt::fire_and_forget MainWindow::HandleProfileActionForId(hstring action, std::optional<std::string> profile_id)
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core)
@@ -82,7 +71,7 @@ namespace winrt::WaypointWindows::implementation
             SetStatus(Text(L"CoreUnavailableStatus"));
             co_return;
         }
-        auto const selected = SelectedProfile();
+        auto const selected = profile_id ? FindProfileById(*profile_id) : SelectedProfile();
 
         try
         {
@@ -326,7 +315,7 @@ namespace winrt::WaypointWindows::implementation
                 {
                     auto const preview = co_await ProfileFileRequest(preview_command);
                     auto const profile_name = preview.GetNamedString(L"name", L"");
-                    auto const mod_count = preview.GetNamedNumber(L"mod_count", 0);
+                    auto const mod_count = TryGetUnsigned(preview, L"mod_count").value_or(0);
                     auto const existing_revision = preview.GetNamedValue(L"existing_revision", nullptr);
                     auto const has_conflict = existing_revision && existing_revision.ValueType() != JsonValueType::Null;
                     auto const import_target = TryGetObject(preview, L"target");
@@ -374,7 +363,7 @@ namespace winrt::WaypointWindows::implementation
                     archive_preview.TextWrapping(TextWrapping::Wrap);
                     auto const bundle_packages = TryGetArray(preview, L"packages");
                     archive_preview.Text(bundle ? Text(L"BundleReview") + L"\n"
-                        + FormatCount(Text(L"BundleBytes"), TryGetUnsigned(preview, L"total_bytes").value_or(0))
+                        + Text(L"BundleSizeLabel") + L": " + FormatByteSize(TryGetUnsigned(preview, L"total_bytes").value_or(0))
                         + L"\n" + (bundle_packages ? bundle_packages->Stringify() : hstring(L"[]"))
                         + L"\n" + preview.GetNamedString(L"archive_json", L"") : FromUtf8(archive_json));
                     AutomationProperties::SetName(archive_preview, Text(L"ImportArchiveContentsHeading"));
@@ -507,9 +496,9 @@ namespace winrt::WaypointWindows::implementation
                 {
                     if (installation.identity_status == "game-validated" && installation.game_id)
                     {
-                        return std::pair<std::string, std::string>{"game", *installation.game_id};
+                        return std::pair<std::string, std::string>{ "game", *installation.game_id };
                     }
-                    return std::pair<std::string, std::string>{"installation", installation.id};
+                    return std::pair<std::string, std::string>{ "installation", installation.id };
                 };
                 if (!unassign && !initial_target)
                 {
@@ -518,11 +507,11 @@ namespace winrt::WaypointWindows::implementation
                 }
                 auto const initial_scope = initial_target
                     ? scope_for_installation(*initial_target)
-                    : std::pair<std::string, std::string>{"unassigned", {}};
+                    : std::pair<std::string, std::string>{ "unassigned", {} };
                 auto const already_matches = unassign
                     ? selected->target_kind == "unassigned"
                     : selected->target_kind == initial_scope.first
-                        && selected->target_id == std::optional<std::string>{initial_scope.second};
+                        && selected->target_id == std::optional<std::string>{ initial_scope.second };
                 if (already_matches)
                 {
                     SetStatus(Text(L"ProfileTargetAlreadyMatchesStatus"));

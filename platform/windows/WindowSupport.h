@@ -62,6 +62,28 @@ namespace waypoint_window_support
         return text.substr(begin, text.find_last_not_of(L" \t\r\n") - begin + 1);
     }
 
+    inline hstring NormalizeLineEndingsToLf(std::wstring_view text)
+    {
+        std::wstring normalized;
+        normalized.reserve(text.size());
+        for (std::size_t index = 0; index < text.size(); ++index)
+        {
+            if (text[index] == L'\r')
+            {
+                normalized.push_back(L'\n');
+                if (index + 1U < text.size() && text[index + 1U] == L'\n')
+                {
+                    ++index;
+                }
+            }
+            else
+            {
+                normalized.push_back(text[index]);
+            }
+        }
+        return hstring(normalized);
+    }
+
     inline constexpr std::array<std::pair<wchar_t const*, wchar_t const*>, 6> NavigationShortcutActions{{
         { L"open-library", L"library" },
         { L"open-profiles", L"profiles" },
@@ -219,6 +241,126 @@ namespace waypoint_window_support
         return nullptr;
     }
 
+    inline winrt::Microsoft::UI::Xaml::Media::Brush LookupBrushInDictionary(
+        winrt::Microsoft::UI::Xaml::ResourceDictionary const& dictionary,
+        winrt::Microsoft::UI::Xaml::ElementTheme theme,
+        winrt::Windows::Foundation::IInspectable const& key)
+    {
+        if (!dictionary)
+        {
+            return nullptr;
+        }
+        auto try_theme_dictionary = [&](wchar_t const* theme_name) -> winrt::Microsoft::UI::Xaml::Media::Brush
+        {
+            if (auto const themes = dictionary.ThemeDictionaries())
+            {
+                if (auto const theme_obj = themes.TryLookup(winrt::box_value(theme_name)))
+                {
+                    if (auto const theme_dict = theme_obj.try_as<winrt::Microsoft::UI::Xaml::ResourceDictionary>())
+                    {
+                        if (auto const value = theme_dict.TryLookup(key))
+                        {
+                            if (auto const brush = value.try_as<winrt::Microsoft::UI::Xaml::Media::Brush>())
+                            {
+                                return brush;
+                            }
+                        }
+                    }
+                }
+            }
+            return nullptr;
+        };
+
+        if (theme == winrt::Microsoft::UI::Xaml::ElementTheme::Light)
+        {
+            if (auto const brush = try_theme_dictionary(L"Light"))
+            {
+                return brush;
+            }
+        }
+        else if (theme == winrt::Microsoft::UI::Xaml::ElementTheme::Dark)
+        {
+            if (auto const brush = try_theme_dictionary(L"Dark"))
+            {
+                return brush;
+            }
+            if (auto const brush = try_theme_dictionary(L"Default"))
+            {
+                return brush;
+            }
+        }
+
+        if (auto const merged = dictionary.MergedDictionaries())
+        {
+            for (std::uint32_t index = merged.Size(); index > 0U; --index)
+            {
+                if (auto const brush = LookupBrushInDictionary(merged.GetAt(index - 1U), theme, key))
+                {
+                    return brush;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    inline winrt::Microsoft::UI::Xaml::Media::Brush LookupBrush(
+        wchar_t const* key,
+        winrt::Microsoft::UI::Xaml::ElementTheme theme = winrt::Microsoft::UI::Xaml::ElementTheme::Default)
+    {
+        if (auto const app = winrt::Microsoft::UI::Xaml::Application::Current())
+        {
+            auto const resources = app.Resources();
+            if (!resources)
+            {
+                return nullptr;
+            }
+            auto resolved_theme = theme;
+            if (resolved_theme == winrt::Microsoft::UI::Xaml::ElementTheme::Default)
+            {
+                resolved_theme = app.RequestedTheme() == winrt::Microsoft::UI::Xaml::ApplicationTheme::Dark
+                    ? winrt::Microsoft::UI::Xaml::ElementTheme::Dark
+                    : winrt::Microsoft::UI::Xaml::ElementTheme::Light;
+            }
+            auto const boxed_key = winrt::box_value(key);
+            if (auto const brush = LookupBrushInDictionary(resources, resolved_theme, boxed_key))
+            {
+                return brush;
+            }
+            if (auto const value = resources.TryLookup(boxed_key))
+            {
+                return value.try_as<winrt::Microsoft::UI::Xaml::Media::Brush>();
+            }
+        }
+        return nullptr;
+    }
+
+    inline hstring FormatByteSize(std::uint64_t bytes)
+    {
+        constexpr double kib = 1024.0;
+        constexpr double mib = 1024.0 * 1024.0;
+        constexpr double gib = 1024.0 * 1024.0 * 1024.0;
+        if (bytes < 1024ULL)
+        {
+            return to_hstring(bytes) + L" B";
+        }
+        std::wostringstream stream;
+        stream << std::fixed << std::setprecision(1);
+        auto const value = static_cast<double>(bytes);
+        if (value < mib)
+        {
+            stream << (value / kib) << L" KB";
+        }
+        else if (value < gib)
+        {
+            stream << (value / mib) << L" MB";
+        }
+        else
+        {
+            stream << (value / gib) << L" GB";
+        }
+        return hstring(stream.str());
+    }
+
     inline constexpr wchar_t const* CurrentCatalogArchitecture() noexcept
     {
 #if defined(_M_ARM64)
@@ -226,6 +368,13 @@ namespace waypoint_window_support
 #else
         return L"x86-64";
 #endif
+    }
+
+    inline bool IsCompatibleCatalogPlatform(hstring const& operating_system, hstring const& architecture) noexcept
+    {
+        bool const os_ok = operating_system == L"windows" || operating_system == L"any";
+        bool const arch_ok = architecture == CurrentCatalogArchitecture() || architecture == L"any";
+        return os_ok && arch_ok;
     }
 
     inline constexpr wchar_t const* CurrentUpdatePlatformTarget() noexcept
@@ -351,7 +500,8 @@ namespace waypoint_window_support
     {
         std::string filename;
         std::uint64_t size_bytes{};
-        std::string sha256;
+        std::optional<std::string> sha256;
+        std::string checksum_status;
     };
 
     struct ReviewedProfileModPlanPackage
@@ -405,8 +555,7 @@ namespace waypoint_window_support
             || !cleanup_pending || cleanup_pending.ValueType() != JsonValueType::Boolean
             || !game_files_modified || game_files_modified.ValueType() != JsonValueType::Boolean
             || game_files_modified.GetBoolean()
-            || !modded_launch_available || modded_launch_available.ValueType() != JsonValueType::Boolean
-            || modded_launch_available.GetBoolean())
+            || !modded_launch_available || modded_launch_available.ValueType() != JsonValueType::Boolean)
         {
             return std::nullopt;
         }

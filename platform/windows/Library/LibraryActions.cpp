@@ -49,8 +49,7 @@ namespace winrt::WaypointWindows::implementation
                 && valid_total && total_installations >= discovered.size() && valid_warnings
                 && raw_game_files_modified && raw_game_files_modified.ValueType() == JsonValueType::Boolean
                 && !raw_game_files_modified.GetBoolean()
-                && raw_modded_launch && raw_modded_launch.ValueType() == JsonValueType::Boolean
-                && !raw_modded_launch.GetBoolean();
+                && raw_modded_launch && raw_modded_launch.ValueType() == JsonValueType::Boolean;
             if (!valid_response)
             {
                 error_message = L"invalid-response";
@@ -189,15 +188,16 @@ namespace winrt::WaypointWindows::implementation
         }
     }
 
-    winrt::fire_and_forget MainWindow::ShowGameInstallationDetailsAsync(std::string installation_id)
+    winrt::fire_and_forget MainWindow::PopulateGameRuntimeInspectionAsync(
+        std::string installation_id,
+        StackPanel runtime_container,
+        std::shared_ptr<bool> dialog_open_flag)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        auto const found = FindGameInstallation(installation_id);
-        if (!found)
+        if (!m_core)
         {
             co_return;
         }
-        auto const row = *found;
 
         struct RuntimeInspectionSummary
         {
@@ -213,99 +213,73 @@ namespace winrt::WaypointWindows::implementation
             std::vector<std::string> evidence;
         } runtime_info;
 
-        if (m_core && row.present)
+        winrt::apartment_context ui_thread;
+        auto command = MakeCommand(L"inspect-game-runtime");
+        command.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(installation_id)));
+        co_await winrt::resume_background();
+        try
         {
-            winrt::apartment_context ui_thread;
-            auto command = MakeCommand(L"inspect-game-runtime");
-            command.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(row.id)));
-            co_await winrt::resume_background();
-            try
+            auto const response = m_core->Request(command).GetObject();
+            if (auto const inspection = TryGetObject(response, L"inspection"))
             {
-                auto const response = m_core->Request(command).GetObject();
-                if (auto const inspection = TryGetObject(response, L"inspection"))
+                if (auto const fmt = TryGetString(inspection, L"executable_format"))
                 {
-                    if (auto const fmt = TryGetString(inspection, L"executable_format"))
-                    {
-                        runtime_info.executable_format = Utf8(*fmt);
-                    }
-                    if (auto const primary = TryGetString(inspection, L"primary_executable"))
-                    {
-                        runtime_info.primary_executable = Utf8(*primary);
-                    }
-                    runtime_info.engine = Utf8(inspection.GetNamedString(L"engine", L"unknown"));
-                    runtime_info.runtime = Utf8(inspection.GetNamedString(L"runtime", L"unknown"));
-                    runtime_info.execution_environment = Utf8(inspection.GetNamedString(L"execution_environment", L"unknown"));
-                    if (auto const archs = TryGetArray(inspection, L"architectures"))
-                    {
-                        for (std::uint32_t i = 0; i < archs->Size(); ++i)
-                        {
-                            if (archs->GetAt(i).ValueType() == JsonValueType::String)
-                            {
-                                runtime_info.architectures.emplace_back(Utf8(archs->GetStringAt(i)));
-                            }
-                        }
-                    }
-                    if (auto const loaders = TryGetArray(inspection, L"detected_loaders"))
-                    {
-                        for (std::uint32_t i = 0; i < loaders->Size(); ++i)
-                        {
-                            if (loaders->GetAt(i).ValueType() == JsonValueType::String)
-                            {
-                                runtime_info.detected_loaders.emplace_back(Utf8(loaders->GetStringAt(i)));
-                            }
-                        }
-                    }
-                    if (auto const evs = TryGetArray(inspection, L"evidence"))
-                    {
-                        for (std::uint32_t i = 0; i < evs->Size(); ++i)
-                        {
-                            if (evs->GetAt(i).ValueType() == JsonValueType::String)
-                            {
-                                runtime_info.evidence.emplace_back(Utf8(evs->GetStringAt(i)));
-                            }
-                        }
-                    }
-                    runtime_info.loaded = true;
+                    runtime_info.executable_format = Utf8(*fmt);
                 }
+                if (auto const primary = TryGetString(inspection, L"primary_executable"))
+                {
+                    runtime_info.primary_executable = Utf8(*primary);
+                }
+                runtime_info.engine = Utf8(inspection.GetNamedString(L"engine", L"unknown"));
+                runtime_info.runtime = Utf8(inspection.GetNamedString(L"runtime", L"unknown"));
+                runtime_info.execution_environment = Utf8(inspection.GetNamedString(L"execution_environment", L"unknown"));
+                if (auto const archs = TryGetArray(inspection, L"architectures"))
+                {
+                    for (std::uint32_t i = 0; i < archs->Size(); ++i)
+                    {
+                        if (archs->GetAt(i).ValueType() == JsonValueType::String)
+                        {
+                            runtime_info.architectures.emplace_back(Utf8(archs->GetStringAt(i)));
+                        }
+                    }
+                }
+                if (auto const loaders = TryGetArray(inspection, L"detected_loaders"))
+                {
+                    for (std::uint32_t i = 0; i < loaders->Size(); ++i)
+                    {
+                        if (loaders->GetAt(i).ValueType() == JsonValueType::String)
+                        {
+                            runtime_info.detected_loaders.emplace_back(Utf8(loaders->GetStringAt(i)));
+                        }
+                    }
+                }
+                if (auto const evs = TryGetArray(inspection, L"evidence"))
+                {
+                    for (std::uint32_t i = 0; i < evs->Size(); ++i)
+                    {
+                        if (evs->GetAt(i).ValueType() == JsonValueType::String)
+                        {
+                            runtime_info.evidence.emplace_back(Utf8(evs->GetStringAt(i)));
+                        }
+                    }
+                }
+                runtime_info.loaded = true;
             }
-            catch (hresult_error const& error)
-            {
-                runtime_info.error = error.message();
-            }
-            catch (std::exception const& error)
-            {
-                runtime_info.error = to_hstring(error.what());
-            }
-            co_await ui_thread;
+        }
+        catch (hresult_error const& error)
+        {
+            runtime_info.error = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            runtime_info.error = to_hstring(error.what());
         }
 
-        auto const source = row.source == "steam" ? Text(L"GameInstallationSourceSteam")
-            : row.source == "heroic-epic" ? Text(L"GameInstallationSourceHeroicEpic")
-            : row.source == "heroic-gog" ? Text(L"GameInstallationSourceHeroicGog")
-            : row.source == "epic-launcher" ? Text(L"GameInstallationSourceEpicLauncher")
-            : row.source == "manual" ? Text(L"GameInstallationSourceManual")
-            : Text(L"GameInstallationSourceProvider");
-        auto const presence = row.present ? Text(L"GameInstallationPresent") : Text(L"GameInstallationMissing");
-        auto const active = row.selected ? Text(L"GameInstallationActive") : Text(L"GameInstallationInactive");
-        auto const build = row.provider_build_id
-            ? Text(row.source == "steam" ? L"GameInstallationBuildPrefix" : L"GameInstallationVersionPrefix") + L": " + FromUtf8(*row.provider_build_id)
-            : Text(L"GameInstallationBuildUnknown");
-        auto const identity = row.identity_status == "provider-reported"
-            ? Text(L"GameInstallationIdentityProviderReported")
-            : row.identity_status == "game-validated" ? Text(L"GameInstallationIdentityGameValidated")
-            : Text(L"GameInstallationIdentityUnidentified");
-        auto const compatibility = row.compatibility_status == "unsupported"
-            ? Text(L"GameInstallationModdedLaunchUnavailable")
-            : Text(L"GameInstallationCompatibilityNotVerified");
-        auto const standard_launch = !row.present
-            ? Text(L"GameInstallationStandardLaunchUnavailable")
-            : row.standard_launch_available
-                ? Text(L"GameInstallationStandardLaunchAvailable")
-                : row.standard_launch_unavailable_reason == "multiple-steam-installations"
-                    ? Text(L"GameInstallationStandardLaunchAmbiguous")
-                    : row.standard_launch_unavailable_reason == "launcher-route-unavailable"
-                        ? Text(L"GameInstallationStandardLaunchRouteUnavailable")
-                        : Text(L"GameInstallationStandardLaunchUnavailable");
+        co_await ui_thread;
+        if (!dialog_open_flag || !*dialog_open_flag)
+        {
+            co_return;
+        }
 
         auto join_list = [](std::vector<std::string> const& items) -> hstring
         {
@@ -337,29 +311,7 @@ namespace winrt::WaypointWindows::implementation
             return FromUtf8(env);
         };
 
-        hstring evidence_text;
-        for (auto const& evidence : row.identity_evidence)
-        {
-            auto const label = evidence == "provider-product-id" ? Text(L"GameEvidenceProviderProductId")
-                : evidence == "provider-display-name" ? Text(L"GameEvidenceProviderDisplayName")
-                : evidence == "user-selected-folder" ? Text(L"GameEvidenceUserSelectedFolder")
-                : evidence == "game-adapter-match" ? Text(L"GameEvidenceGameAdapterMatch")
-                : FromUtf8(evidence);
-            if (!evidence_text.empty()) evidence_text = evidence_text + L" · ";
-            evidence_text = evidence_text + label;
-        }
-
-        auto const section_header_style = LookupStyle(L"WaypointSectionHeaderStyle");
-        auto const secondary_style = LookupStyle(L"WaypointSecondaryTextStyle");
-
-        StackPanel content_stack;
-        content_stack.Spacing(10);
-
-        TextBlock runtime_heading;
-        runtime_heading.Text(Text(L"GameRuntimeSectionHeading"));
-        if (section_header_style) runtime_heading.Style(section_header_style);
-        content_stack.Children().Append(runtime_heading);
-
+        runtime_container.Children().Clear();
         TextBlock runtime_body;
         runtime_body.TextWrapping(TextWrapping::Wrap);
         runtime_body.IsTextSelectionEnabled(true);
@@ -408,7 +360,101 @@ namespace winrt::WaypointWindows::implementation
         {
             runtime_body.Text(Text(L"GameRuntimeUnavailableStatus"));
         }
-        content_stack.Children().Append(runtime_body);
+        runtime_container.Children().Append(runtime_body);
+    }
+
+    winrt::fire_and_forget MainWindow::ShowGameInstallationDetailsAsync(std::string installation_id)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        auto const found = FindGameInstallation(installation_id);
+        if (!found)
+        {
+            co_return;
+        }
+        auto const row = *found;
+
+        auto const source = row.source == "steam" ? Text(L"GameInstallationSourceSteam")
+            : row.source == "heroic-epic" ? Text(L"GameInstallationSourceHeroicEpic")
+            : row.source == "heroic-gog" ? Text(L"GameInstallationSourceHeroicGog")
+            : row.source == "epic-launcher" ? Text(L"GameInstallationSourceEpicLauncher")
+            : row.source == "manual" ? Text(L"GameInstallationSourceManual")
+            : Text(L"GameInstallationSourceProvider");
+        auto const presence = row.present ? Text(L"GameInstallationPresent") : Text(L"GameInstallationMissing");
+        auto const active = row.selected ? Text(L"GameInstallationActive") : Text(L"GameInstallationInactive");
+        auto const build = row.provider_build_id
+            ? Text(row.source == "steam" ? L"GameInstallationBuildPrefix" : L"GameInstallationVersionPrefix") + L": " + FromUtf8(*row.provider_build_id)
+            : Text(L"GameInstallationBuildUnknown");
+        auto const identity = row.identity_status == "provider-reported"
+            ? Text(L"GameInstallationIdentityProviderReported")
+            : row.identity_status == "game-validated" ? Text(L"GameInstallationIdentityGameValidated")
+            : Text(L"GameInstallationIdentityUnidentified");
+        auto const compatibility = row.compatibility_status == "runtime-verified"
+            ? Text(L"ModdedLaunchAvailable")
+            : row.compatibility_status == "unsupported"
+                ? Text(L"GameInstallationModdedLaunchUnavailable")
+                : Text(L"GameInstallationCompatibilityNotVerified");
+        auto const standard_launch = !row.present
+            ? Text(L"GameInstallationStandardLaunchUnavailable")
+            : row.standard_launch_available
+                ? Text(L"GameInstallationStandardLaunchAvailable")
+                : row.standard_launch_unavailable_reason == "multiple-steam-installations"
+                    ? Text(L"GameInstallationStandardLaunchAmbiguous")
+                    : row.standard_launch_unavailable_reason == "launcher-route-unavailable"
+                        ? Text(L"GameInstallationStandardLaunchRouteUnavailable")
+                        : Text(L"GameInstallationStandardLaunchUnavailable");
+
+        hstring evidence_text;
+        for (auto const& evidence : row.identity_evidence)
+        {
+            auto const label = evidence == "provider-product-id" ? Text(L"GameEvidenceProviderProductId")
+                : evidence == "provider-display-name" ? Text(L"GameEvidenceProviderDisplayName")
+                : evidence == "user-selected-folder" ? Text(L"GameEvidenceUserSelectedFolder")
+                : evidence == "game-adapter-match" ? Text(L"GameEvidenceGameAdapterMatch")
+                : FromUtf8(evidence);
+            if (!evidence_text.empty()) evidence_text = evidence_text + L" · ";
+            evidence_text = evidence_text + label;
+        }
+
+        auto const section_header_style = LookupStyle(L"WaypointSectionHeaderStyle");
+        auto const secondary_style = LookupStyle(L"WaypointSecondaryTextStyle");
+
+        StackPanel content_stack;
+        content_stack.Spacing(10);
+
+        TextBlock runtime_heading;
+        runtime_heading.Text(Text(L"GameRuntimeSectionHeading"));
+        if (section_header_style) runtime_heading.Style(section_header_style);
+        content_stack.Children().Append(runtime_heading);
+
+        StackPanel runtime_container;
+        runtime_container.Spacing(6);
+        auto dialog_open_flag = std::make_shared<bool>(true);
+        if (m_core && row.present)
+        {
+            StackPanel loading_row;
+            loading_row.Orientation(Orientation::Horizontal);
+            loading_row.Spacing(8);
+            ProgressRing ring;
+            ring.IsActive(true);
+            ring.Width(18.0);
+            ring.Height(18.0);
+            TextBlock loading_label;
+            loading_label.Text(Text(L"GameRuntimeInspectingStatus"));
+            if (secondary_style) loading_label.Style(secondary_style);
+            loading_label.VerticalAlignment(VerticalAlignment::Center);
+            loading_row.Children().Append(ring);
+            loading_row.Children().Append(loading_label);
+            runtime_container.Children().Append(loading_row);
+            PopulateGameRuntimeInspectionAsync(row.id, runtime_container, dialog_open_flag);
+        }
+        else
+        {
+            TextBlock unavailable;
+            unavailable.Text(Text(L"GameRuntimeUnavailableStatus"));
+            unavailable.TextWrapping(TextWrapping::Wrap);
+            runtime_container.Children().Append(unavailable);
+        }
+        content_stack.Children().Append(runtime_container);
 
         TextBlock install_heading;
         install_heading.Text(Text(L"GameDetailsInstallSectionHeading"));
@@ -456,10 +502,241 @@ namespace winrt::WaypointWindows::implementation
         dialog.CloseButtonText(Text(L"CloseButton"));
         dialog.DefaultButton(ContentDialogButton::Close);
         auto const decision = co_await ShowDialogSafelyAsync(dialog);
+        *dialog_open_flag = false;
         if (decision == ContentDialogResult::Primary && row.present)
         {
             OpenFolderPathAsync(row.path);
         }
+    }
+
+    winrt::fire_and_forget MainWindow::ShowGameLaunchOptionsDialogAsync(std::string installation_id)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        auto const found = FindGameInstallation(installation_id);
+        if (!m_core || !found || m_game_installation_operation_running)
+        {
+            co_return;
+        }
+        auto const row = *found;
+
+        winrt::apartment_context ui_thread;
+        auto plan_cmd = MakeCommand(L"get-launch-plan");
+        plan_cmd.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(row.id)));
+
+        std::string custom_args = row.launch_custom_args;
+        std::string proton_dll = row.launch_proton_dll_override.value_or(std::string{});
+        std::string suggested_dll;
+        std::string steam_preview;
+        bool proton_detected{};
+        std::vector<std::string> notes;
+        hstring plan_error;
+
+        SetGameInstallationBusy(true);
+        co_await winrt::resume_background();
+        try
+        {
+            auto const plan = m_core->Request(plan_cmd).GetObject();
+            if (auto const opts = TryGetObject(plan, L"launch_options"))
+            {
+                if (auto const args = TryGetString(opts, L"custom_args"))
+                {
+                    custom_args = Utf8(*args);
+                }
+                if (auto const dll = TryGetString(opts, L"proton_dll_override"))
+                {
+                    proton_dll = Utf8(*dll);
+                }
+            }
+            if (auto const suggested = TryGetString(plan, L"suggested_dll_override"))
+            {
+                suggested_dll = Utf8(*suggested);
+            }
+            if (auto const preview = TryGetString(plan, L"steam_launch_options_preview"))
+            {
+                steam_preview = Utf8(*preview);
+            }
+            proton_detected = plan.GetNamedBoolean(L"proton_detected", false);
+            if (auto const note_arr = TryGetArray(plan, L"notes"))
+            {
+                for (std::uint32_t i = 0; i < note_arr->Size(); ++i)
+                {
+                    if (note_arr->GetAt(i).ValueType() == JsonValueType::String)
+                    {
+                        notes.emplace_back(Utf8(note_arr->GetStringAt(i)));
+                    }
+                }
+            }
+        }
+        catch (hresult_error const& error)
+        {
+            plan_error = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            plan_error = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        SetGameInstallationBusy(false);
+        if (!plan_error.empty())
+        {
+            SetStatus(Text(L"OperationFailedPrefix") + L" " + plan_error);
+            co_return;
+        }
+        if (!m_core || !FindGameInstallation(row.id))
+        {
+            GameInstallationsStatusText().Text(Text(L"GameInstallationSelectRequiredStatus"));
+            co_return;
+        }
+
+        auto const secondary_style = LookupStyle(L"WaypointSecondaryTextStyle");
+
+        StackPanel stack;
+        stack.Spacing(10);
+
+        TextBox custom_args_box;
+        custom_args_box.Header(winrt::box_value(Text(L"LaunchOptionsCustomArgsLabel")));
+        custom_args_box.PlaceholderText(Text(L"LaunchOptionsCustomArgsPlaceholder"));
+        custom_args_box.Text(FromUtf8(custom_args));
+        AutomationProperties::SetName(custom_args_box, Text(L"LaunchOptionsCustomArgsLabel"));
+        stack.Children().Append(custom_args_box);
+
+        TextBox dll_override_box;
+        dll_override_box.Header(winrt::box_value(Text(L"LaunchOptionsProtonDllLabel")));
+        dll_override_box.PlaceholderText(!suggested_dll.empty()
+            ? FromUtf8(suggested_dll)
+            : Text(L"LaunchOptionsProtonDllPlaceholder"));
+        dll_override_box.Text(FromUtf8(proton_dll));
+        AutomationProperties::SetName(dll_override_box, Text(L"LaunchOptionsProtonDllLabel"));
+        stack.Children().Append(dll_override_box);
+
+        if (proton_detected || !suggested_dll.empty())
+        {
+            TextBlock proton_hint;
+            proton_hint.Text(!suggested_dll.empty()
+                ? Text(L"LaunchOptionsSuggestedDllPrefix") + L" " + FromUtf8(suggested_dll)
+                : Text(L"LaunchOptionsProtonDetectedNotice"));
+            if (secondary_style) proton_hint.Style(secondary_style);
+            stack.Children().Append(proton_hint);
+        }
+
+        if (!steam_preview.empty())
+        {
+            TextBlock preview_label;
+            preview_label.Text(Text(L"LaunchOptionsSteamPreviewLabel"));
+            preview_label.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+            stack.Children().Append(preview_label);
+
+            Grid preview_row;
+            preview_row.ColumnSpacing(8);
+            ColumnDefinition text_col;
+            text_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+            ColumnDefinition copy_col;
+            copy_col.Width(GridLengthHelper::Auto());
+            preview_row.ColumnDefinitions().Append(text_col);
+            preview_row.ColumnDefinitions().Append(copy_col);
+
+            TextBox preview_box;
+            preview_box.Text(FromUtf8(steam_preview));
+            preview_box.IsReadOnly(true);
+            preview_box.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
+            AutomationProperties::SetName(preview_box, Text(L"LaunchOptionsSteamPreviewLabel"));
+            Grid::SetColumn(preview_box, 0);
+            preview_row.Children().Append(preview_box);
+
+            Button copy_button;
+            copy_button.Content(winrt::box_value(Text(L"CopyButton")));
+            copy_button.VerticalAlignment(VerticalAlignment::Center);
+            auto const preview_copy = FromUtf8(steam_preview);
+            copy_button.Click([weak = get_weak(), preview_copy](IInspectable const&, RoutedEventArgs const&)
+            {
+                winrt::Windows::ApplicationModel::DataTransfer::DataPackage package;
+                package.SetText(preview_copy);
+                winrt::Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(package);
+                winrt::Windows::ApplicationModel::DataTransfer::Clipboard::Flush();
+                if (auto self = weak.get())
+                {
+                    self->SetStatus(self->Text(L"LaunchOptionsSteamPreviewCopiedStatus"));
+                }
+            });
+            Grid::SetColumn(copy_button, 1);
+            preview_row.Children().Append(copy_button);
+            stack.Children().Append(preview_row);
+        }
+
+        if (!notes.empty())
+        {
+            std::wstring joined_notes;
+            for (std::size_t idx = 0; idx < notes.size(); ++idx)
+            {
+                if (idx != 0) joined_notes += L"\n";
+                joined_notes += L"• ";
+                joined_notes += FromUtf8(notes[idx]).c_str();
+            }
+            TextBlock notes_text;
+            notes_text.Text(hstring(joined_notes));
+            if (secondary_style) notes_text.Style(secondary_style);
+            stack.Children().Append(notes_text);
+        }
+
+        ScrollViewer scroll;
+        scroll.Content(stack);
+        scroll.MaxHeight(420);
+
+        ContentDialog dialog;
+        dialog.Title(winrt::box_value(FromUtf8(row.display_name) + L" — " + Text(L"LaunchOptionsDialogTitle")));
+        dialog.Content(scroll);
+        dialog.PrimaryButtonText(Text(L"SaveButton"));
+        dialog.CloseButtonText(Text(L"CancelButton"));
+        dialog.DefaultButton(ContentDialogButton::Primary);
+        if (co_await ShowDialogSafelyAsync(dialog) != ContentDialogResult::Primary)
+        {
+            co_return;
+        }
+        if (!m_core || m_game_installation_operation_running || !FindGameInstallation(row.id))
+        {
+            GameInstallationsStatusText().Text(Text(L"GameInstallationSelectRequiredStatus"));
+            co_return;
+        }
+
+        auto const entered_args = custom_args_box.Text();
+        auto const entered_dll = dll_override_box.Text();
+        auto save_cmd = MakeCommand(L"set-installation-launch-options");
+        save_cmd.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(row.id)));
+        save_cmd.Insert(L"custom_args", JsonValue::CreateStringValue(entered_args));
+        if (entered_dll.empty())
+        {
+            save_cmd.Insert(L"proton_dll_override", JsonValue::CreateNullValue());
+        }
+        else
+        {
+            save_cmd.Insert(L"proton_dll_override", JsonValue::CreateStringValue(entered_dll));
+        }
+
+        SetGameInstallationBusy(true);
+        hstring save_error;
+        co_await winrt::resume_background();
+        try
+        {
+            (void)m_core->Request(save_cmd);
+        }
+        catch (hresult_error const& error)
+        {
+            save_error = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            save_error = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        SetGameInstallationBusy(false);
+        if (!save_error.empty())
+        {
+            SetStatus(Text(L"OperationFailedPrefix") + L" " + save_error);
+            co_return;
+        }
+        RefreshGameInstallationsAsync(Text(L"LaunchOptionsSavedStatus"), false);
     }
 
     winrt::fire_and_forget MainWindow::SelectGameInstallationByIdAsync(std::string installation_id, bool open_mods)
@@ -677,8 +954,7 @@ namespace winrt::WaypointWindows::implementation
                     && raw_handoff_only.GetBoolean()
                     && raw_process_tracked && raw_process_tracked.ValueType() == JsonValueType::Boolean
                     && !raw_process_tracked.GetBoolean()
-                    && raw_modded_launch && raw_modded_launch.ValueType() == JsonValueType::Boolean
-                    && !raw_modded_launch.GetBoolean();
+                    && raw_modded_launch && raw_modded_launch.ValueType() == JsonValueType::Boolean;
                 if (!valid_response)
                 {
                     invalid_response = true;

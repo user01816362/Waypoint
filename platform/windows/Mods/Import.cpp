@@ -45,7 +45,8 @@ namespace winrt::WaypointWindows::implementation
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_profile_mods_loading || m_profile_mod_operation_running
-            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
+            || m_deployment_operation_running
             || m_profile_mod_update_confirmation_open || m_catalog_operation_running
             || m_catalog_package_operation_running || m_catalog_package_confirmation_open)
         {
@@ -196,8 +197,8 @@ namespace winrt::WaypointWindows::implementation
             package_id_box.Text(preview.suggested_id);
             version_box.Text(preview.suggested_version);
             summary.Text((preview.details.empty() ? hstring{} : preview.details + L"\n") + Text(L"LocalPackageFileLabel") + L": " + FromUtf8(preview.file_name) + L"\n"
-                + Text(L"LocalPackageArchiveBytesLabel") + L": " + to_hstring(preview.archive_bytes) + L"\n"
-                + Text(L"LocalPackageUncompressedBytesLabel") + L": " + to_hstring(preview.uncompressed_bytes) + L"\n"
+                + Text(L"LocalPackageArchiveBytesLabel") + L": " + FormatByteSize(preview.archive_bytes) + L"\n"
+                + Text(L"LocalPackageUncompressedBytesLabel") + L": " + FormatByteSize(preview.uncompressed_bytes) + L"\n"
                 + Text(L"LocalPackageSha256Label") + L": " + FromUtf8(preview.archive_sha256));
             summary.TextWrapping(TextWrapping::Wrap);
             summary.IsTextSelectionEnabled(true);
@@ -210,7 +211,7 @@ namespace winrt::WaypointWindows::implementation
             {
                 auto const entry_kind = entry.directory ? Text(L"LocalPackageDirectoryEntry") : Text(L"LocalPackageFileEntry");
                 entries_list.Items().Append(box_value(entry_kind + L" · " + FromUtf8(entry.path)
-                    + L" · " + to_hstring(entry.bytes) + L" " + Text(L"LocalPackageBytesSuffix")));
+                    + L" · " + FormatByteSize(entry.bytes)));
             }
             TextBlock boundary_notice;
             boundary_notice.Text(Text(L"LocalPackageImportBoundaryNotice"));

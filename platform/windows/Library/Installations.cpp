@@ -75,13 +75,14 @@ namespace winrt::WaypointWindows::implementation
             || !identity_status
             || (Utf8(*identity_status) != "provider-reported" && Utf8(*identity_status) != "game-validated"
                 && Utf8(*identity_status) != "unidentified")
-            || !compatibility_status || Utf8(*compatibility_status) != "unsupported" || !evidence || evidence->Size() == 0
+            || !compatibility_status
+            || (Utf8(*compatibility_status) != "unsupported" && Utf8(*compatibility_status) != "runtime-verified")
+            || !evidence || evidence->Size() == 0
             || !raw_selected || raw_selected.ValueType() != JsonValueType::Boolean
             || !raw_present || raw_present.ValueType() != JsonValueType::Boolean
             || !raw_standard_launch || raw_standard_launch.ValueType() != JsonValueType::Boolean
             || !raw_launch_reason
-            || !raw_modded_launch || raw_modded_launch.ValueType() != JsonValueType::Boolean
-            || raw_modded_launch.GetBoolean())
+            || !raw_modded_launch || raw_modded_launch.ValueType() != JsonValueType::Boolean)
         {
             return false;
         }
@@ -226,6 +227,20 @@ namespace winrt::WaypointWindows::implementation
             return false;
         }
 
+        std::string launch_custom_args;
+        std::optional<std::string> launch_proton_dll_override;
+        if (auto const launch_opts = TryGetObject(value, L"launch_options"))
+        {
+            if (auto const custom = TryGetString(launch_opts, L"custom_args"))
+            {
+                launch_custom_args = Utf8(*custom);
+            }
+            if (auto const dll = TryGetString(launch_opts, L"proton_dll_override"); dll && !dll->empty())
+            {
+                launch_proton_dll_override = Utf8(*dll);
+            }
+        }
+
         row = GameInstallationRow{
             Utf8(*id),
             std::move(game_id),
@@ -239,8 +254,11 @@ namespace winrt::WaypointWindows::implementation
             raw_selected.GetBoolean(),
             present,
             standard_launch_available,
+            raw_modded_launch.GetBoolean(),
             std::move(launch_unavailable_reason),
-            std::move(identity_evidence)
+            std::move(identity_evidence),
+            std::move(launch_custom_args),
+            std::move(launch_proton_dll_override)
         };
         return true;
     }

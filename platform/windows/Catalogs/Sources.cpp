@@ -14,6 +14,100 @@ namespace winrt::WaypointWindows::implementation
         }
         auto const generation = ++m_catalogs_generation;
         RefreshCatalogsAsync(generation, std::move(completion_status), rerun_search);
+        LoadCatalogPresetsAsync();
+    }
+
+    winrt::fire_and_forget MainWindow::LoadCatalogPresetsAsync()
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core)
+        {
+            co_return;
+        }
+        winrt::apartment_context ui_thread;
+        std::vector<CatalogPresetRow> presets;
+        auto command = MakeCommand(L"list-catalog-presets");
+        co_await winrt::resume_background();
+        try
+        {
+            auto const response = m_core->Request(command).GetObject();
+            if (auto const list = TryGetArray(response, L"presets"))
+            {
+                presets.reserve(list->Size());
+                for (std::uint32_t i = 0; i < list->Size(); ++i)
+                {
+                    if (list->GetAt(i).ValueType() != JsonValueType::Object) continue;
+                    auto const item = list->GetObjectAt(i);
+                    CatalogPresetRow row;
+                    row.id = Utf8(TryGetString(item, L"id").value_or(hstring{}));
+                    row.name = Utf8(TryGetString(item, L"name").value_or(hstring{}));
+                    row.community_slug = Utf8(TryGetString(item, L"community_slug").value_or(hstring{}));
+                    row.game_id = Utf8(TryGetString(item, L"game_id").value_or(hstring{}));
+                    row.index_url = Utf8(TryGetString(item, L"index_url").value_or(hstring{}));
+                    row.catalog_format = Utf8(TryGetString(item, L"catalog_format").value_or(hstring{ L"thunderstore-v1" }));
+                    row.already_added = item.GetNamedBoolean(L"already_added", false);
+                    if (!row.id.empty() && !row.name.empty() && !row.index_url.empty())
+                    {
+                        presets.emplace_back(std::move(row));
+                    }
+                }
+            }
+        }
+        catch (...)
+        {
+            co_return;
+        }
+
+        co_await ui_thread;
+        m_catalog_presets = std::move(presets);
+    }
+
+    void MainWindow::CommunityCatalogPresetsFlyout_Opening(IInspectable const&, IInspectable const&)
+    {
+        if (!CommunityCatalogPresetsFlyout())
+        {
+            return;
+        }
+        CommunityCatalogPresetsFlyout().Items().Clear();
+        if (m_catalog_presets.empty())
+        {
+            MenuFlyoutItem loading_item;
+            loading_item.Text(Text(L"CatalogPresetsLoadingLabel"));
+            loading_item.IsEnabled(false);
+            CommunityCatalogPresetsFlyout().Items().Append(loading_item);
+            LoadCatalogPresetsAsync();
+            return;
+        }
+
+        auto const busy = m_catalog_operation_running || m_catalog_package_operation_running
+            || m_catalog_package_confirmation_open || m_profile_mod_operation_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
+            || m_profile_mod_update_confirmation_open;
+
+        for (auto const& preset : m_catalog_presets)
+        {
+            MenuFlyoutItem item;
+            item.Text(FromUtf8(preset.name));
+            if (preset.already_added)
+            {
+                item.Icon(SymbolIcon(Symbol::Accept));
+                item.IsEnabled(false);
+            }
+            else
+            {
+                item.Icon(SymbolIcon(Symbol::Add));
+                item.IsEnabled(!busy);
+                auto const preset_copy = preset;
+                item.Click([weak = get_weak(), preset_copy](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->PromptAddCatalogDialogAsync(preset_copy);
+                    }
+                });
+            }
+            CommunityCatalogPresetsFlyout().Items().Append(item);
+        }
     }
 
     winrt::fire_and_forget MainWindow::RefreshCatalogsAsync(
@@ -29,12 +123,6 @@ namespace winrt::WaypointWindows::implementation
         }
 
         auto selected_source_id = std::string{};
-        auto selected_catalog_id = std::string{};
-        auto const selected_catalog_index = CatalogSourcesList().SelectedIndex();
-        if (selected_catalog_index >= 0 && static_cast<std::size_t>(selected_catalog_index) < m_catalogs.size())
-        {
-            selected_catalog_id = m_catalogs[static_cast<std::size_t>(selected_catalog_index)].id;
-        }
         if (CatalogSearchSourceCombo().SelectedIndex() > 0)
         {
             auto const selected = CatalogSearchSourceCombo().SelectedItem().try_as<ComboBoxItem>();
@@ -67,12 +155,13 @@ namespace winrt::WaypointWindows::implementation
                     }
                     auto const source = value.GetObject();
                     CatalogRow row;
-                    row.id = Utf8(source.GetNamedString(L"id", L""));
-                    row.name = Utf8(source.GetNamedString(L"name", L""));
-                    row.index_url = Utf8(source.GetNamedString(L"index_url", L""));
-                    row.origin = Utf8(source.GetNamedString(L"origin", L""));
-                    row.freshness = Utf8(source.GetNamedString(L"freshness", L""));
-                    row.last_refresh_status = Utf8(source.GetNamedString(L"last_refresh_status", L""));
+                    row.id = Utf8(TryGetString(source, L"id").value_or(hstring{}));
+                    row.name = Utf8(TryGetString(source, L"name").value_or(hstring{}));
+                    row.index_url = Utf8(TryGetString(source, L"index_url").value_or(hstring{}));
+                    row.origin = Utf8(TryGetString(source, L"origin").value_or(hstring{}));
+                    row.format = Utf8(TryGetString(source, L"format").value_or(hstring{ L"waypoint-v1" }));
+                    row.freshness = Utf8(TryGetString(source, L"freshness").value_or(hstring{}));
+                    row.last_refresh_status = Utf8(TryGetString(source, L"last_refresh_status").value_or(hstring{}));
                     auto const last_refresh_attempt = source.GetNamedValue(L"last_refresh_attempt_at_unix_seconds", nullptr);
                     auto const last_refresh_error = source.GetNamedValue(L"last_refresh_error_code", nullptr);
                     if (!last_refresh_attempt || !last_refresh_error)
@@ -111,6 +200,7 @@ namespace winrt::WaypointWindows::implementation
                     auto const has_refresh_error = !row.last_refresh_error_code.empty();
                     if (row.id.empty() || row.name.empty() || !row.index_url.starts_with("https://")
                         || (row.origin != "included" && row.origin != "user-added")
+                        || (row.format != "waypoint-v1" && row.format != "thunderstore-v1")
                         || (row.freshness != "missing" && row.freshness != "fresh"
                             && row.freshness != "stale" && row.freshness != "clock-skew")
                         || (row.last_refresh_status != "not-checked" && row.last_refresh_status != "running"
@@ -155,7 +245,6 @@ namespace winrt::WaypointWindows::implementation
 
         m_updating_catalogs = true;
         m_catalogs = std::move(rows);
-        CatalogSourcesList().Items().Clear();
         CatalogSearchSourceCombo().Items().Clear();
         ComboBoxItem all_catalogs;
         all_catalogs.Content(winrt::box_value(Text(L"AllCatalogsOptionLabel")));
@@ -163,27 +252,6 @@ namespace winrt::WaypointWindows::implementation
 
         for (auto const& row : m_catalogs)
         {
-            auto const origin = row.origin == "included"
-                ? Text(L"CatalogOriginIncluded")
-                : row.origin == "user-added" ? Text(L"CatalogOriginUserAdded") : Text(L"CatalogOriginUnknown");
-            auto const freshness = row.freshness == "fresh" ? Text(L"CatalogFreshnessFresh")
-                : row.freshness == "stale" ? Text(L"CatalogFreshnessStale")
-                : row.freshness == "clock-skew" ? Text(L"CatalogFreshnessClockSkew")
-                : row.freshness == "missing" ? Text(L"CatalogFreshnessMissing") : Text(L"CatalogFreshnessUnknown");
-            auto const package_count = row.cached_package_count
-                ? FormatCount(Text(L"CatalogCachedPackageCount"), *row.cached_package_count)
-                : Text(L"CatalogNoCachedPackages");
-            auto const refresh_status = row.last_refresh_status == "succeeded" ? Text(L"CatalogRefreshSessionSucceeded")
-                : row.last_refresh_status == "failed" ? Text(L"CatalogRefreshSessionFailed")
-                : row.last_refresh_status == "running" ? Text(L"CatalogRefreshSessionRunning")
-                : Text(L"CatalogRefreshSessionNotChecked");
-            auto display = FromUtf8(row.name) + L" · " + origin + L" · " + freshness + L" · " + package_count + L" · " + refresh_status;
-            if (!row.enabled)
-            {
-                display = display + L" · " + Text(L"CatalogDisabledLabel");
-            }
-            CatalogSourcesList().Items().Append(box_value(display));
-
             if (row.enabled)
             {
                 ComboBoxItem source_item;
@@ -203,14 +271,7 @@ namespace winrt::WaypointWindows::implementation
                 break;
             }
         }
-        for (std::size_t index = 0; index < m_catalogs.size(); ++index)
-        {
-            if (m_catalogs[index].id == selected_catalog_id)
-            {
-                CatalogSourcesList().SelectedIndex(static_cast<int>(index));
-                break;
-            }
-        }
+        RebuildCatalogSourcesList();
         m_updating_catalogs = false;
         UpdateCatalogControls();
         if (!completion_status.empty())
@@ -231,78 +292,183 @@ namespace winrt::WaypointWindows::implementation
         }
     }
 
+    void MainWindow::RebuildCatalogSourcesList()
+    {
+        if (!CatalogSourcesList())
+        {
+            return;
+        }
+        CatalogSourcesList().Items().Clear();
+        auto const card_style = LookupStyle(L"WaypointCardStyle");
+        auto const muted_badge_style = LookupStyle(L"WaypointMutedBadgeStyle");
+        auto const secondary_text_style = LookupStyle(L"WaypointSecondaryTextStyle");
+
+        auto const busy = m_catalog_operation_running || m_catalog_package_operation_running
+            || m_profile_mod_operation_running || IsModToggleBusy()
+            || m_profile_folder_sync_running || m_profile_mod_update_confirmation_open;
+
+        for (auto const& row : m_catalogs)
+        {
+            auto const catalog_id = row.id;
+
+            Border card;
+            if (card_style) card.Style(card_style);
+            card.Padding(Thickness{ 14, 10, 14, 10 });
+
+            Grid row_grid;
+            row_grid.ColumnSpacing(12);
+            ColumnDefinition info_col;
+            info_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+            ColumnDefinition actions_col;
+            actions_col.Width(GridLengthHelper::Auto());
+            row_grid.ColumnDefinitions().Append(info_col);
+            row_grid.ColumnDefinitions().Append(actions_col);
+
+            StackPanel info_stack;
+            info_stack.Spacing(4);
+            info_stack.VerticalAlignment(VerticalAlignment::Center);
+
+            StackPanel header_row;
+            header_row.Orientation(Orientation::Horizontal);
+            header_row.Spacing(8);
+
+            TextBlock name_text;
+            name_text.Text(FromUtf8(row.name));
+            name_text.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+            name_text.VerticalAlignment(VerticalAlignment::Center);
+            header_row.Children().Append(name_text);
+
+            Border format_pill;
+            if (muted_badge_style) format_pill.Style(muted_badge_style);
+            TextBlock format_text;
+            format_text.Text(row.format == "thunderstore-v1"
+                ? Text(L"CatalogFormatThunderstoreBadge")
+                : Text(L"CatalogFormatWaypointBadge"));
+            if (secondary_text_style) format_text.Style(secondary_text_style);
+            format_pill.Child(format_text);
+            header_row.Children().Append(format_pill);
+
+            if (row.origin == "included")
+            {
+                Border origin_pill;
+                if (muted_badge_style) origin_pill.Style(muted_badge_style);
+                TextBlock origin_text;
+                origin_text.Text(Text(L"CatalogOriginIncluded"));
+                if (secondary_text_style) origin_text.Style(secondary_text_style);
+                origin_pill.Child(origin_text);
+                header_row.Children().Append(origin_pill);
+            }
+            info_stack.Children().Append(header_row);
+
+            auto const freshness = row.freshness == "fresh" ? Text(L"CatalogFreshnessFresh")
+                : row.freshness == "stale" ? Text(L"CatalogFreshnessStale")
+                : row.freshness == "clock-skew" ? Text(L"CatalogFreshnessClockSkew")
+                : row.freshness == "missing" ? Text(L"CatalogFreshnessMissing") : Text(L"CatalogFreshnessUnknown");
+            auto const package_count = row.cached_package_count
+                ? FormatCount(Text(L"CatalogCachedPackageCount"), *row.cached_package_count)
+                : Text(L"CatalogNoCachedPackages");
+            auto meta = freshness + L" · " + package_count;
+            if (row.fetched_at_unix_seconds)
+            {
+                auto const ts = FormatUtcTimestamp(*row.fetched_at_unix_seconds);
+                if (!ts.empty()) meta = meta + L" · " + hstring(ts);
+            }
+            if (row.last_refresh_status == "failed" && !row.last_refresh_error_code.empty())
+            {
+                meta = meta + L" · " + Text(L"CatalogRefreshSessionFailed") + L" (" + FromUtf8(row.last_refresh_error_code) + L")";
+            }
+
+            TextBlock meta_text;
+            meta_text.Text(meta);
+            if (secondary_text_style) meta_text.Style(secondary_text_style);
+            info_stack.Children().Append(meta_text);
+
+            TextBlock url_text;
+            url_text.Text(FromUtf8(row.index_url));
+            url_text.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
+            url_text.FontSize(11.0);
+            if (secondary_text_style) url_text.Style(secondary_text_style);
+            url_text.TextTrimming(TextTrimming::CharacterEllipsis);
+            url_text.MaxLines(1);
+            info_stack.Children().Append(url_text);
+
+            Grid::SetColumn(info_stack, 0);
+            row_grid.Children().Append(info_stack);
+
+            StackPanel actions_panel;
+            actions_panel.Orientation(Orientation::Horizontal);
+            actions_panel.Spacing(8);
+            actions_panel.VerticalAlignment(VerticalAlignment::Center);
+
+            ToggleSwitch enabled_toggle;
+            enabled_toggle.IsOn(row.enabled);
+            enabled_toggle.OnContent(winrt::box_value(hstring{}));
+            enabled_toggle.OffContent(winrt::box_value(hstring{}));
+            enabled_toggle.MinWidth(0.0);
+            enabled_toggle.IsEnabled(!busy);
+            enabled_toggle.VerticalAlignment(VerticalAlignment::Center);
+            AutomationProperties::SetName(
+                enabled_toggle,
+                Text(L"CatalogEnabledLabel") + L" " + FromUtf8(row.name));
+            enabled_toggle.Toggled([weak = get_weak(), catalog_id](IInspectable const& sender, RoutedEventArgs const&)
+            {
+                if (auto self = weak.get())
+                {
+                    if (self->m_updating_catalogs) return;
+                    auto const sw = sender.as<ToggleSwitch>();
+                    self->SetCatalogEnabledByIdAsync(catalog_id, sw.IsOn());
+                }
+            });
+            actions_panel.Children().Append(enabled_toggle);
+
+            Button refresh_button;
+            refresh_button.Content(winrt::box_value(Text(L"RefreshButtonShort")));
+            refresh_button.IsEnabled(!busy && row.enabled);
+            refresh_button.Click([weak = get_weak(), catalog_id](IInspectable const&, RoutedEventArgs const&)
+            {
+                if (auto self = weak.get())
+                {
+                    self->BeginCatalogRefresh(catalog_id);
+                }
+            });
+            actions_panel.Children().Append(refresh_button);
+
+            if (row.origin == "user-added")
+            {
+                Button remove_button;
+                remove_button.Content(winrt::box_value(Text(L"RemoveButtonShort")));
+                remove_button.IsEnabled(!busy);
+                remove_button.Click([weak = get_weak(), catalog_id](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->RemoveCustomCatalogByIdAsync(catalog_id);
+                    }
+                });
+                actions_panel.Children().Append(remove_button);
+            }
+
+            Grid::SetColumn(actions_panel, 1);
+            row_grid.Children().Append(actions_panel);
+
+            card.Child(row_grid);
+
+            ListViewItem item;
+            item.Content(card);
+            item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+            item.Padding(Thickness{ 0, 3, 0, 3 });
+            CatalogSourcesList().Items().Append(item);
+        }
+    }
+
     void MainWindow::UpdateCatalogControls()
     {
         auto const busy = m_catalog_operation_running || m_catalog_package_operation_running
-            || m_profile_mod_operation_running || m_profile_mod_toggle_running
+            || m_profile_mod_operation_running || IsModToggleBusy()
             || m_profile_folder_sync_running || m_profile_mod_update_confirmation_open;
-        auto const selected_index = CatalogSourcesList().SelectedIndex();
-        auto const has_selection = selected_index >= 0 && static_cast<std::size_t>(selected_index) < m_catalogs.size();
-        CatalogSourcesList().IsEnabled(!busy);
-        if (!has_selection)
-        {
-            CatalogSourceDetailsText().Text(Text(L"CatalogNoSelectionStatus"));
-            RefreshCatalogButton().IsEnabled(false);
-            SetCatalogEnabledButton().IsEnabled(false);
-            RemoveCustomCatalogButton().IsEnabled(false);
-            AddCustomCatalogButton().IsEnabled(!busy);
-            return;
-        }
-
-        auto const& catalog = m_catalogs[static_cast<std::size_t>(selected_index)];
-        auto const origin = catalog.origin == "included"
-            ? Text(L"CatalogOriginIncluded")
-            : catalog.origin == "user-added" ? Text(L"CatalogOriginUserAdded") : Text(L"CatalogOriginUnknown");
-        auto const freshness = catalog.freshness == "fresh" ? Text(L"CatalogFreshnessFresh")
-            : catalog.freshness == "stale" ? Text(L"CatalogFreshnessStale")
-            : catalog.freshness == "clock-skew" ? Text(L"CatalogFreshnessClockSkew")
-            : catalog.freshness == "missing" ? Text(L"CatalogFreshnessMissing") : Text(L"CatalogFreshnessUnknown");
-        auto refresh_details = Text(L"CatalogRefreshSessionLabel") + L": "
-            + Text(catalog.last_refresh_status == "succeeded" ? L"CatalogRefreshSessionSucceeded"
-                : catalog.last_refresh_status == "failed" ? L"CatalogRefreshSessionFailed"
-                : catalog.last_refresh_status == "running" ? L"CatalogRefreshSessionRunning"
-                : L"CatalogRefreshSessionNotChecked");
-        if (!catalog.last_refresh_error_code.empty())
-        {
-            refresh_details = refresh_details + L" · " + FromUtf8(catalog.last_refresh_error_code);
-        }
-        auto details = Text(L"CatalogSourceNameLabel") + L": " + FromUtf8(catalog.name) + L"\n"
-            + Text(L"CatalogSourceIdLabel") + L": " + FromUtf8(catalog.id) + L"\n"
-            + Text(L"CatalogSourceUrlLabel") + L": " + FromUtf8(catalog.index_url) + L"\n"
-            + Text(L"CatalogProvenanceLabel") + L": " + origin + L"\n"
-            + Text(L"CatalogFreshnessLabel") + L": " + freshness + L"\n"
-            + refresh_details + L"\n"
-            + Text(L"CatalogEnabledLabel") + L": " + Text(catalog.enabled ? L"EnabledValue" : L"DisabledValue");
-        if (catalog.cached_package_count)
-        {
-            details = details + L"\n" + FormatCount(Text(L"CatalogCachedPackageCount"), *catalog.cached_package_count);
-        }
-        if (catalog.fetched_at_unix_seconds)
-        {
-            auto const formatted = FormatUtcTimestamp(*catalog.fetched_at_unix_seconds);
-            if (!formatted.empty())
-            {
-                details = details + L"\n" + Text(L"CatalogLastFetchedLabel") + L": " + hstring(formatted);
-            }
-        }
-        if (catalog.last_refresh_attempt_at_unix_seconds)
-        {
-            auto const formatted = FormatUtcTimestamp(*catalog.last_refresh_attempt_at_unix_seconds);
-            if (!formatted.empty())
-            {
-                details = details + L"\n" + Text(L"CatalogRefreshAttemptedLabel") + L": " + hstring(formatted);
-            }
-        }
-        if (catalog.origin == "user-added")
-        {
-            details = details + L"\n" + Text(L"CatalogUntrustedNotice");
-        }
-        CatalogSourceDetailsText().Text(details);
-        RefreshCatalogButton().IsEnabled(!busy && catalog.enabled);
-        SetCatalogEnabledButton().Content(winrt::box_value(Text(catalog.enabled ? L"DisableCatalogButton" : L"EnableCatalogButton")));
-        SetCatalogEnabledButton().IsEnabled(!busy);
-        RemoveCustomCatalogButton().IsEnabled(!busy && catalog.origin == "user-added");
-        AddCustomCatalogButton().IsEnabled(!busy);
+        if (CatalogSourcesList()) CatalogSourcesList().IsEnabled(!busy);
+        if (AddCustomCatalogButton()) AddCustomCatalogButton().IsEnabled(!busy);
+        if (AddCommunityCatalogButton()) AddCommunityCatalogButton().IsEnabled(!busy);
     }
 
     void MainWindow::SetCatalogOperationBusy(bool busy)
@@ -312,6 +478,7 @@ namespace winrt::WaypointWindows::implementation
         CatalogSearchBox().IsEnabled(!busy);
         CatalogSearchSourceCombo().IsEnabled(!busy);
         CatalogProfileFilterCombo().IsEnabled(!busy);
+        if (CatalogGameScopeCombo()) CatalogGameScopeCombo().IsEnabled(!busy);
         CatalogSourcesList().IsEnabled(!busy);
         CatalogProgressRing().IsActive(busy);
         CatalogProgressRing().Visibility(busy ? Visibility::Visible : Visibility::Collapsed);
@@ -319,73 +486,119 @@ namespace winrt::WaypointWindows::implementation
         UpdateCatalogReleaseControls();
     }
 
-    void MainWindow::CatalogSourcesList_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
+    winrt::fire_and_forget MainWindow::AddCustomCatalog_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        if (!m_updating_catalogs)
-        {
-            UpdateCatalogControls();
-        }
+        [[maybe_unused]] auto lifetime = get_strong();
+        PromptAddCatalogDialogAsync(std::nullopt);
+        co_return;
     }
 
-    winrt::fire_and_forget MainWindow::AddCustomCatalog_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::PromptAddCatalogDialogAsync(std::optional<CatalogPresetRow> preset)
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_catalog_operation_running || m_catalog_package_operation_running
             || m_catalog_package_confirmation_open || m_profile_mod_operation_running
-            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
             || m_profile_mod_update_confirmation_open)
         {
             co_return;
         }
         try
         {
-            TextBox id_box;
-            id_box.Header(winrt::box_value(Text(L"CatalogIdLabel")));
-            id_box.PlaceholderText(Text(L"CatalogIdPlaceholder"));
-            AutomationProperties::SetName(id_box, Text(L"CatalogIdLabel"));
-            TextBox name_box;
-            name_box.Header(winrt::box_value(Text(L"CatalogNameLabel")));
-            name_box.PlaceholderText(Text(L"CatalogNamePlaceholder"));
-            AutomationProperties::SetName(name_box, Text(L"CatalogNameLabel"));
-            TextBox url_box;
-            url_box.Header(winrt::box_value(Text(L"CatalogIndexUrlLabel")));
-            url_box.PlaceholderText(Text(L"CatalogUrlPlaceholder"));
-            AutomationProperties::SetName(url_box, Text(L"CatalogIndexUrlLabel"));
-            TextBlock trust_notice;
-            trust_notice.Text(Text(L"CatalogAddTrustNotice"));
-            trust_notice.TextWrapping(TextWrapping::Wrap);
-            StackPanel fields;
-            fields.Spacing(10);
-            fields.Children().Append(id_box);
-            fields.Children().Append(name_box);
-            fields.Children().Append(url_box);
-            fields.Children().Append(trust_notice);
+            std::string id;
+            std::string name;
+            std::string index_url;
+            std::optional<std::string> catalog_format;
 
-            ContentDialog form;
-            form.Title(winrt::box_value(Text(L"AddCustomCatalogTitle")));
-            form.Content(fields);
-            form.PrimaryButtonText(Text(L"ReviewCatalogSourceButton"));
-            form.CloseButtonText(Text(L"CancelButton"));
-            form.DefaultButton(ContentDialogButton::Primary);
-            if (co_await ShowDialogSafelyAsync(form) != ContentDialogResult::Primary)
+            if (preset)
             {
-                co_return;
+                id = preset->id;
+                name = preset->name;
+                index_url = preset->index_url;
+                catalog_format = preset->catalog_format.empty() ? std::string{ "thunderstore-v1" } : preset->catalog_format;
+            }
+            else
+            {
+                TextBox id_box;
+                id_box.Header(winrt::box_value(Text(L"CatalogIdLabel")));
+                id_box.PlaceholderText(Text(L"CatalogIdPlaceholder"));
+                AutomationProperties::SetName(id_box, Text(L"CatalogIdLabel"));
+                TextBox name_box;
+                name_box.Header(winrt::box_value(Text(L"CatalogNameLabel")));
+                name_box.PlaceholderText(Text(L"CatalogNamePlaceholder"));
+                AutomationProperties::SetName(name_box, Text(L"CatalogNameLabel"));
+                TextBox url_box;
+                url_box.Header(winrt::box_value(Text(L"CatalogIndexUrlLabel")));
+                url_box.PlaceholderText(Text(L"CatalogUrlPlaceholder"));
+                AutomationProperties::SetName(url_box, Text(L"CatalogIndexUrlLabel"));
+
+                ComboBox format_combo;
+                format_combo.Header(winrt::box_value(Text(L"CatalogFormatLabel")));
+                format_combo.HorizontalAlignment(HorizontalAlignment::Stretch);
+                ComboBoxItem auto_item;
+                auto_item.Content(winrt::box_value(Text(L"CatalogFormatAutoOption")));
+                auto_item.Tag(winrt::box_value(hstring(L"auto")));
+                ComboBoxItem waypoint_item;
+                waypoint_item.Content(winrt::box_value(Text(L"CatalogFormatWaypointBadge")));
+                waypoint_item.Tag(winrt::box_value(hstring(L"waypoint-v1")));
+                ComboBoxItem thunderstore_item;
+                thunderstore_item.Content(winrt::box_value(Text(L"CatalogFormatThunderstoreBadge")));
+                thunderstore_item.Tag(winrt::box_value(hstring(L"thunderstore-v1")));
+                format_combo.Items().Append(auto_item);
+                format_combo.Items().Append(waypoint_item);
+                format_combo.Items().Append(thunderstore_item);
+                format_combo.SelectedIndex(0);
+
+                TextBlock trust_notice;
+                trust_notice.Text(Text(L"CatalogAddTrustNotice"));
+                trust_notice.TextWrapping(TextWrapping::Wrap);
+                StackPanel fields;
+                fields.Spacing(10);
+                fields.Children().Append(id_box);
+                fields.Children().Append(name_box);
+                fields.Children().Append(url_box);
+                fields.Children().Append(format_combo);
+                fields.Children().Append(trust_notice);
+
+                ContentDialog form;
+                form.Title(winrt::box_value(Text(L"AddCustomCatalogTitle")));
+                form.Content(fields);
+                form.PrimaryButtonText(Text(L"ReviewCatalogSourceButton"));
+                form.CloseButtonText(Text(L"CancelButton"));
+                form.DefaultButton(ContentDialogButton::Primary);
+                if (co_await ShowDialogSafelyAsync(form) != ContentDialogResult::Primary)
+                {
+                    co_return;
+                }
+
+                id = Utf8(id_box.Text());
+                name = Utf8(name_box.Text());
+                index_url = Utf8(url_box.Text());
+                if (auto const sel = format_combo.SelectedItem().try_as<ComboBoxItem>(); sel && sel.Tag())
+                {
+                    auto const tag = Utf8(unbox_value<hstring>(sel.Tag()));
+                    if (tag == "waypoint-v1" || tag == "thunderstore-v1")
+                    {
+                        catalog_format = tag;
+                    }
+                }
+                if (id.empty() || name.empty() || index_url.empty())
+                {
+                    CatalogOperationStatusText().Text(Text(L"CatalogRequiredFieldsStatus"));
+                    co_return;
+                }
             }
 
-            auto const id = Utf8(id_box.Text());
-            auto const name = Utf8(name_box.Text());
-            auto const index_url = Utf8(url_box.Text());
-            if (id.empty() || name.empty() || index_url.empty())
-            {
-                CatalogOperationStatusText().Text(Text(L"CatalogRequiredFieldsStatus"));
-                co_return;
-            }
+            auto const format_display = catalog_format
+                ? (*catalog_format == "thunderstore-v1" ? Text(L"CatalogFormatThunderstoreBadge") : Text(L"CatalogFormatWaypointBadge"))
+                : Text(L"CatalogFormatAutoOption");
 
             ContentDialog review;
             review.Title(winrt::box_value(Text(L"ConfirmAddCatalogTitle")));
             review.Content(winrt::box_value(Text(L"ConfirmAddCatalogDescription") + L"\n\n"
                 + Text(L"CatalogSourceIdLabel") + L": " + FromUtf8(id) + L"\n"
                 + Text(L"CatalogSourceNameLabel") + L": " + FromUtf8(name) + L"\n"
+                + Text(L"CatalogFormatLabel") + L": " + format_display + L"\n"
                 + Text(L"CatalogSourceUrlLabel") + L": " + FromUtf8(index_url)));
             review.PrimaryButtonText(Text(L"AddCatalogConfirmAction"));
             review.CloseButtonText(Text(L"CancelButton"));
@@ -396,7 +609,7 @@ namespace winrt::WaypointWindows::implementation
             }
             if (!m_core || m_catalog_operation_running || m_catalog_package_operation_running
                 || m_catalog_package_confirmation_open || m_profile_mod_operation_running
-                || m_profile_mod_toggle_running || m_profile_folder_sync_running
+                || IsModToggleBusy() || m_profile_folder_sync_running
                 || m_profile_mod_update_confirmation_open)
             {
                 co_return;
@@ -407,6 +620,10 @@ namespace winrt::WaypointWindows::implementation
             command.Insert(L"name", JsonValue::CreateStringValue(FromUtf8(name)));
             command.Insert(L"index_url", JsonValue::CreateStringValue(FromUtf8(index_url)));
             command.Insert(L"confirmed", JsonValue::CreateBooleanValue(true));
+            if (catalog_format)
+            {
+                command.Insert(L"catalog_format", JsonValue::CreateStringValue(FromUtf8(*catalog_format)));
+            }
 
             SetCatalogOperationBusy(true);
             winrt::apartment_context ui_thread;
@@ -445,25 +662,20 @@ namespace winrt::WaypointWindows::implementation
         }
     }
 
-    winrt::fire_and_forget MainWindow::SetCatalogEnabled_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::SetCatalogEnabledByIdAsync(std::string catalog_id, bool enabled)
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_catalog_operation_running || m_catalog_package_operation_running
             || m_catalog_package_confirmation_open || m_profile_mod_operation_running
-            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
             || m_profile_mod_update_confirmation_open)
         {
+            RebuildCatalogSourcesList();
             co_return;
         }
-        auto const index = CatalogSourcesList().SelectedIndex();
-        if (index < 0 || static_cast<std::size_t>(index) >= m_catalogs.size())
-        {
-            co_return;
-        }
-        auto const selected = m_catalogs[static_cast<std::size_t>(index)];
         auto command = MakeCommand(L"set-catalog-enabled");
-        command.Insert(L"id", JsonValue::CreateStringValue(FromUtf8(selected.id)));
-        command.Insert(L"enabled", JsonValue::CreateBooleanValue(!selected.enabled));
+        command.Insert(L"id", JsonValue::CreateStringValue(FromUtf8(catalog_id)));
+        command.Insert(L"enabled", JsonValue::CreateBooleanValue(enabled));
 
         SetCatalogOperationBusy(true);
         winrt::apartment_context ui_thread;
@@ -486,31 +698,31 @@ namespace winrt::WaypointWindows::implementation
         if (!error_message.empty())
         {
             CatalogOperationStatusText().Text(Text(L"CatalogActionFailedStatus") + L" " + error_message);
+            RefreshCatalogs({}, false);
             co_return;
         }
-        RefreshCatalogs(Text(selected.enabled ? L"CatalogDisabledStatus" : L"CatalogEnabledStatus"), true);
+        RefreshCatalogs(Text(enabled ? L"CatalogEnabledStatus" : L"CatalogDisabledStatus"), true);
     }
 
-    winrt::fire_and_forget MainWindow::RemoveCustomCatalog_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::RemoveCustomCatalogByIdAsync(std::string catalog_id)
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_catalog_operation_running || m_catalog_package_operation_running
             || m_catalog_package_confirmation_open || m_profile_mod_operation_running
-            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
             || m_profile_mod_update_confirmation_open)
         {
             co_return;
         }
-        auto const index = CatalogSourcesList().SelectedIndex();
-        if (index < 0 || static_cast<std::size_t>(index) >= m_catalogs.size())
+        auto const found = std::find_if(m_catalogs.begin(), m_catalogs.end(), [&catalog_id](auto const& row)
+        {
+            return row.id == catalog_id && row.origin == "user-added";
+        });
+        if (found == m_catalogs.end())
         {
             co_return;
         }
-        auto const selected = m_catalogs[static_cast<std::size_t>(index)];
-        if (selected.origin != "user-added")
-        {
-            co_return;
-        }
+        auto const selected = *found;
 
         ContentDialog confirm;
         confirm.Title(winrt::box_value(Text(L"RemoveCustomCatalogTitle")));
@@ -525,16 +737,8 @@ namespace winrt::WaypointWindows::implementation
         }
         if (!m_core || m_catalog_operation_running || m_catalog_package_operation_running
             || m_catalog_package_confirmation_open || m_profile_mod_operation_running
-            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
             || m_profile_mod_update_confirmation_open)
-        {
-            co_return;
-        }
-        auto const still_present = std::any_of(m_catalogs.begin(), m_catalogs.end(), [&selected](auto const& row)
-        {
-            return row.id == selected.id && row.origin == "user-added";
-        });
-        if (!still_present)
         {
             co_return;
         }

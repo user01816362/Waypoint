@@ -120,6 +120,8 @@ namespace winrt::WaypointWindows::implementation
         auto const critical_text_style = LookupStyle(L"WaypointCriticalTextStyle");
         auto const caution_text_style = LookupStyle(L"WaypointCautionTextStyle");
         auto const accent_button_style = LookupStyle(L"AccentButtonStyle");
+        auto const critical_brush = LookupThemeBrush(L"SystemFillColorCriticalBrush");
+        auto const caution_brush = LookupThemeBrush(L"SystemFillColorCautionBrush");
 
         {
             BoolGuard guard{ m_updating_profile_mods };
@@ -281,12 +283,37 @@ namespace winrt::WaypointWindows::implementation
                         winrt::box_value(Text(L"ProfileModIgnoredBadge") + L": " + FromUtf8(*mod.ignored_version)));
                     meta_panel.Children().Append(ignore_icon);
                 }
+                if (m_mods_with_missing_deps.contains(mod.package_id))
+                {
+                    FontIcon dep_error_icon;
+                    dep_error_icon.Glyph(L"\uE783");
+                    dep_error_icon.FontSize(13.0);
+                    dep_error_icon.VerticalAlignment(VerticalAlignment::Center);
+                    if (critical_brush) dep_error_icon.Foreground(critical_brush);
+                    ToolTipService::SetToolTip(
+                        dep_error_icon,
+                        winrt::box_value(Text(L"ProfileModMissingDependencySubtitle")));
+                    meta_panel.Children().Append(dep_error_icon);
+                }
+                else if (m_mods_with_disabled_deps.contains(mod.package_id))
+                {
+                    FontIcon dep_warn_icon;
+                    dep_warn_icon.Glyph(L"\uE7BA");
+                    dep_warn_icon.FontSize(13.0);
+                    dep_warn_icon.VerticalAlignment(VerticalAlignment::Center);
+                    if (caution_brush) dep_warn_icon.Foreground(caution_brush);
+                    ToolTipService::SetToolTip(
+                        dep_warn_icon,
+                        winrt::box_value(Text(L"ProfileModDisabledDependencySubtitle")));
+                    meta_panel.Children().Append(dep_warn_icon);
+                }
                 if (mod.conflict_count > 0)
                 {
                     FontIcon conflict_icon;
                     conflict_icon.Glyph(L"\uE7BA");
                     conflict_icon.FontSize(13.0);
                     conflict_icon.VerticalAlignment(VerticalAlignment::Center);
+                    if (critical_brush) conflict_icon.Foreground(critical_brush);
                     ToolTipService::SetToolTip(
                         conflict_icon,
                         winrt::box_value(FormatCount(Text(L"ProfileModConflictsSubtitle"), mod.conflict_count)));
@@ -333,6 +360,7 @@ namespace winrt::WaypointWindows::implementation
                 enabled_toggle.OffContent(winrt::box_value(winrt::hstring{}));
                 enabled_toggle.MinWidth(0.0);
                 enabled_toggle.VerticalAlignment(VerticalAlignment::Center);
+                enabled_toggle.Tag(winrt::box_value(hstring(L"mod-enabled-toggle")));
                 AutomationProperties::SetName(
                     enabled_toggle,
                     Text(L"ModEnabledLabel") + L" " + FromUtf8(mod.package_id));
@@ -345,7 +373,7 @@ namespace winrt::WaypointWindows::implementation
                             return;
                         }
                         auto const toggle = sender.as<ToggleSwitch>();
-                        self->ToggleProfileModOptimisticallyAsync(package_id, toggle.IsOn(), toggle);
+                        self->EnqueueProfileModToggle(package_id, toggle.IsOn());
                     }
                 });
                 trailing_panel.Children().Append(enabled_toggle);
@@ -364,7 +392,8 @@ namespace winrt::WaypointWindows::implementation
                     if (auto self = weak.get())
                     {
                         auto const busy = self->m_profile_mods_loading || self->m_profile_mod_operation_running
-                            || self->m_profile_mod_toggle_running || self->m_profile_folder_sync_running
+                            || self->IsModToggleBusy() || self->m_profile_folder_sync_running
+                            || self->m_deployment_operation_running
                             || self->m_profile_mod_update_confirmation_open || self->m_catalog_operation_running
                             || self->m_catalog_package_operation_running || self->m_catalog_package_confirmation_open;
                         if (auto const flyout = sender.try_as<MenuFlyout>())
@@ -390,7 +419,7 @@ namespace winrt::WaypointWindows::implementation
                 {
                     if (auto self = weak.get())
                     {
-                        self->ShowProfileModDetailsDialogAsync(package_id);
+                        self->OpenProfileModInspector(package_id);
                     }
                 });
                 row_menu.Items().Append(inspect_item);
@@ -526,6 +555,7 @@ namespace winrt::WaypointWindows::implementation
 
                 ListViewItem item;
                 item.Content(card);
+                item.Tag(winrt::box_value(FromUtf8(mod.package_id)));
                 item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
                 item.Padding(Thickness{ 0, 3, 0, 3 });
                 ProfileModsList().Items().Append(item);
@@ -671,7 +701,8 @@ namespace winrt::WaypointWindows::implementation
                     if (kind == "local")
                     {
                         auto const filename = Utf8(source_value.GetNamedString(L"original_filename", L""));
-                        auto const sha256 = Utf8(source_value.GetNamedString(L"sha256", L""));
+                        auto const sha256_opt = TryGetString(source_value, L"sha256");
+                        auto const sha256 = sha256_opt ? Utf8(*sha256_opt) : std::string{};
                         if (filename.empty() || !IsSha256Hex(sha256))
                         {
                             valid_rows = false;
@@ -848,14 +879,35 @@ namespace winrt::WaypointWindows::implementation
                             auto const artifact_json = artifact_value.GetObject();
                             auto const filename = TryGetString(artifact_json, L"filename");
                             auto const size_bytes = TryGetPositiveInteger(artifact_json, L"size_bytes");
-                            auto const sha256 = TryGetString(artifact_json, L"sha256");
-                            if (!filename || filename->empty() || !size_bytes || !sha256 || !IsSha256Hex(Utf8(*sha256)))
+                            auto const sha256_value = artifact_json.GetNamedValue(L"sha256", nullptr);
+                            auto const checksum_status = TryGetString(artifact_json, L"checksum_status");
+                            std::optional<std::string> parsed_sha256;
+                            if (sha256_value && sha256_value.ValueType() == JsonValueType::String)
+                            {
+                                auto sha = Utf8(sha256_value.GetString());
+                                if (!IsSha256Hex(sha))
+                                {
+                                    valid_rows = false;
+                                    break;
+                                }
+                                parsed_sha256 = std::move(sha);
+                            }
+                            else if (sha256_value && sha256_value.ValueType() != JsonValueType::Null)
+                            {
+                                valid_rows = false;
+                                break;
+                            }
+                            auto const checksum_status_str = checksum_status
+                                ? Utf8(*checksum_status)
+                                : (parsed_sha256 ? std::string("verified") : std::string("computed-on-download"));
+                            if (!filename || filename->empty() || !size_bytes
+                                || (!parsed_sha256 && checksum_status_str != "computed-on-download"))
                             {
                                 valid_rows = false;
                                 break;
                             }
                             candidate.artifact = ProfileModUpdateArtifact{
-                                Utf8(*filename), *size_bytes, Utf8(*sha256)
+                                Utf8(*filename), *size_bytes, std::move(parsed_sha256), checksum_status_str
                             };
                         }
                         if (release_notes_value && release_notes_value.ValueType() != JsonValueType::Null
@@ -1014,6 +1066,7 @@ namespace winrt::WaypointWindows::implementation
 
         auto const health_generation = ++m_profile_health_generation;
         RefreshProfileHealthAsync(m_profile_mods_profile_id, health_generation);
+        RefreshDeploymentStatus();
     }
 
     winrt::fire_and_forget MainWindow::RefreshProfileHealthAsync(
@@ -1109,7 +1162,7 @@ namespace winrt::WaypointWindows::implementation
         m_mods_with_disabled_deps = std::move(new_disabled);
         UpdateProfileHealthBadge();
         if (refresh_on_conflict_mismatch && m_profile_health
-            && !m_profile_mods_loading && !m_profile_mod_operation_running && !m_profile_mod_toggle_running)
+            && !m_profile_mods_loading && !m_profile_mod_operation_running && !IsModToggleBusy())
         {
             auto const local_non_identical_conflicts = static_cast<std::uint64_t>(std::count_if(
                 m_profile_file_conflicts.begin(),

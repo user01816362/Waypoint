@@ -6,14 +6,14 @@
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
 
   <data name="AppDisplayName" xml:space="preserve"><value>Waypoint</value></data>
-  <data name="AppDescription" xml:space="preserve"><value>Manage game profiles and supported mod setups.</value></data>
+  <data name="AppDescription" xml:space="preserve"><value>Manage game presets and supported mod setups.</value></data>
   <data name="LibraryHeadingControl.Text" xml:space="preserve"><value>Library</value></data>
   <data name="LibrarySummaryControl.Text" xml:space="preserve"><value>Add and inspect game installations, review support, and choose an available launch route.</value></data>
-  <data name="ActiveProfileSummaryControl.Text" xml:space="preserve"><value>No active profile selected.</value></data>
-  <data name="ActiveProfilePrefix" xml:space="preserve"><value>Active profile:</value></data>
+  <data name="ActiveProfileSummaryControl.Text" xml:space="preserve"><value>No active preset selected.</value></data>
+  <data name="ActiveProfilePrefix" xml:space="preserve"><value>Active preset:</value></data>
   <data name="ActiveGamePrefix" xml:space="preserve"><value>Active game:</value></data>
   <data name="NoActiveGameStatus" xml:space="preserve"><value>No active game selected</value></data>
-  <data name="ActiveWorkspaceSummaryProfilePrefix" xml:space="preserve"><value>Profile:</value></data>
+  <data name="ActiveWorkspaceSummaryProfilePrefix" xml:space="preserve"><value>Preset:</value></data>
   <data name="CloseButton" xml:space="preserve"><value>Close</value></data>
   <data name="ReadyStatusControl.Text" xml:space="preserve"><value>Ready</value></data>
   <data name="GameInstallationsHeadingControl.Text" xml:space="preserve"><value>Game installations</value></data>
@@ -36,9 +36,9 @@
   <data name="GameCardDetailsLabel" xml:space="preserve"><value>Installation details</value></data>
   <data name="GameCardActiveBadge" xml:space="preserve"><value>Active</value></data>
   <data name="GameCardMoreActionsAutomationName" xml:space="preserve"><value>More actions</value></data>
-  <data name="GameCardProfileCountOneLabel" xml:space="preserve"><value>1 profile</value></data>
-  <data name="GameCardProfileCountLabel" xml:space="preserve"><value>{count} profiles</value></data>
-  <data name="GameCardNoProfilesLabel" xml:space="preserve"><value>No profiles yet</value></data>
+  <data name="GameCardProfileCountOneLabel" xml:space="preserve"><value>1 preset</value></data>
+  <data name="GameCardProfileCountLabel" xml:space="preserve"><value>{count} presets</value></data>
+  <data name="GameCardNoProfilesLabel" xml:space="preserve"><value>No presets yet</value></data>
   <data name="GameInstallationSourceSteam" xml:space="preserve"><value>Steam</value></data>
   <data name="GameInstallationSourceHeroicEpic" xml:space="preserve"><value>Heroic · Epic Games Store</value></data>
   <data name="GameInstallationSourceHeroicGog" xml:space="preserve"><value>Heroic · GOG</value></data>
@@ -102,132 +102,84 @@
   <data name="GameSupportHeadingControl.Text" xml:space="preserve"><value>Game support</value></data>
   <data name="NoVerifiedGameSupportControl.Text" xml:space="preserve"><value>No runtime-verified game integration is available in this release.</value></data>
   <data name="ModdedLaunchStatusControl.Text" xml:space="preserve"><value>Modded launch is unavailable.</value></data>
-  <data name="SetupHeadingControl.Text" xml:space="preserve"><value>Setup</value></data>
-  <data name="SetupStatusControl.Text" xml:space="preserve"><value>Not started · Welcome</value></data>
-  <data name="SetupBlockedDescriptionControl.Text" xml:space="preserve"><value>You can add and inspect game installations in the Library. Modded launch remains unavailable until a game integration passes runtime verification.</value></data>
-  <data name="StartSetupButton.Content" xml:space="preserve"><value>Start or Resume</value></data>
-  <data name="AdvanceSetupButton.Content" xml:space="preserve"><value>Continue</value></data>
-  <data name="SkipSetupButton.Content" xml:space="preserve"><value>Skip for Now</value></data>
-  <data name="ResetSetupButton.Content" xml:space="preserve"><value>Reset Setup</value></data>
-  <data name="SetupResetTitle" xml:space="preserve"><value>Reset setup?</value></data>
-  <data name="SetupResetDescription" xml:space="preserve"><value>This resets only setup progress. Profiles and game files remain untouched.</value></data>
-  <data name="SetupResetActionLabel" xml:space="preserve"><value>Reset Setup</value></data>
-  <data name="SetupStatusNotStarted" xml:space="preserve"><value>Not started</value></data>
-  <data name="SetupStatusInProgress" xml:space="preserve"><value>In progress</value></data>
-  <data name="SetupStatusSkipped" xml:space="preserve"><value>Skipped for now</value></data>
-  <data name="SetupStatusComplete" xml:space="preserve"><value>Manager setup complete</value></data>
-  <data name="SetupStepWelcome" xml:space="preserve"><value>Welcome</value></data>
-  <data name="SetupStepGameSelection" xml:space="preserve"><value>Installation selection</value></data>
-  <data name="SetupStepCompatibility" xml:space="preserve"><value>Compatibility review</value></data>
-  <data name="SetupStepProfileSelection" xml:space="preserve"><value>Profile selection</value></data>
-  <data name="SetupStepReview" xml:space="preserve"><value>Review</value></data>
-  <data name="SetupStepReady" xml:space="preserve"><value>Finish setup</value></data>
-  <data name="SetupStepWelcomeDescription" xml:space="preserve"><value>Choose an installation and profile, review the no-change setup plan, and finish manager setup. Game identity and mod support are verified separately.</value></data>
-  <data name="SetupStepGameDescription" xml:space="preserve"><value>Choose a present installation from the Library. This records its location; game identity and mod support remain unverified.</value></data>
-  <data name="SetupStepCompatibilityDescription" xml:space="preserve"><value>No exact game, operating system, runtime, and loader combination has passed runtime verification. Modded launch remains unavailable, but you can still finish manager setup.</value></data>
-  <data name="SetupStepProfileDescription" xml:space="preserve"><value>Choose a profile explicitly assigned to the installation selected during setup. This ownership choice does not verify game identity or mod support.</value></data>
-  <data name="SetupProfileScopeHintControl.Text" xml:space="preserve"><value>Choose a profile assigned to the installation selected above. Profile scope does not prove game support.</value></data>
-  <data name="SetupStepReviewDescription" xml:space="preserve"><value>Review the current setup. No loader or game-file changes are available because no game route is runtime verified.</value></data>
-  <data name="SetupStepReadyDescription" xml:space="preserve"><value>Manager setup can be finished, but this does not mean game launch is ready.</value></data>
-  <data name="SetupNoPresentGameTextControl.Text" xml:space="preserve"><value>No present installations are available. Add a folder or use available discovery in the Library. Compatibility remains unverified.</value></data>
-  <data name="SetupGamePickerControl.Header" xml:space="preserve"><value>Game installation</value></data>
-  <data name="SetupGamePlaceholder" xml:space="preserve"><value>Choose an installation</value></data>
-  <data name="ChooseSetupGameButtonControl.Content" xml:space="preserve"><value>Use selected installation</value></data>
-  <data name="SetupProfilePickerControl.Header" xml:space="preserve"><value>Profile</value></data>
-  <data name="SetupProfilePlaceholder" xml:space="preserve"><value>Choose a profile</value></data>
-  <data name="SetupChooseInstallationFirstStatus" xml:space="preserve"><value>Choose an installation first.</value></data>
-  <data name="SetupInstallationSelectedStatus" xml:space="preserve"><value>Setup installation selected. Game identity and mod support remain unverified.</value></data>
-  <data name="SetupChooseProfileFirstStatus" xml:space="preserve"><value>Choose a profile first.</value></data>
-  <data name="SetupProfileSelectedStatus" xml:space="preserve"><value>Setup profile selected.</value></data>
-  <data name="SetupReviewedStatus" xml:space="preserve"><value>Setup review confirmed. No game files were changed.</value></data>
-  <data name="SetupFinishButton" xml:space="preserve"><value>Finish setup</value></data>
-  <data name="ChooseSetupProfileButtonControl.Content" xml:space="preserve"><value>Use selected profile</value></data>
-  <data name="SetupManageProfilesButtonControl.Content" xml:space="preserve"><value>Create or manage profiles</value></data>
-  <data name="SetupNoChangesControl.Text" xml:space="preserve"><value>No loader or game files will be changed because no game route is runtime verified.</value></data>
-  <data name="ConfirmSetupReviewButtonControl.Content" xml:space="preserve"><value>Confirm review</value></data>
-  <data name="SetupReviewConfirmedControl.Text" xml:space="preserve"><value>Review confirmed. No game files were changed.</value></data>
-  <data name="SetupResumedStatus" xml:space="preserve"><value>Setup opened or resumed.</value></data>
-  <data name="SetupAdvancedStatus" xml:space="preserve"><value>Setup step completed.</value></data>
-  <data name="SetupSkippedStatus" xml:space="preserve"><value>Setup skipped for now.</value></data>
-  <data name="SetupResetStatus" xml:space="preserve"><value>Setup reset.</value></data>
-  <data name="ProfilesDescriptionControl.Text" xml:space="preserve"><value>Profiles keep each mod setup separate. Changes are saved through Waypoint's shared manager core.</value></data>
-  <data name="ProfileFolderSyncHeadingControl.Text" xml:space="preserve"><value>Sync profile with a folder</value></data>
-  <data name="ProfileFolderSyncDescriptionControl.Text" xml:space="preserve"><value>Choose a folder each time. Waypoint tracks shared revisions and preserves conflict copies; it never silently replaces a conflicting profile.</value></data>
+  <data name="ProfilesDescriptionControl.Text" xml:space="preserve"><value>Presets keep each mod setup separate. Changes are saved through Waypoint's shared manager core.</value></data>
+  <data name="ProfileFolderSyncHeadingControl.Text" xml:space="preserve"><value>Sync preset with a folder</value></data>
+  <data name="ProfileFolderSyncDescriptionControl.Text" xml:space="preserve"><value>Choose a folder each time. Waypoint tracks shared revisions and preserves conflict copies; it never silently replaces a conflicting preset.</value></data>
   <data name="SyncProfileFolderButton.Content" xml:space="preserve"><value>Choose folder and sync</value></data>
-  <data name="ProfileFolderSyncProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile folder synchronization in progress</value></data>
-  <data name="ProfileFolderSyncStatusControl.Text" xml:space="preserve"><value>Select a profile to sync it with a folder.</value></data>
-  <data name="ProfileFolderSyncStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile folder synchronization status</value></data>
-  <data name="ProfileFolderSyncConflictControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile folder conflict details and preserved copies</value></data>
-  <data name="UseLocalProfileCopyButton.Content" xml:space="preserve"><value>Use local profile</value></data>
-  <data name="UseSharedProfileCopyButton.Content" xml:space="preserve"><value>Use shared profile</value></data>
-  <data name="UseLocalProfileCopyLabel" xml:space="preserve"><value>Use local profile</value></data>
-  <data name="UseSharedProfileCopyLabel" xml:space="preserve"><value>Use shared profile</value></data>
-  <data name="ProfileFolderSyncPickerTitle" xml:space="preserve"><value>Choose a folder for profile sync</value></data>
-  <data name="ProfileFolderSyncProfileUnavailableStatus" xml:space="preserve"><value>Select a profile before syncing.</value></data>
+  <data name="ProfileFolderSyncProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Preset folder synchronization in progress</value></data>
+  <data name="ProfileFolderSyncStatusControl.Text" xml:space="preserve"><value>Select a preset to sync it with a folder.</value></data>
+  <data name="ProfileFolderSyncStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Preset folder synchronization status</value></data>
+  <data name="ProfileFolderSyncConflictControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Preset folder conflict details and preserved copies</value></data>
+  <data name="UseLocalProfileCopyButton.Content" xml:space="preserve"><value>Use local preset</value></data>
+  <data name="UseSharedProfileCopyButton.Content" xml:space="preserve"><value>Use shared preset</value></data>
+  <data name="UseLocalProfileCopyLabel" xml:space="preserve"><value>Use local preset</value></data>
+  <data name="UseSharedProfileCopyLabel" xml:space="preserve"><value>Use shared preset</value></data>
+  <data name="ProfileFolderSyncPickerTitle" xml:space="preserve"><value>Choose a folder for preset sync</value></data>
+  <data name="ProfileFolderSyncProfileUnavailableStatus" xml:space="preserve"><value>Select a preset before syncing.</value></data>
   <data name="ProfileFolderSyncRunningStatus" xml:space="preserve"><value>Checking the selected folder…</value></data>
-  <data name="ProfileFolderSyncResolvingStatus" xml:space="preserve"><value>Resolving the profile folder conflict…</value></data>
-  <data name="ProfileFolderSyncFailedStatus" xml:space="preserve"><value>Profile folder sync failed.</value></data>
+  <data name="ProfileFolderSyncResolvingStatus" xml:space="preserve"><value>Resolving the preset folder conflict…</value></data>
+  <data name="ProfileFolderSyncFailedStatus" xml:space="preserve"><value>Preset folder sync failed.</value></data>
   <data name="ProfileFolderSyncResolveFailedStatus" xml:space="preserve"><value>Conflict resolution failed. The saved conflict copies remain available.</value></data>
   <data name="ProfileFolderSyncInvalidResponseStatus" xml:space="preserve"><value>The manager returned an incomplete folder sync result.</value></data>
-  <data name="ProfileFolderSyncPublishedStatus" xml:space="preserve"><value>Local profile published as shared revision</value></data>
-  <data name="ProfileFolderSyncLocalPublishedStatus" xml:space="preserve"><value>Local profile selected and published as shared revision</value></data>
-  <data name="ProfileFolderSyncSharedAppliedStatus" xml:space="preserve"><value>Shared profile applied locally and published as resolved revision</value></data>
+  <data name="ProfileFolderSyncPublishedStatus" xml:space="preserve"><value>Local preset published as shared revision</value></data>
+  <data name="ProfileFolderSyncLocalPublishedStatus" xml:space="preserve"><value>Local preset selected and published as shared revision</value></data>
+  <data name="ProfileFolderSyncSharedAppliedStatus" xml:space="preserve"><value>Shared preset applied locally and published as resolved revision</value></data>
   <data name="ProfileFolderSyncPulledStatus" xml:space="preserve"><value>Fetched shared revision</value></data>
-  <data name="ProfileFolderSyncUnchangedStatus" xml:space="preserve"><value>Local and shared profiles are unchanged at shared revision</value></data>
-  <data name="ProfileFolderSyncConflictStatus" xml:space="preserve"><value>Changes diverged. Both conflict copies were saved; choose which profile to keep.</value></data>
-  <data name="ProfileFolderSyncConflictOtherProfileStatus" xml:space="preserve"><value>A folder conflict is waiting for profile</value></data>
+  <data name="ProfileFolderSyncUnchangedStatus" xml:space="preserve"><value>Local and shared presets are unchanged at shared revision</value></data>
+  <data name="ProfileFolderSyncConflictStatus" xml:space="preserve"><value>Changes diverged. Both conflict copies were saved; choose which preset to keep.</value></data>
+  <data name="ProfileFolderSyncConflictOtherProfileStatus" xml:space="preserve"><value>A folder conflict is waiting for preset</value></data>
   <data name="ProfileFolderSyncConflictDescription" xml:space="preserve"><value>Review both preserved copies before resolving. The choice below is explicit and will create a new shared revision.</value></data>
-  <data name="ProfileFolderSyncProfileLabel" xml:space="preserve"><value>Profile ID</value></data>
+  <data name="ProfileFolderSyncProfileLabel" xml:space="preserve"><value>Preset ID</value></data>
   <data name="ProfileFolderSyncFolderLabel" xml:space="preserve"><value>Selected folder</value></data>
-  <data name="ProfileFolderSyncLocalRevisionLabel" xml:space="preserve"><value>Local profile revision</value></data>
+  <data name="ProfileFolderSyncLocalRevisionLabel" xml:space="preserve"><value>Local preset revision</value></data>
   <data name="ProfileFolderSyncSharedRevisionLabel" xml:space="preserve"><value>Shared folder revision</value></data>
   <data name="ProfileFolderSyncNoSharedRevisionValue" xml:space="preserve"><value>No shared revision</value></data>
   <data name="ProfileFolderSyncLocalCopyLabel" xml:space="preserve"><value>Preserved local conflict copy</value></data>
   <data name="ProfileFolderSyncSharedCopyLabel" xml:space="preserve"><value>Preserved shared conflict copy</value></data>
   <data name="ProfileFolderSyncSharedCopyUnavailableValue" xml:space="preserve"><value>No shared copy exists; only the local choice is available.</value></data>
   <data name="ProfileFolderSyncSharedResolutionUnavailableValue" xml:space="preserve"><value>The current shared archive is missing. The preserved copy is available for manual recovery, but cannot be applied through this sync action.</value></data>
-  <data name="ProfileFolderSyncUseLocalTitle" xml:space="preserve"><value>Keep the local profile?</value></data>
-  <data name="ProfileFolderSyncUseLocalDescription" xml:space="preserve"><value>Waypoint will publish this local profile as a new shared revision. The local and shared conflict copies remain preserved.</value></data>
-  <data name="ProfileFolderSyncUseSharedTitle" xml:space="preserve"><value>Use the shared profile?</value></data>
-  <data name="ProfileFolderSyncUseSharedDescription" xml:space="preserve"><value>Waypoint will replace this profile’s contents with the selected shared copy and publish a resolved revision. This device keeps its own installation scope; installation IDs are not transferred between devices. The local and shared conflict copies remain preserved.</value></data>
+  <data name="ProfileFolderSyncUseLocalTitle" xml:space="preserve"><value>Keep the local preset?</value></data>
+  <data name="ProfileFolderSyncUseLocalDescription" xml:space="preserve"><value>Waypoint will publish this local preset as a new shared revision. The local and shared conflict copies remain preserved.</value></data>
+  <data name="ProfileFolderSyncUseSharedTitle" xml:space="preserve"><value>Use the shared preset?</value></data>
+  <data name="ProfileFolderSyncUseSharedDescription" xml:space="preserve"><value>Waypoint will replace this preset’s contents with the selected shared copy and publish a resolved revision. This device keeps its own installation scope; installation IDs are not transferred between devices. The local and shared conflict copies remain preserved.</value></data>
   <data name="ProfileModsHeadingControl.Text" xml:space="preserve"><value>Installed mods</value></data>
-  <data name="ProfileModsDescriptionControl.Text" xml:space="preserve"><value>Review packages in the active profile and update catalog packages when a verified candidate is available. Package changes stay in Waypoint's private store and profile; game files are not changed.</value></data>
+  <data name="ProfileModsDescriptionControl.Text" xml:space="preserve"><value>Review packages in the active preset and update catalog packages when a candidate is available.</value></data>
   <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Import…</value></data>
   <data name="ImportLocalPackageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Import local mod file (ZIP, DLL, dylib, or SO), or drop a file on this page</value></data>
   <data name="RefreshProfileModsButton.Content" xml:space="preserve"><value>Refresh</value></data>
   <data name="UpdateAllProfileModsButton.Content" xml:space="preserve"><value>Update All</value></data>
-  <data name="UpdateAllProfileModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review and update every profile package with an available candidate</value></data>
-  <data name="ProfileModsProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile mod operation in progress</value></data>
+  <data name="UpdateAllProfileModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review and update every preset package with an available candidate</value></data>
+  <data name="ProfileModsProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Preset mod operation in progress</value></data>
   <data name="ProfileModsStatusControl.Text" xml:space="preserve"><value>Loading installed mods…</value></data>
-  <data name="ProfileModsStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile mod status</value></data>
+  <data name="ProfileModsStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Preset mod status</value></data>
   <data name="ProfileModsSearchControl.PlaceholderText" xml:space="preserve"><value>Search installed packages by ID, version, or source</value></data>
   <data name="ProfileModsSearchControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search installed packages by ID, version, or source</value></data>
   <data name="ProfileModsNoSearchResultsControl.Text" xml:space="preserve"><value>No installed packages match this search.</value></data>
   <data name="ProfileModsNoSearchResultsControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Installed package search results</value></data>
-  <data name="ProfileModsContextControl.Text" xml:space="preserve"><value>No active profile</value></data>
-  <data name="ProfileModsContextControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile currently targeted by mod actions</value></data>
-  <data name="ManageProfilesFromModsButton.Content" xml:space="preserve"><value>Manage profiles</value></data>
-  <data name="ManageProfilesFromModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open profile management</value></data>
+  <data name="ProfileModsContextControl.Text" xml:space="preserve"><value>No active preset</value></data>
+  <data name="ProfileModsContextControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Preset currently targeted by mod actions</value></data>
+  <data name="ManageProfilesFromModsButton.Content" xml:space="preserve"><value>Manage presets</value></data>
+  <data name="ManageProfilesFromModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open preset management</value></data>
   <data name="ProfileModsList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Installed mods</value></data>
-  <data name="ProfileModDetailsControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Selected profile mod details</value></data>
+  <data name="ProfileModDetailsControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Selected preset mod details</value></data>
   <data name="ProfileModVersionBox.Header" xml:space="preserve"><value>Version for pin or ignore</value></data>
   <data name="ProfileModVersionBox.PlaceholderText" xml:space="preserve"><value>Leave empty to use the installed version</value></data>
   <data name="ProfileModVersionBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Version to pin or ignore</value></data>
-  <data name="ToggleProfileModButton.Content" xml:space="preserve"><value>Enable in profile</value></data>
-  <data name="PinProfileModButton.Content" xml:space="preserve"><value>Pin version</value></data>
+  <data name="ToggleProfileModButton.Content" xml:space="preserve"><value>Enable in preset</value></data>
+  <data name="PinProfileModButton.Content" xml:space="preserve"><value>Pin…</value></data>
   <data name="ClearProfileModPinButton.Content" xml:space="preserve"><value>Clear pin</value></data>
-  <data name="IgnoreProfileModButton.Content" xml:space="preserve"><value>Ignore version</value></data>
-  <data name="ClearProfileModIgnoreButton.Content" xml:space="preserve"><value>Clear ignored version</value></data>
+  <data name="IgnoreProfileModButton.Content" xml:space="preserve"><value>Ignore…</value></data>
+  <data name="ClearProfileModIgnoreButton.Content" xml:space="preserve"><value>Clear ignore</value></data>
   <data name="RemoveProfileModButton.Content" xml:space="preserve"><value>Remove</value></data>
-  <data name="ProfileModLoadOrderNoticeControl.Text" xml:space="preserve"><value>Load order determines which mod wins overlapping file conflicts (later entries win).</value></data>
-  <data name="ProfileModLaunchBoundaryControl.Text" xml:space="preserve"><value>Imported packages remain in Waypoint's private store and profile. This does not install game files, enable a payload, or make modded launch available.</value></data>
-  <data name="ProfileModsNoActiveProfileStatus" xml:space="preserve"><value>Select an active profile before managing packages.</value></data>
-  <data name="ProfileModsLoadingStatus" xml:space="preserve"><value>Loading the active profile's packages…</value></data>
-  <data name="ProfileModsLoadFailedStatus" xml:space="preserve"><value>Could not load profile packages.</value></data>
-  <data name="ProfileModsInvalidResponseStatus" xml:space="preserve"><value>The manager returned an invalid profile package list.</value></data>
-  <data name="ProfileModsEmptyStatus" xml:space="preserve"><value>No packages are present in this profile.</value></data>
-  <data name="ProfileModsLoadedStatus" xml:space="preserve"><value>Packages in this profile:</value></data>
-  <data name="ProfileModNoSelectionStatus" xml:space="preserve"><value>Select a profile mod to review its source, dependency, pin, ignore, and order state.</value></data>
+  <data name="ProfileModLoadOrderNoticeControl.Text" xml:space="preserve"><value>Drag rows or use Move Up/Down to set load order (later entries win overlapping file conflicts).</value></data>
+  <data name="ProfileModLaunchBoundaryControl.Text" xml:space="preserve"><value>Imported packages remain in Waypoint's private store and preset until deployed.</value></data>
+  <data name="ProfileModsNoActiveProfileStatus" xml:space="preserve"><value>Select an active preset before managing packages.</value></data>
+  <data name="ProfileModsLoadingStatus" xml:space="preserve"><value>Loading the active preset's packages…</value></data>
+  <data name="ProfileModsLoadFailedStatus" xml:space="preserve"><value>Could not load preset packages.</value></data>
+  <data name="ProfileModsInvalidResponseStatus" xml:space="preserve"><value>The manager returned an invalid preset package list.</value></data>
+  <data name="ProfileModsEmptyStatus" xml:space="preserve"><value>No packages are present in this preset.</value></data>
+  <data name="ProfileModsLoadedStatus" xml:space="preserve"><value>Packages in this preset:</value></data>
+  <data name="ProfileModNoSelectionStatus" xml:space="preserve"><value>Select a preset mod to review its source, dependency, pin, ignore, and order state.</value></data>
   <data name="ProfileModUpdateLabel" xml:space="preserve"><value>Catalog update</value></data>
   <data name="ProfileModLocalUpdateUnavailableStatus" xml:space="preserve"><value>Local packages do not have a catalog update candidate.</value></data>
   <data name="ProfileModUpdateAvailableLabel" xml:space="preserve"><value>Update available</value></data>
@@ -250,13 +202,13 @@
   <data name="ProfileModUpdateCandidateVersionLabel" xml:space="preserve"><value>Version</value></data>
   <data name="ProfileModUpdateDependenciesLabel" xml:space="preserve"><value>Dependencies</value></data>
   <data name="ProfileModUpdateButton" xml:space="preserve"><value>Update…</value></data>
-  <data name="ProfileModUpdateButtonAutomationName" xml:space="preserve"><value>Review profile package update</value></data>
-  <data name="ProfileModUpdateNoneAvailableStatus" xml:space="preserve"><value>No profile package updates are available from the current catalog data.</value></data>
-  <data name="ProfileModUpdateUnavailableStatus" xml:space="preserve"><value>This package no longer has an available update candidate. Refresh the profile package list.</value></data>
-  <data name="ProfileModUpdateReviewTitle" xml:space="preserve"><value>Review profile package update</value></data>
-  <data name="ProfileModUpdateAllReviewTitle" xml:space="preserve"><value>Review all profile package updates</value></data>
-  <data name="ProfileModUpdateReviewIntro" xml:space="preserve"><value>Review the exact versions and resolved package artifacts before updating the active profile:</value></data>
-  <data name="ProfileModUpdatePreviewingStatus" xml:space="preserve"><value>Checking the exact profile revision and resolving the package update plan…</value></data>
+  <data name="ProfileModUpdateButtonAutomationName" xml:space="preserve"><value>Review preset package update</value></data>
+  <data name="ProfileModUpdateNoneAvailableStatus" xml:space="preserve"><value>No preset package updates are available from the current catalog data.</value></data>
+  <data name="ProfileModUpdateUnavailableStatus" xml:space="preserve"><value>This package no longer has an available update candidate. Refresh the preset package list.</value></data>
+  <data name="ProfileModUpdateReviewTitle" xml:space="preserve"><value>Review preset package update</value></data>
+  <data name="ProfileModUpdateAllReviewTitle" xml:space="preserve"><value>Review all preset package updates</value></data>
+  <data name="ProfileModUpdateReviewIntro" xml:space="preserve"><value>Review the exact versions and resolved package artifacts before updating the active preset:</value></data>
+  <data name="ProfileModUpdatePreviewingStatus" xml:space="preserve"><value>Checking the exact preset revision and resolving the package update plan…</value></data>
   <data name="ProfileModUpdatePlanFingerprintLabel" xml:space="preserve"><value>Reviewed plan SHA-256</value></data>
   <data name="ProfileModUpdateResolvedPlanLabel" xml:space="preserve"><value>Resolved package artifacts:</value></data>
   <data name="ProfileModUpdateIncludedInPlanStatus" xml:space="preserve"><value>Included in an earlier dependency plan. This package will not be downloaded as a separate update.</value></data>
@@ -265,35 +217,35 @@
   <data name="ProfileModUpdatePlanActionKeep" xml:space="preserve"><value>Keep</value></data>
   <data name="ProfileModUpdatePlanPreviousVersion" xml:space="preserve"><value>Current version</value></data>
   <data name="ProfileModUpdatePlanNewPackage" xml:space="preserve"><value>New package</value></data>
-  <data name="ProfileModUpdatePlanCurrentlyEnabled" xml:space="preserve"><value>currently enabled in profile</value></data>
-  <data name="ProfileModUpdatePlanCurrentlyDisabled" xml:space="preserve"><value>currently disabled in profile</value></data>
+  <data name="ProfileModUpdatePlanCurrentlyEnabled" xml:space="preserve"><value>currently enabled in preset</value></data>
+  <data name="ProfileModUpdatePlanCurrentlyDisabled" xml:space="preserve"><value>currently disabled in preset</value></data>
   <data name="ProfileModUpdatePlanDependenciesPrefix" xml:space="preserve"><value>Dependencies</value></data>
   <data name="ProfileModUpdateInvalidPreviewStatus" xml:space="preserve"><value>The manager returned an invalid resolved update plan. No download was started.</value></data>
   <data name="ProfileModUpdatePreviewFailedStatus" xml:space="preserve"><value>Could not verify the reviewed update plan. No download was started.</value></data>
-  <data name="ProfileModUpdateReviewBoundary" xml:space="preserve"><value>Waypoint will stage the exact resolved artifacts and profile actions shown above. Entries marked included are already covered by an earlier dependency plan and will not be downloaded separately. Packages stay in Waypoint's private store and profile; game files are not changed and modded launch remains unavailable. Updates run one at a time. If one fails, earlier completed profile changes remain saved.</value></data>
-  <data name="ProfileModUpdateConfirmAction" xml:space="preserve"><value>Update profile</value></data>
-  <data name="ProfileModUpdateCancelledStatus" xml:space="preserve"><value>Profile update cancelled. No package operation was started.</value></data>
+  <data name="ProfileModUpdateReviewBoundary" xml:space="preserve"><value>Waypoint will stage the exact resolved artifacts and preset actions shown above. Entries marked included are already covered by an earlier dependency plan and will not be downloaded separately. Updates run one at a time; if one fails, earlier completed preset changes remain saved.</value></data>
+  <data name="ProfileModUpdateConfirmAction" xml:space="preserve"><value>Update preset</value></data>
+  <data name="ProfileModUpdateCancelledStatus" xml:space="preserve"><value>Preset update cancelled. No package operation was started.</value></data>
   <data name="ProfileModUpdateReviewFailedStatus" xml:space="preserve"><value>Could not open the package update review.</value></data>
-  <data name="ProfileModUpdateProfileChangedStatus" xml:space="preserve"><value>The active profile changed while the review was open. No update was started; the profile list is being reloaded.</value></data>
-  <data name="ProfileModUpdateStartingStatus" xml:space="preserve"><value>Starting the reviewed profile updates…</value></data>
-  <data name="ProfileModUpdateProgressStatus" xml:space="preserve"><value>Updating profile package</value></data>
-  <data name="ProfileModUpdateFailedStatus" xml:space="preserve"><value>No requested profile update completed.</value></data>
-  <data name="ProfileModUpdatePartialFailureStatus" xml:space="preserve"><value>Profile updates completed before the batch stopped:</value></data>
+  <data name="ProfileModUpdateProfileChangedStatus" xml:space="preserve"><value>The active preset changed while the review was open. No update was started; the preset list is being reloaded.</value></data>
+  <data name="ProfileModUpdateStartingStatus" xml:space="preserve"><value>Starting the reviewed preset updates…</value></data>
+  <data name="ProfileModUpdateProgressStatus" xml:space="preserve"><value>Updating preset package</value></data>
+  <data name="ProfileModUpdateFailedStatus" xml:space="preserve"><value>No requested preset update completed.</value></data>
+  <data name="ProfileModUpdatePartialFailureStatus" xml:space="preserve"><value>Preset updates completed before the batch stopped:</value></data>
   <data name="ProfileModUpdateFailedAtLabel" xml:space="preserve"><value>Stopped at</value></data>
   <data name="ProfileModUpdateInvalidResponseStatus" xml:space="preserve"><value>The manager returned an invalid package-staging result.</value></data>
-  <data name="ProfileModUpdateCandidateChangedStatus" xml:space="preserve"><value>The reviewed package version or profile revision changed before this update began. Later updates were stopped; refresh the profile and review them again.</value></data>
-  <data name="ProfileModUpdatePartialBoundary" xml:space="preserve"><value>Completed profile changes remain saved. Verified archives may remain in Waypoint's private package store. No game files were changed; the profile is being reloaded.</value></data>
-  <data name="ProfileModUpdateCompletedStatus" xml:space="preserve"><value>Reviewed profile updates completed:</value></data>
-  <data name="ProfileModUpdateBoundary" xml:space="preserve"><value>Package changes remain in Waypoint's private store and profile. No game files were changed and modded launch remains unavailable.</value></data>
+  <data name="ProfileModUpdateCandidateChangedStatus" xml:space="preserve"><value>The reviewed package version or preset revision changed before this update began. Later updates were stopped; refresh the preset and review them again.</value></data>
+  <data name="ProfileModUpdatePartialBoundary" xml:space="preserve"><value>Completed preset changes remain saved. Verified archives may remain in Waypoint's private package store; the preset is being reloaded.</value></data>
+  <data name="ProfileModUpdateCompletedStatus" xml:space="preserve"><value>Reviewed preset updates completed:</value></data>
+  <data name="ProfileModUpdateBoundary" xml:space="preserve"><value>Package changes were saved to Waypoint's private store and preset.</value></data>
   <data name="CatalogPackageCleanupPendingStatus" xml:space="preserve"><value>Private package cleanup is pending review.</value></data>
   <data name="ProfileModSourceLocal" xml:space="preserve"><value>Local package</value></data>
   <data name="ProfileModSourceCatalog" xml:space="preserve"><value>Catalog package</value></data>
   <data name="ProfileModSourceUnknown" xml:space="preserve"><value>Unknown source</value></data>
   <data name="ProfileModPackageIdLabel" xml:space="preserve"><value>Package ID</value></data>
   <data name="ProfileModVersionLabel" xml:space="preserve"><value>Version</value></data>
-  <data name="ProfileModStateLabel" xml:space="preserve"><value>Profile state</value></data>
-  <data name="ProfileModEnabledInProfile" xml:space="preserve"><value>Enabled in this profile only</value></data>
-  <data name="ProfileModDisabledInProfile" xml:space="preserve"><value>Disabled in this profile</value></data>
+  <data name="ProfileModStateLabel" xml:space="preserve"><value>Preset state</value></data>
+  <data name="ProfileModEnabledInProfile" xml:space="preserve"><value>Enabled in this preset</value></data>
+  <data name="ProfileModDisabledInProfile" xml:space="preserve"><value>Disabled in this preset</value></data>
   <data name="ProfileModSourceLabel" xml:space="preserve"><value>Source</value></data>
   <data name="ProfileModDependenciesLabel" xml:space="preserve"><value>Dependencies</value></data>
   <data name="ProfileModNoDependencies" xml:space="preserve"><value>None listed</value></data>
@@ -302,26 +254,26 @@
   <data name="ProfileModNotSet" xml:space="preserve"><value>Not set</value></data>
   <data name="ProfileModLoadOrderLabel" xml:space="preserve"><value>Load order position</value></data>
   <data name="ProfileModOrderUnavailable" xml:space="preserve"><value>Not provided</value></data>
-  <data name="EnableProfileModButton" xml:space="preserve"><value>Enable in profile</value></data>
-  <data name="DisableProfileModButton" xml:space="preserve"><value>Disable in profile</value></data>
-  <data name="ProfileModEnabledStatus" xml:space="preserve"><value>Package enabled in this profile only. No game payload is active.</value></data>
-  <data name="ProfileModDisabledStatus" xml:space="preserve"><value>Package disabled in this profile.</value></data>
+  <data name="EnableProfileModButton" xml:space="preserve"><value>Enable in preset</value></data>
+  <data name="DisableProfileModButton" xml:space="preserve"><value>Disable in preset</value></data>
+  <data name="ProfileModEnabledStatus" xml:space="preserve"><value>Package enabled in this preset.</value></data>
+  <data name="ProfileModDisabledStatus" xml:space="preserve"><value>Package disabled in this preset.</value></data>
   <data name="ProfileModPinnedStatus" xml:space="preserve"><value>Version pin saved.</value></data>
   <data name="ProfileModPinClearedStatus" xml:space="preserve"><value>Version pin cleared.</value></data>
   <data name="ProfileModIgnoredStatus" xml:space="preserve"><value>Ignored version saved.</value></data>
   <data name="ProfileModIgnoreClearedStatus" xml:space="preserve"><value>Ignored version cleared.</value></data>
-  <data name="ProfileModUpdatingStatus" xml:space="preserve"><value>Saving profile package changes…</value></data>
-  <data name="ProfileModMutationFailedStatus" xml:space="preserve"><value>Could not save the profile package change.</value></data>
-  <data name="ProfileModStaleRevisionStatus" xml:space="preserve"><value>The profile changed. The package list was reloaded; review it and try again.</value></data>
-  <data name="ProfileModMutationInvalidStatus" xml:space="preserve"><value>The manager returned an invalid result for this profile change.</value></data>
-  <data name="ProfileModRemovedStatus" xml:space="preserve"><value>Package entry removed from this profile.</value></data>
+  <data name="ProfileModUpdatingStatus" xml:space="preserve"><value>Saving preset package changes…</value></data>
+  <data name="ProfileModMutationFailedStatus" xml:space="preserve"><value>Could not save the preset package change.</value></data>
+  <data name="ProfileModStaleRevisionStatus" xml:space="preserve"><value>The preset changed. The package list was reloaded; review it and try again.</value></data>
+  <data name="ProfileModMutationInvalidStatus" xml:space="preserve"><value>The manager returned an invalid result for this preset change.</value></data>
+  <data name="ProfileModRemovedStatus" xml:space="preserve"><value>Package entry removed from this preset.</value></data>
   <data name="ProfileModStoreCleanupLabel" xml:space="preserve"><value>Private store cleanup</value></data>
-  <data name="ProfileModStoreRetainedStatus" xml:space="preserve"><value>Its package files remain in Waypoint's private store so profile history can be restored.</value></data>
+  <data name="ProfileModStoreRetainedStatus" xml:space="preserve"><value>Its package files remain in Waypoint's private store so preset history can be restored.</value></data>
   <data name="ProfileModStoreNotLocalStatus" xml:space="preserve"><value>No local package files were removed.</value></data>
   <data name="ProfileModRecoveryRequiredStatus" xml:space="preserve"><value>Store cleanup needs recovery review.</value></data>
-  <data name="RemoveProfileModTitle" xml:space="preserve"><value>Remove this package from the profile?</value></data>
-  <data name="RemoveProfileModDescription" xml:space="preserve"><value>This removes the package entry from the selected profile. Package files remain in Waypoint's private store so this profile's history can be restored.</value></data>
-  <data name="RemoveProfileModConfirmAction" xml:space="preserve"><value>Remove from profile</value></data>
+  <data name="RemoveProfileModTitle" xml:space="preserve"><value>Remove this package from the preset?</value></data>
+  <data name="RemoveProfileModDescription" xml:space="preserve"><value>This removes the package entry from the selected preset. Package files remain in Waypoint's private store so this preset's history can be restored.</value></data>
+  <data name="RemoveProfileModConfirmAction" xml:space="preserve"><value>Remove from preset</value></data>
   <data name="ChooseLocalPackageTitle" xml:space="preserve"><value>Choose a local mod</value></data>
   <data name="ZipArchiveFileType" xml:space="preserve"><value>Mod files (ZIP, DLL, dylib, SO)</value></data>
   <data name="LocalPackageReviewTitle" xml:space="preserve"><value>Review local package archive</value></data>
@@ -330,31 +282,31 @@
   <data name="LocalPackageVersionLabel" xml:space="preserve"><value>Package version</value></data>
   <data name="LocalPackageVersionPlaceholder" xml:space="preserve"><value>Enter the package version</value></data>
   <data name="LocalPackageFileLabel" xml:space="preserve"><value>Archive</value></data>
-  <data name="LocalPackageArchiveBytesLabel" xml:space="preserve"><value>Compressed bytes</value></data>
-  <data name="LocalPackageUncompressedBytesLabel" xml:space="preserve"><value>Uncompressed bytes</value></data>
+  <data name="LocalPackageArchiveBytesLabel" xml:space="preserve"><value>Compressed size</value></data>
+  <data name="LocalPackageUncompressedBytesLabel" xml:space="preserve"><value>Uncompressed size</value></data>
   <data name="LocalPackageSha256Label" xml:space="preserve"><value>Archive SHA-256</value></data>
   <data name="LocalPackageEntriesLabel" xml:space="preserve"><value>Validated archive entries</value></data>
   <data name="LocalPackageEntryPreviewTruncatedNotice" xml:space="preserve"><value>Showing the first 200 entries; validated total:</value></data>
   <data name="LocalPackageDirectoryEntry" xml:space="preserve"><value>Folder</value></data>
   <data name="LocalPackageFileEntry" xml:space="preserve"><value>File</value></data>
   <data name="LocalPackageBytesSuffix" xml:space="preserve"><value>bytes</value></data>
-  <data name="LocalPackageImportBoundaryNotice" xml:space="preserve"><value>After confirmation, Waypoint stores this archive in its private package store and adds it disabled to the selected profile. This does not install game files or run package code. Modded launch remains unavailable without a runtime-verified game adapter.</value></data>
-  <data name="LocalPackageImportConfirmAction" xml:space="preserve"><value>Import into profile</value></data>
+  <data name="LocalPackageImportBoundaryNotice" xml:space="preserve"><value>After confirmation, Waypoint stores this archive in its private package store and adds it disabled to the selected preset. This does not modify game files or run package code.</value></data>
+  <data name="LocalPackageImportConfirmAction" xml:space="preserve"><value>Import into preset</value></data>
   <data name="LocalPackageReviewingStatus" xml:space="preserve"><value>Checking the mod file…</value></data>
   <data name="LocalPackageReviewFailedStatus" xml:space="preserve"><value>Could not review the local package.</value></data>
   <data name="LocalPackageReviewInvalidStatus" xml:space="preserve"><value>The manager returned an incomplete archive review. Nothing was imported.</value></data>
   <data name="LocalPackageImportCancelledStatus" xml:space="preserve"><value>Package import was cancelled.</value></data>
   <data name="LocalPackageRequiredFieldsStatus" xml:space="preserve"><value>Enter both a package ID and version before importing.</value></data>
-  <data name="LocalPackageProfileChangedStatus" xml:space="preserve"><value>The active profile changed during review. Select the intended profile and review the archive again.</value></data>
-  <data name="LocalPackageImportingStatus" xml:space="preserve"><value>Adding the validated package to the selected profile…</value></data>
-  <data name="LocalPackageImportedStatus" xml:space="preserve"><value>Package imported into Waypoint's private store and added disabled to the profile.</value></data>
-  <data name="LocalPackageReusedStatus" xml:space="preserve"><value>Existing private package data was reused and added disabled to the profile.</value></data>
+  <data name="LocalPackageProfileChangedStatus" xml:space="preserve"><value>The active preset changed during review. Select the intended preset and review the archive again.</value></data>
+  <data name="LocalPackageImportingStatus" xml:space="preserve"><value>Adding the validated package to the selected preset…</value></data>
+  <data name="LocalPackageImportedStatus" xml:space="preserve"><value>Package imported into Waypoint's private store and added disabled to the preset.</value></data>
+  <data name="LocalPackageReusedStatus" xml:space="preserve"><value>Existing private package data was reused and added disabled to the preset.</value></data>
   <data name="LocalPackageCleanupPendingStatus" xml:space="preserve"><value>Temporary file cleanup is pending recovery review.</value></data>
-  <data name="LocalPackageImportFailedStatus" xml:space="preserve"><value>Could not import the package. The profile list was reloaded.</value></data>
-  <data name="LocalPackageStaleRevisionStatus" xml:space="preserve"><value>The profile changed during import. Its package list was reloaded; review the profile and try again.</value></data>
-  <data name="LocalPackageImportInvalidStatus" xml:space="preserve"><value>The manager returned an invalid import result. The profile list was reloaded.</value></data>
-  <data name="CatalogsHeadingControl.Text" xml:space="preserve"><value>Catalogs</value></data>
-  <data name="CatalogsDescriptionControl.Text" xml:space="preserve"><value>Browse enabled catalog sources. Custom catalog metadata is untrusted and never runs from this screen.</value></data>
+  <data name="LocalPackageImportFailedStatus" xml:space="preserve"><value>Could not import the package. The preset list was reloaded.</value></data>
+  <data name="LocalPackageStaleRevisionStatus" xml:space="preserve"><value>The preset changed during import. Its package list was reloaded; review the preset and try again.</value></data>
+  <data name="LocalPackageImportInvalidStatus" xml:space="preserve"><value>The manager returned an invalid import result. The preset list was reloaded.</value></data>
+  <data name="CatalogsHeadingControl.Text" xml:space="preserve"><value>Catalog sources</value></data>
+  <data name="CatalogsDescriptionControl.Text" xml:space="preserve"><value>Enable, refresh, or add Waypoint and Thunderstore catalog sources. Community catalog metadata is untrusted until reviewed.</value></data>
   <data name="AddCustomCatalogButton.Content" xml:space="preserve"><value>Add custom catalog</value></data>
   <data name="RefreshCatalogButton.Content" xml:space="preserve"><value>Refresh catalog</value></data>
   <data name="SetCatalogEnabledButton.Content" xml:space="preserve"><value>Disable catalog</value></data>
@@ -365,14 +317,14 @@
   <data name="CatalogProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Catalog operation in progress</value></data>
   <data name="CatalogBrowseHeadingControl.Text" xml:space="preserve"><value>Browse packages</value></data>
   <data name="CatalogSearchBox.Header" xml:space="preserve"><value>Search catalog packages</value></data>
-  <data name="CatalogSearchBox.PlaceholderText" xml:space="preserve"><value>Name, ID, author, or description</value></data>
+  <data name="CatalogSearchBox.PlaceholderText" xml:space="preserve"><value>Search name, ID, author, or description (Enter to search)</value></data>
   <data name="CatalogSearchSourceCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Filter by catalog source</value></data>
-  <data name="CatalogProfileFilterCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Filter by active profile</value></data>
+  <data name="CatalogProfileFilterCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Filter by active preset</value></data>
   <data name="AllCatalogsOption.Content" xml:space="preserve"><value>All enabled catalogs</value></data>
   <data name="AllCatalogsOptionLabel" xml:space="preserve"><value>All enabled catalogs</value></data>
   <data name="AllPackagesOption.Content" xml:space="preserve"><value>All packages</value></data>
-  <data name="ProfileMemberPackagesOption.Content" xml:space="preserve"><value>In active profile</value></data>
-  <data name="PackagesNotInProfileOption.Content" xml:space="preserve"><value>Not in active profile</value></data>
+  <data name="ProfileMemberPackagesOption.Content" xml:space="preserve"><value>In active preset</value></data>
+  <data name="PackagesNotInProfileOption.Content" xml:space="preserve"><value>Not in active preset</value></data>
   <data name="SearchCatalogsButton.Content" xml:space="preserve"><value>Search</value></data>
   <data name="CatalogSearchStatusControl.Text" xml:space="preserve"><value>Search cached catalog metadata. Refresh a catalog to fetch recent listings.</value></data>
   <data name="CatalogResultsList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Catalog search results</value></data>
@@ -479,28 +431,28 @@
   <data name="CatalogResolutionErrorCycle" xml:space="preserve"><value>Dependency cycle detected at:</value></data>
   <data name="CatalogResolutionErrorSearchLimit" xml:space="preserve"><value>The dependency plan is too large to preview safely.</value></data>
   <data name="CatalogResolutionErrorPreviewLimit" xml:space="preserve"><value>The preview limit has been reached.</value></data>
-  <data name="CatalogResolutionScopeNotice" xml:space="preserve"><value>This preview resolves cached dependency metadata only; it does not verify platform artifacts, active-profile conflicts, or game compatibility.</value></data>
+  <data name="CatalogResolutionScopeNotice" xml:space="preserve"><value>This preview resolves cached dependency metadata only; it does not verify platform artifacts, active-preset conflicts, or game compatibility.</value></data>
   <data name="CatalogTargetsLabel" xml:space="preserve"><value>Supported targets</value></data>
   <data name="CatalogGameTargetLabel" xml:space="preserve"><value>Game</value></data>
   <data name="CatalogGameBuildsLabel" xml:space="preserve"><value>Game builds</value></data>
   <data name="CatalogRuntimesLabel" xml:space="preserve"><value>Runtimes</value></data>
   <data name="CatalogArtifactsLabel" xml:space="preserve"><value>Download artifacts</value></data>
   <data name="CatalogArtifactPlatformLabel" xml:space="preserve"><value>Platform</value></data>
-  <data name="CatalogArtifactSizeLabel" xml:space="preserve"><value>Size in bytes</value></data>
+  <data name="CatalogArtifactSizeLabel" xml:space="preserve"><value>Size</value></data>
   <data name="CatalogArtifactHashLabel" xml:space="preserve"><value>SHA-256</value></data>
   <data name="CatalogArtifactUrlLabel" xml:space="preserve"><value>Download URL</value></data>
   <data name="CatalogPackageVersionCombo.Header" xml:space="preserve"><value>Release version</value></data>
   <data name="CatalogPackageVersionCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Catalog package release version</value></data>
-  <data name="DownloadCatalogPackageButton.Content" xml:space="preserve"><value>Download to profile</value></data>
-  <data name="DownloadCatalogPackageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Download selected package release and dependencies to the active profile</value></data>
+  <data name="DownloadCatalogPackageButton.Content" xml:space="preserve"><value>Install</value></data>
+  <data name="DownloadCatalogPackageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Download selected package release and dependencies to the active preset</value></data>
   <data name="CatalogPackageProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Catalog package download and verification in progress</value></data>
   <data name="CatalogPackageOperationStatusControl.Text" xml:space="preserve"><value>Choose a release to review its platform package and dependency plan.</value></data>
   <data name="CatalogPackageOperationStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Catalog package operation status</value></data>
   <data name="CatalogPackageSelectReleaseStatus" xml:space="preserve"><value>Choose a release to review its platform package and dependency plan.</value></data>
   <data name="CatalogPackageNoReleasesStatus" xml:space="preserve"><value>This package has no releases available in the selected catalog cache.</value></data>
-  <data name="CatalogPackageProfileRequiredStatus" xml:space="preserve"><value>Select and load an active profile before adding catalog packages.</value></data>
+  <data name="CatalogPackageProfileRequiredStatus" xml:space="preserve"><value>Select and load an active preset before adding catalog packages.</value></data>
   <data name="CatalogPackagePlanBlockedStatus" xml:space="preserve"><value>This release has no complete dependency plan. Review the blocked reason above.</value></data>
-  <data name="CatalogPackageResolvingPlanStatus" xml:space="preserve"><value>Resolving the exact dependency plan for the active profile…</value></data>
+  <data name="CatalogPackageResolvingPlanStatus" xml:space="preserve"><value>Resolving the exact dependency plan for the active preset…</value></data>
   <data name="CatalogPackagePlanActionAdd" xml:space="preserve"><value>Add</value></data>
   <data name="CatalogPackagePlanActionUpdate" xml:space="preserve"><value>Update</value></data>
   <data name="CatalogPackagePlanActionKeep" xml:space="preserve"><value>Keep</value></data>
@@ -510,51 +462,50 @@
   <data name="CatalogPackagePlanEnabledNo" xml:space="preserve"><value>no</value></data>
   <data name="CatalogPackagePlanDependenciesPrefix" xml:space="preserve"><value>dependencies</value></data>
   <data name="CatalogPackagePlanFingerprintPrefix" xml:space="preserve"><value>Reviewed plan SHA-256:</value></data>
-  <data name="CatalogPackageNoArtifactStatus" xml:space="preserve"><value>This release has no Windows x64 archive.</value></data>
-  <data name="CatalogPackageNoArtifactArm64Status" xml:space="preserve"><value>This release has no Windows ARM64 archive.</value></data>
-  <data name="CatalogPackageReadyStatus" xml:space="preserve"><value>Review this release and its complete dependency plan before downloading.</value></data>
+  <data name="CatalogPackageNoArtifactStatus" xml:space="preserve"><value>This release has no compatible Windows x64 archive.</value></data>
+  <data name="CatalogPackageNoArtifactArm64Status" xml:space="preserve"><value>This release has no compatible Windows ARM64 archive.</value></data>
+  <data name="CatalogPackageReadyStatus" xml:space="preserve"><value>Review this release and its complete dependency plan before installing.</value></data>
   <data name="CatalogPackageReviewTitle" xml:space="preserve"><value>Review package download</value></data>
   <data name="CatalogPackageReviewIntro" xml:space="preserve"><value>Waypoint will download and verify the package archive and its dependencies:</value></data>
   <data name="CatalogPackageReviewPackagePrefix" xml:space="preserve"><value>Selected release:</value></data>
   <data name="CatalogPackageReviewCatalogPrefix" xml:space="preserve"><value>Catalog:</value></data>
-  <data name="CatalogPackageProfilePrefix" xml:space="preserve"><value>Selected profile:</value></data>
-  <data name="CatalogPackageReviewBoundary" xml:space="preserve"><value>Unrelated new profile entries stay disabled. Dependencies required by existing enabled mods may be enabled as part of the resolved plan. Verified archives are stored in Waypoint’s private package store. No game files are changed, and modded launch remains unavailable. Waypoint will recheck catalog data and profile conflicts before saving.</value></data>
-  <data name="CatalogPackageDownloadConfirmAction" xml:space="preserve"><value>Download and add to profile</value></data>
+  <data name="CatalogPackageProfilePrefix" xml:space="preserve"><value>Selected preset:</value></data>
+  <data name="CatalogPackageReviewBoundary" xml:space="preserve"><value>Unrelated new preset entries stay disabled. Dependencies required by existing enabled mods may be enabled as part of the resolved plan. Verified archives are stored in Waypoint’s private package store until deployed.</value></data>
+  <data name="CatalogPackageDownloadConfirmAction" xml:space="preserve"><value>Download and add to preset</value></data>
   <data name="CatalogPackageCancelledStatus" xml:space="preserve"><value>Catalog package download cancelled. No files were changed.</value></data>
-  <data name="CatalogPackageProfileChangedStatus" xml:space="preserve"><value>The profile changed while the review was open. Reload the profile and review again.</value></data>
+  <data name="CatalogPackageProfileChangedStatus" xml:space="preserve"><value>The preset changed while the review was open. Reload the preset and review again.</value></data>
   <data name="CatalogPackageDownloadingStatus" xml:space="preserve"><value>Downloading, hashing, and validating package archives…</value></data>
-  <data name="CatalogPackageAddedStatus" xml:space="preserve"><value>Verified packages were added to the selected profile. Package count:</value></data>
+  <data name="CatalogPackageAddedStatus" xml:space="preserve"><value>Verified packages were added to the selected preset. Package count:</value></data>
   <data name="CatalogPackageDownloadedCount" xml:space="preserve"><value>Downloaded</value></data>
   <data name="CatalogPackageReusedCount" xml:space="preserve"><value>Already verified</value></data>
-  <data name="CatalogPackageActionFailedStatus" xml:space="preserve"><value>Could not add catalog packages to the profile.</value></data>
+  <data name="CatalogPackageActionFailedStatus" xml:space="preserve"><value>Could not add catalog packages to the preset.</value></data>
   <data name="CatalogPackageInvalidResponseStatus" xml:space="preserve"><value>The manager returned an invalid package-staging result. No game files were changed.</value></data>
-  <data name="ConfigurationEditorHeadingControl.Text" xml:space="preserve"><value>Profile configuration</value></data>
-  <data name="ConfigurationEditorDescriptionControl.Text" xml:space="preserve"><value>Edit JSON stored with one package in the active profile.</value></data>
-  <data name="ConfigurationProfileContextControl.Text" xml:space="preserve"><value>Select an active profile to review package configuration.</value></data>
-  <data name="ConfigurationRuntimeBoundaryControl.Text" xml:space="preserve"><value>Configuration is stored in this profile only. No runtime-verified game adapter currently applies it in-game.</value></data>
-  <data name="ConfigurationModsList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Packages in the active profile with configuration status</value></data>
-  <data name="ConfigurationSelectionStatusControl.Text" xml:space="preserve"><value>Select a package to edit its profile JSON.</value></data>
+  <data name="ConfigurationEditorHeadingControl.Text" xml:space="preserve"><value>Preset configuration</value></data>
+  <data name="ConfigurationEditorDescriptionControl.Text" xml:space="preserve"><value>Edit configuration files or JSON stored with a package in the active preset.</value></data>
+  <data name="ConfigurationProfileContextControl.Text" xml:space="preserve"><value>Select an active preset to review package configuration.</value></data>
+  <data name="ConfigurationRuntimeBoundaryControl.Text" xml:space="preserve"><value>Configuration is stored in this preset and can be synced to the game folder on save or deployment.</value></data>
+  <data name="ConfigurationModsList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Packages in the active preset with configuration status</value></data>
+  <data name="ConfigurationSelectionStatusControl.Text" xml:space="preserve"><value>Select a package to edit its configuration.</value></data>
   <data name="ConfigurationSelectionStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Selected package configuration</value></data>
-  <data name="ConfigurationJsonEditor.Header" xml:space="preserve"><value>Profile JSON</value></data>
+  <data name="ConfigurationJsonEditor.Header" xml:space="preserve"><value>Preset JSON</value></data>
   <data name="ConfigurationJsonEditor.PlaceholderText" xml:space="preserve"><value>Enter JSON</value></data>
-  <data name="ConfigurationJsonEditor.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Package configuration JSON for the active profile</value></data>
-  <data name="ConfigurationEditorStatusControl.Text" xml:space="preserve"><value>Select a package to edit its profile JSON.</value></data>
+  <data name="ConfigurationJsonEditor.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Package configuration JSON for the active preset</value></data>
+  <data name="ConfigurationEditorStatusControl.Text" xml:space="preserve"><value>Select a package to edit its configuration.</value></data>
   <data name="ConfigurationEditorStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Configuration editor status</value></data>
-  <data name="SaveProfileConfigButton.Content" xml:space="preserve"><value>Save profile override</value></data>
+  <data name="SaveProfileConfigButton.Content" xml:space="preserve"><value>Save preset override</value></data>
   <data name="ClearProfileConfigButton.Content" xml:space="preserve"><value>Clear saved override</value></data>
-  <data name="ReloadProfileConfigButton.Content" xml:space="preserve"><value>Reload from profile</value></data>
+  <data name="ReloadProfileConfigButton.Content" xml:space="preserve"><value>Reload from preset</value></data>
   <data name="ConfigurationProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Configuration operation in progress</value></data>
-  <data name="DiagnosticsHeadingControl.Text" xml:space="preserve"><value>Diagnostics</value></data>
+  <data name="DiagnosticsHeadingControl.Text" xml:space="preserve"><value>Support bundle</value></data>
   <data name="DiagnosticsPrivacyDescriptionControl.Text" xml:space="preserve"><value>The preview is a redacted snapshot. Generate a new preview after an operation to include it.</value></data>
   <data name="RecentActivityHeadingControl.Text" xml:space="preserve"><value>Recent activity</value></data>
   <data name="RefreshActivityButton.Content" xml:space="preserve"><value>Refresh</value></data>
   <data name="ActivityEvents.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Recent manager activity</value></data>
   <data name="LibraryNavigationItem.Content" xml:space="preserve"><value>Library</value></data>
-  <data name="ManageProfilesButton.Content" xml:space="preserve"><value>Manage profiles</value></data>
+  <data name="ManageProfilesButton.Content" xml:space="preserve"><value>Manage presets</value></data>
   <data name="ProfilesNavigationItem.Content" xml:space="preserve"><value>Presets</value></data>
   <data name="ModsNavigationItem.Content" xml:space="preserve"><value>Mods</value></data>
   <data name="ConfigurationNavigationItem.Content" xml:space="preserve"><value>Configuration</value></data>
-  <data name="ActivityNavigationItem.Content" xml:space="preserve"><value>Activity</value></data>
   <data name="SettingsNavigationItem.Content" xml:space="preserve"><value>Settings</value></data>
 
   <data name="LibraryHeading" xml:space="preserve"><value>Library</value></data>
@@ -567,9 +518,9 @@
 
   <data name="ProfilesHeading" xml:space="preserve"><value>Presets</value></data>
   <data name="ProfilesSummary" xml:space="preserve"><value>Keep mod setups separate by installation and manage scope explicitly.</value></data>
-  <data name="ProfilesList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mod profiles</value></data>
-  <data name="ProfilesEmptyControl.Text" xml:space="preserve"><value>No profiles yet. Create or import a profile to get started.</value></data>
-  <data name="ProfileListInvalidResponseStatus" xml:space="preserve"><value>Waypoint could not read the profile list. The last valid list remains available.</value></data>
+  <data name="ProfilesList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mod presets</value></data>
+  <data name="ProfilesEmptyControl.Text" xml:space="preserve"><value>No presets yet. Create or import a preset to get started.</value></data>
+  <data name="ProfileListInvalidResponseStatus" xml:space="preserve"><value>Waypoint could not read the preset list. The last valid list remains available.</value></data>
   <data name="ProfileRevisionLabel" xml:space="preserve"><value>Revision</value></data>
   <data name="ProfileTargetUnassigned" xml:space="preserve"><value>Unassigned</value></data>
   <data name="ProfileTargetInstallationPrefix" xml:space="preserve"><value>Installation</value></data>
@@ -577,7 +528,7 @@
   <data name="ProfileInstalledPackageCountLabel" xml:space="preserve"><value>Installed</value></data>
   <data name="ProfileEnabledPackageCountLabel" xml:space="preserve"><value>Enabled</value></data>
   <data name="CreateProfileButtonControl.Content" xml:space="preserve"><value>Create preset</value></data>
-  <data name="CreateProfileButton" xml:space="preserve"><value>Create profile</value></data>
+  <data name="CreateProfileButton" xml:space="preserve"><value>Create preset</value></data>
   <data name="CloneProfileButtonControl.Content" xml:space="preserve"><value>Clone</value></data>
   <data name="CloneProfileButton" xml:space="preserve"><value>Clone</value></data>
   <data name="RenameProfileButtonControl.Content" xml:space="preserve"><value>Rename</value></data>
@@ -595,102 +546,102 @@
   <data name="ActiveProfileLabel" xml:space="preserve"><value>Active</value></data>
   <data name="InactiveProfileLabel" xml:space="preserve"><value>Inactive</value></data>
   <data name="EnabledModsSuffix" xml:space="preserve"><value>enabled mods</value></data>
-  <data name="NoProfilesStatus" xml:space="preserve"><value>No profiles yet. Create a profile to get started.</value></data>
+  <data name="NoProfilesStatus" xml:space="preserve"><value>No presets yet. Create a preset to get started.</value></data>
   <data name="CancelAction" xml:space="preserve"><value>Cancel</value></data>
-  <data name="ProfilesSearchControl.PlaceholderText" xml:space="preserve"><value>Search profiles by name</value></data>
-  <data name="ProfilesSearchControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search profiles by name</value></data>
-  <data name="ProfilesNoSearchResultsControl.Text" xml:space="preserve"><value>No profiles match this search.</value></data>
-  <data name="ProfilesNoSearchResultsControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile search results</value></data>
-  <data name="NoActiveProfileStatus" xml:space="preserve"><value>No active profile selected.</value></data>
-  <data name="ProfileCountPrefix" xml:space="preserve"><value>Profiles available:</value></data>
-  <data name="ProfileSelectedStatus" xml:space="preserve"><value>Selected profile:</value></data>
-  <data name="ProfileTargetAlreadyMatchesStatus" xml:space="preserve"><value>This profile already has that scope.</value></data>
-  <data name="ProfileTargetSelectInstallationFirstStatus" xml:space="preserve"><value>Select a present installation in the Library before assigning this profile.</value></data>
-  <data name="ProfileTargetChangeConfirmTitle" xml:space="preserve"><value>Change profile scope?</value></data>
-  <data name="ProfileTargetChangeConfirmDescription" xml:space="preserve"><value>This changes which installation this profile belongs to. It does not copy or modify game files.</value></data>
+  <data name="ProfilesSearchControl.PlaceholderText" xml:space="preserve"><value>Search presets by name</value></data>
+  <data name="ProfilesSearchControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search presets by name</value></data>
+  <data name="ProfilesNoSearchResultsControl.Text" xml:space="preserve"><value>No presets match this search.</value></data>
+  <data name="ProfilesNoSearchResultsControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Preset search results</value></data>
+  <data name="NoActiveProfileStatus" xml:space="preserve"><value>No active preset selected.</value></data>
+  <data name="ProfileCountPrefix" xml:space="preserve"><value>Presets available:</value></data>
+  <data name="ProfileSelectedStatus" xml:space="preserve"><value>Active preset:</value></data>
+  <data name="ProfileTargetAlreadyMatchesStatus" xml:space="preserve"><value>This preset already has that scope.</value></data>
+  <data name="ProfileTargetSelectInstallationFirstStatus" xml:space="preserve"><value>Select a present installation in the Library before assigning this preset.</value></data>
+  <data name="ProfileTargetChangeConfirmTitle" xml:space="preserve"><value>Change preset scope?</value></data>
+  <data name="ProfileTargetChangeConfirmDescription" xml:space="preserve"><value>This changes which installation this preset belongs to. It does not copy or modify game files.</value></data>
   <data name="ProfileTargetCurrentLabel" xml:space="preserve"><value>Current scope</value></data>
   <data name="ProfileTargetDestinationLabel" xml:space="preserve"><value>New scope</value></data>
   <data name="ProfileTargetChangeConfirmAction" xml:space="preserve"><value>Change scope</value></data>
-  <data name="ProfileTargetSelectionChangedStatus" xml:space="preserve"><value>The selected installation changed during confirmation. Review the profile scope again.</value></data>
-  <data name="ProfileTargetChangedStatus" xml:space="preserve"><value>Profile scope changed.</value></data>
-  <data name="ProfileSavedStatus" xml:space="preserve"><value>Profile saved.</value></data>
-  <data name="ProfileNamePlaceholder" xml:space="preserve"><value>Profile name</value></data>
-  <data name="ProfileNameRequiredStatus" xml:space="preserve"><value>Enter a profile name.</value></data>
-  <data name="CreateProfileTitle" xml:space="preserve"><value>Create profile</value></data>
-  <data name="CloneProfileTitle" xml:space="preserve"><value>Clone profile</value></data>
-  <data name="RenameProfileTitle" xml:space="preserve"><value>Rename profile</value></data>
-  <data name="DeleteProfileTitle" xml:space="preserve"><value>Delete profile?</value></data>
-  <data name="DeleteProfileConfirmation" xml:space="preserve"><value>This deletes the selected profile and its saved profile revisions. Continue?</value></data>
+  <data name="ProfileTargetSelectionChangedStatus" xml:space="preserve"><value>The selected installation changed during confirmation. Review the preset scope again.</value></data>
+  <data name="ProfileTargetChangedStatus" xml:space="preserve"><value>Preset scope changed.</value></data>
+  <data name="ProfileSavedStatus" xml:space="preserve"><value>Preset saved.</value></data>
+  <data name="ProfileNamePlaceholder" xml:space="preserve"><value>Preset name</value></data>
+  <data name="ProfileNameRequiredStatus" xml:space="preserve"><value>Enter a preset name.</value></data>
+  <data name="CreateProfileTitle" xml:space="preserve"><value>Create preset</value></data>
+  <data name="CloneProfileTitle" xml:space="preserve"><value>Clone preset</value></data>
+  <data name="RenameProfileTitle" xml:space="preserve"><value>Rename preset</value></data>
+  <data name="DeleteProfileTitle" xml:space="preserve"><value>Delete preset?</value></data>
+  <data name="DeleteProfileConfirmation" xml:space="preserve"><value>This deletes the selected preset and its saved revisions. Continue?</value></data>
   <data name="CancelButton" xml:space="preserve"><value>Cancel</value></data>
   <data name="ContinueButton" xml:space="preserve"><value>Continue</value></data>
-  <data name="SelectProfileFirstStatus" xml:space="preserve"><value>Select a profile first.</value></data>
-  <data name="ProfileDeletedStatus" xml:space="preserve"><value>Profile deleted.</value></data>
-  <data name="ProfileRestoredStatus" xml:space="preserve"><value>Profile restored from its selected revision.</value></data>
-  <data name="NoProfileHistoryStatus" xml:space="preserve"><value>No earlier profile revision is available to restore.</value></data>
+  <data name="SelectProfileFirstStatus" xml:space="preserve"><value>Select a preset first.</value></data>
+  <data name="ProfileDeletedStatus" xml:space="preserve"><value>Preset deleted.</value></data>
+  <data name="ProfileRestoredStatus" xml:space="preserve"><value>Preset restored from its selected revision.</value></data>
+  <data name="NoProfileHistoryStatus" xml:space="preserve"><value>No earlier preset revision is available to restore.</value></data>
   <data name="RevisionLabel" xml:space="preserve"><value>Revision</value></data>
-  <data name="RestoreProfileTitle" xml:space="preserve"><value>Choose a profile revision</value></data>
+  <data name="RestoreProfileTitle" xml:space="preserve"><value>Choose a preset revision</value></data>
   <data name="RestoreProfileConfirmTitle" xml:space="preserve"><value>Restore this revision?</value></data>
-  <data name="RestoreProfileConfirmDescription" xml:space="preserve"><value>The current profile state will be replaced by the selected saved revision.</value></data>
+  <data name="RestoreProfileConfirmDescription" xml:space="preserve"><value>The current preset state will be replaced by the selected saved revision.</value></data>
   <data name="DeleteProfileButton" xml:space="preserve"><value>Delete</value></data>
   <data name="RestoreProfileButton" xml:space="preserve"><value>Restore</value></data>
-  <data name="ImportProfileDialogTitle" xml:space="preserve"><value>Choose a profile archive</value></data>
-  <data name="ImportProfileTitle" xml:space="preserve"><value>Review profile import</value></data>
-  <data name="ProfileImportConflictTitle" xml:space="preserve"><value>A profile with this ID already exists</value></data>
+  <data name="ImportProfileDialogTitle" xml:space="preserve"><value>Choose a preset archive</value></data>
+  <data name="ImportProfileTitle" xml:space="preserve"><value>Review preset import</value></data>
+  <data name="ProfileImportConflictTitle" xml:space="preserve"><value>A preset with this ID already exists</value></data>
   <data name="ProfileImportDestinationPrefix" xml:space="preserve"><value>Import destination:</value></data>
   <data name="ProfileImportScopeRemappedPrefix" xml:space="preserve"><value>Archive scope reassigned:</value></data>
-  <data name="ImportProfilePreviewPrefix" xml:space="preserve"><value>Import profile</value></data>
+  <data name="ImportProfilePreviewPrefix" xml:space="preserve"><value>Import preset</value></data>
   <data name="ImportProfilePreviewSuffix" xml:space="preserve"><value>mods after reviewing this archive</value></data>
   <data name="ImportArchiveInspectionDescription" xml:space="preserve"><value>Inspect the validated archive below. It includes mod versions, enabled state, load order, configuration, and asset metadata.</value></data>
-  <data name="ImportArchiveContentsHeading" xml:space="preserve"><value>Validated profile archive</value></data>
-  <data name="ImportProfileConfirmButton" xml:space="preserve"><value>Import profile</value></data>
+  <data name="ImportArchiveContentsHeading" xml:space="preserve"><value>Validated preset archive</value></data>
+  <data name="ImportProfileConfirmButton" xml:space="preserve"><value>Import preset</value></data>
   <data name="KeepBothButton" xml:space="preserve"><value>Keep both</value></data>
   <data name="ReplaceProfileButton" xml:space="preserve"><value>Replace existing</value></data>
-  <data name="ReplaceProfileConfirmTitle" xml:space="preserve"><value>Replace the existing profile?</value></data>
-  <data name="ReplaceProfileConfirmDescription" xml:space="preserve"><value>This replaces the existing profile after its current revision has been checked. Continue with profile</value></data>
-  <data name="ProfileImportedStatus" xml:space="preserve"><value>Profile imported.</value></data>
-  <data name="ProfileExportedStatus" xml:space="preserve"><value>Profile exported.</value></data>
-  <data name="ExportProfileDialogTitle" xml:space="preserve"><value>Save profile archive</value></data>
-  <data name="DefaultProfileFileName" xml:space="preserve"><value>waypoint-profile.json</value></data>
+  <data name="ReplaceProfileConfirmTitle" xml:space="preserve"><value>Replace the existing preset?</value></data>
+  <data name="ReplaceProfileConfirmDescription" xml:space="preserve"><value>This replaces the existing preset after its current revision has been checked. Continue with preset</value></data>
+  <data name="ProfileImportedStatus" xml:space="preserve"><value>Preset imported.</value></data>
+  <data name="ProfileExportedStatus" xml:space="preserve"><value>Preset exported.</value></data>
+  <data name="ExportProfileDialogTitle" xml:space="preserve"><value>Save preset archive</value></data>
+  <data name="DefaultProfileFileName" xml:space="preserve"><value>waypoint-preset.json</value></data>
   <data name="JsonFileTypeLabel" xml:space="preserve"><value>JSON file</value></data>
 
   <data name="ModsHeading" xml:space="preserve"><value>Mods</value></data>
-  <data name="ModsSummary" xml:space="preserve"><value>Browse the catalog or import local mods. Play does not apply profile mods yet.</value></data>
+  <data name="ModsSummary" xml:space="preserve"><value>Browse catalogs, manage installed mods, and deploy presets to your game folder.</value></data>
   <data name="ConfigurationHeading" xml:space="preserve"><value>Configuration</value></data>
-  <data name="ConfigurationSummary" xml:space="preserve"><value>Edit profile-scoped JSON for a selected package. Settings are stored only; no game adapter applies them in-game.</value></data>
-  <data name="ConfigurationActiveProfilePrefix" xml:space="preserve"><value>Active profile:</value></data>
-  <data name="ConfigurationNoActiveProfileStatus" xml:space="preserve"><value>Select an active profile to review its package configuration.</value></data>
-  <data name="ConfigurationNoPackagesStatus" xml:space="preserve"><value>No packages are available in the active profile.</value></data>
-  <data name="ConfigurationPackageNotInProfileStatus" xml:space="preserve"><value>This package is no longer present in the active profile. Reload the profile list.</value></data>
+  <data name="ConfigurationSummary" xml:space="preserve"><value>Edit preset-scoped configuration files and JSON overrides for installed packages.</value></data>
+  <data name="ConfigurationActiveProfilePrefix" xml:space="preserve"><value>Active preset:</value></data>
+  <data name="ConfigurationNoActiveProfileStatus" xml:space="preserve"><value>Select an active preset to review its package configuration.</value></data>
+  <data name="ConfigurationNoPackagesStatus" xml:space="preserve"><value>No packages are available in the active preset.</value></data>
+  <data name="ConfigurationPackageNotInProfileStatus" xml:space="preserve"><value>This package is no longer present in the active preset. Reload the preset list.</value></data>
   <data name="ConfigurationSelectedPackagePrefix" xml:space="preserve"><value>Selected package:</value></data>
-  <data name="ConfigurationOverrideSavedLabel" xml:space="preserve"><value>Profile override saved</value></data>
-  <data name="ConfigurationDefaultLabel" xml:space="preserve"><value>Using default profile JSON</value></data>
-  <data name="ConfigurationOverrideStatus" xml:space="preserve"><value>A profile-specific JSON override is saved.</value></data>
+  <data name="ConfigurationOverrideSavedLabel" xml:space="preserve"><value>Preset override saved</value></data>
+  <data name="ConfigurationDefaultLabel" xml:space="preserve"><value>Default configuration</value></data>
+  <data name="ConfigurationOverrideStatus" xml:space="preserve"><value>A preset-specific JSON override is saved.</value></data>
   <data name="ConfigurationDefaultStatus" xml:space="preserve"><value>No override is saved. The editor shows the default empty JSON object.</value></data>
-  <data name="ConfigurationUnsavedStatus" xml:space="preserve"><value>Unsaved changes. Saving stores this JSON in the selected profile only.</value></data>
+  <data name="ConfigurationUnsavedStatus" xml:space="preserve"><value>Unsaved changes. Saving stores this JSON in the selected preset.</value></data>
   <data name="ConfigurationInvalidJsonStatus" xml:space="preserve"><value>Enter valid JSON before saving.</value></data>
   <data name="ConfigurationTooLargeStatus" xml:space="preserve"><value>Configuration JSON exceeds the 1 MiB UTF-8 size limit.</value></data>
-  <data name="ConfigurationStaleDraftStatus" xml:space="preserve"><value>The profile changed after this editor was loaded. Your draft is preserved; reload the profile before saving.</value></data>
-  <data name="ConfigurationProfileChangedStatus" xml:space="preserve"><value>The active profile changed while this draft was open. Reload the selected profile before saving.</value></data>
-  <data name="ConfigurationRefreshFailedWithDraftStatus" xml:space="preserve"><value>Could not refresh the profile. Your draft is preserved and cannot be saved until the profile is reloaded.</value></data>
-  <data name="ConfigurationSavingStatus" xml:space="preserve"><value>Saving profile configuration…</value></data>
-  <data name="ConfigurationSavedStatus" xml:space="preserve"><value>Profile JSON override saved.</value></data>
-  <data name="ConfigurationClearedStatus" xml:space="preserve"><value>Profile JSON override cleared. The default empty JSON object is shown.</value></data>
-  <data name="ConfigurationSaveFailedStatus" xml:space="preserve"><value>Could not save profile configuration.</value></data>
-  <data name="ConfigurationInvalidResponseStatus" xml:space="preserve"><value>The manager returned an incomplete configuration update result. The profile is being reloaded.</value></data>
-  <data name="ConfigurationSaveConfirmTitle" xml:space="preserve"><value>Save this profile override?</value></data>
-  <data name="ConfigurationSaveConfirmDescription" xml:space="preserve"><value>This saves JSON for the selected package in the active profile. It does not apply settings to the running game.</value></data>
-  <data name="ConfigurationSaveAction" xml:space="preserve"><value>Save JSON</value></data>
-  <data name="ConfigurationClearConfirmTitle" xml:space="preserve"><value>Clear this profile override?</value></data>
-  <data name="ConfigurationClearConfirmDescription" xml:space="preserve"><value>This removes the selected package's saved JSON override from the active profile. The package's default profile JSON will be shown.</value></data>
-  <data name="ConfigurationClearConfirmWithDraftDescription" xml:space="preserve"><value>This removes the saved override and discards your unsaved editor changes. The package's default profile JSON will be shown.</value></data>
+  <data name="ConfigurationStaleDraftStatus" xml:space="preserve"><value>The preset changed after this editor was loaded. Your draft is preserved; reload the preset before saving.</value></data>
+  <data name="ConfigurationProfileChangedStatus" xml:space="preserve"><value>The active preset changed while this draft was open. Reload the selected preset before saving.</value></data>
+  <data name="ConfigurationRefreshFailedWithDraftStatus" xml:space="preserve"><value>Could not refresh the preset. Your draft is preserved and cannot be saved until the preset is reloaded.</value></data>
+  <data name="ConfigurationSavingStatus" xml:space="preserve"><value>Saving preset configuration…</value></data>
+  <data name="ConfigurationSavedStatus" xml:space="preserve"><value>Preset JSON override saved.</value></data>
+  <data name="ConfigurationClearedStatus" xml:space="preserve"><value>Preset JSON override cleared. The default empty JSON object is shown.</value></data>
+  <data name="ConfigurationSaveFailedStatus" xml:space="preserve"><value>Could not save preset configuration.</value></data>
+  <data name="ConfigurationInvalidResponseStatus" xml:space="preserve"><value>The manager returned an incomplete configuration update result. The preset is being reloaded.</value></data>
+  <data name="ConfigurationSaveConfirmTitle" xml:space="preserve"><value>Save this preset override?</value></data>
+  <data name="ConfigurationSaveConfirmDescription" xml:space="preserve"><value>This saves JSON for the selected package in the active preset.</value></data>
+  <data name="ConfigurationSaveAction" xml:space="preserve"><value>Save</value></data>
+  <data name="ConfigurationClearConfirmTitle" xml:space="preserve"><value>Clear this preset override?</value></data>
+  <data name="ConfigurationClearConfirmDescription" xml:space="preserve"><value>This removes the selected package's saved JSON override from the active preset. The package's default preset JSON will be shown.</value></data>
+  <data name="ConfigurationClearConfirmWithDraftDescription" xml:space="preserve"><value>This removes the saved override and discards your unsaved editor changes. The package's default preset JSON will be shown.</value></data>
   <data name="ConfigurationClearAction" xml:space="preserve"><value>Clear override</value></data>
-  <data name="ConfigurationReloadConfirmTitle" xml:space="preserve"><value>Reload profile JSON?</value></data>
-  <data name="ConfigurationReloadConfirmDescription" xml:space="preserve"><value>This discards the current editor draft and reloads the selected package's saved JSON from the active profile.</value></data>
+  <data name="ConfigurationReloadConfirmTitle" xml:space="preserve"><value>Reload preset configuration?</value></data>
+  <data name="ConfigurationReloadConfirmDescription" xml:space="preserve"><value>This discards the current editor draft and reloads the selected package's saved configuration from the active preset.</value></data>
   <data name="ConfigurationReloadAction" xml:space="preserve"><value>Discard draft and reload</value></data>
   <data name="ConfigurationUnsavedTitle" xml:space="preserve"><value>Unsaved configuration changes</value></data>
   <data name="ConfigurationWaitBeforeCloseStatus" xml:space="preserve"><value>Wait for the current configuration operation to finish before closing Waypoint.</value></data>
-  <data name="ConfigurationUnsavedDescription" xml:space="preserve"><value>Save the JSON to the active profile, discard the draft, or keep editing. Profile JSON is stored only and is not applied in-game.</value></data>
-  <data name="ConfigurationUnsavedStaleDescription" xml:space="preserve"><value>The profile changed after this draft was loaded. Saving is blocked until the profile is reloaded. Discard the draft or keep editing.</value></data>
+  <data name="ConfigurationUnsavedDescription" xml:space="preserve"><value>Save your changes to the active preset, discard the draft, or keep editing.</value></data>
+  <data name="ConfigurationUnsavedStaleDescription" xml:space="preserve"><value>The preset changed after this draft was loaded. Saving is blocked until the preset is reloaded. Discard the draft or keep editing.</value></data>
   <data name="ConfigurationDiscardAction" xml:space="preserve"><value>Discard changes</value></data>
   <data name="ConfigurationKeepEditingAction" xml:space="preserve"><value>Keep editing</value></data>
 
@@ -707,27 +658,99 @@
   <data name="NoRecentActivityStatus" xml:space="preserve"><value>No activity has been recorded yet.</value></data>
   <data name="UnknownActivityTime" xml:space="preserve"><value>Unknown time</value></data>
   <data name="ActivityUnknownOperation" xml:space="preserve"><value>Manager operation</value></data>
-  <data name="ActivityProfileCreated" xml:space="preserve"><value>Profile created</value></data>
-  <data name="ActivityProfileSelected" xml:space="preserve"><value>Active profile changed</value></data>
-  <data name="ActivityProfileCloned" xml:space="preserve"><value>Profile duplicated</value></data>
-  <data name="ActivityProfileRenamed" xml:space="preserve"><value>Profile renamed</value></data>
-  <data name="ActivityProfileDeleted" xml:space="preserve"><value>Profile deleted</value></data>
-  <data name="ActivityProfileRestored" xml:space="preserve"><value>Profile restored</value></data>
-  <data name="ActivityProfileExported" xml:space="preserve"><value>Profile exported</value></data>
-  <data name="ActivityProfileImported" xml:space="preserve"><value>Profile imported</value></data>
+  <data name="ActivityAppUpdateChecked" xml:space="preserve"><value>Checked for Waypoint updates</value></data>
+  <data name="ActivityAppUpdateOperationFailed" xml:space="preserve"><value>Waypoint update operation failed</value></data>
+  <data name="ActivityAppUpdateStaged" xml:space="preserve"><value>Waypoint update staged</value></data>
+  <data name="ActivityCatalogCacheUnavailable" xml:space="preserve"><value>Catalog cache unavailable</value></data>
+  <data name="ActivityCatalogDisabled" xml:space="preserve"><value>Catalog source disabled</value></data>
+  <data name="ActivityCatalogEnabled" xml:space="preserve"><value>Catalog source enabled</value></data>
+  <data name="ActivityCatalogPackageDownloadFailed" xml:space="preserve"><value>Catalog package download failed</value></data>
+  <data name="ActivityCatalogPackagesStaged" xml:space="preserve"><value>Catalog packages staged</value></data>
+  <data name="ActivityCatalogRefreshFailed" xml:space="preserve"><value>Catalog refresh failed</value></data>
+  <data name="ActivityCatalogRefreshed" xml:space="preserve"><value>Catalog refreshed</value></data>
+  <data name="ActivityCatalogSourceAdded" xml:space="preserve"><value>Catalog source added</value></data>
+  <data name="ActivityCatalogSourceRemoved" xml:space="preserve"><value>Catalog source removed</value></data>
+  <data name="ActivityDiagnosticLogLinesSkipped" xml:space="preserve"><value>Diagnostic log lines skipped</value></data>
+  <data name="ActivityDownloadCancelled" xml:space="preserve"><value>Download cancelled</value></data>
+  <data name="ActivityEpicLauncherManifestDirectoryUnreadable" xml:space="preserve"><value>Epic Launcher manifest directory unreadable</value></data>
+  <data name="ActivityEpicLauncherManifestEntryLimit" xml:space="preserve"><value>Epic Launcher manifest entry limit reached</value></data>
+  <data name="ActivityEpicLauncherManifestEntryUnreadable" xml:space="preserve"><value>Epic Launcher manifest entry unreadable</value></data>
+  <data name="ActivityEpicLauncherManifestInvalid" xml:space="preserve"><value>Epic Launcher manifest invalid</value></data>
+  <data name="ActivityEpicLauncherManifestRecordSkipped" xml:space="preserve"><value>Epic Launcher manifest record skipped</value></data>
+  <data name="ActivityEpicLauncherRegistryUpdateFailed" xml:space="preserve"><value>Epic Launcher registry update failed</value></data>
+  <data name="ActivityGameDiscoveryCompleted" xml:space="preserve"><value>Game discovery completed</value></data>
+  <data name="ActivityGameInstallationAdded" xml:space="preserve"><value>Game installation added</value></data>
+  <data name="ActivityGameInstallationRemoved" xml:space="preserve"><value>Game installation removed</value></data>
+  <data name="ActivityGameInstallationSelected" xml:space="preserve"><value>Active game installation changed</value></data>
+  <data name="ActivityGameRegistryUnavailable" xml:space="preserve"><value>Game registry unavailable</value></data>
+  <data name="ActivityHeroicEpicMetadataInvalid" xml:space="preserve"><value>Heroic Epic metadata invalid</value></data>
+  <data name="ActivityHeroicEpicMetadataUnreadable" xml:space="preserve"><value>Heroic Epic metadata unreadable</value></data>
+  <data name="ActivityHeroicGogMetadataInvalid" xml:space="preserve"><value>Heroic GOG metadata invalid</value></data>
+  <data name="ActivityHeroicGogMetadataUnreadable" xml:space="preserve"><value>Heroic GOG metadata unreadable</value></data>
+  <data name="ActivityHeroicRegistryUpdateFailed" xml:space="preserve"><value>Heroic registry update failed</value></data>
+  <data name="ActivityInstallationDeploymentCommitted" xml:space="preserve"><value>Preset deployed to game installation</value></data>
+  <data name="ActivityInstallationDeploymentFailed" xml:space="preserve"><value>Game installation deployment failed</value></data>
+  <data name="ActivityInstallationDeploymentRecovered" xml:space="preserve"><value>Interrupted game deployment recovered</value></data>
+  <data name="ActivityInstallationLaunchOptionsSaved" xml:space="preserve"><value>Game launch options saved</value></data>
+  <data name="ActivityInstallationVanillaRestored" xml:space="preserve"><value>Game installation restored to vanilla</value></data>
+  <data name="ActivityLocalPackageImportFailed" xml:space="preserve"><value>Local package import failed</value></data>
+  <data name="ActivityLocalPackageImported" xml:space="preserve"><value>Local package imported</value></data>
+  <data name="ActivityLocalPackageProfileSaveFailed" xml:space="preserve"><value>Preset save failed after local import</value></data>
+  <data name="ActivityLocalPackageStoreRetained" xml:space="preserve"><value>Local package retained in store</value></data>
+  <data name="ActivityManagerRequestFailed" xml:space="preserve"><value>Manager operation failed</value></data>
+  <data name="ActivityManagerStateLockRecovered" xml:space="preserve"><value>Manager state lock recovered</value></data>
+  <data name="ActivityOfficialCatalogSourceMigrated" xml:space="preserve"><value>Official catalog source migrated</value></data>
+  <data name="ActivityPackageRecoveryFailed" xml:space="preserve"><value>Package store recovery failed</value></data>
+  <data name="ActivityProfileBundleExported" xml:space="preserve"><value>Preset ZIP bundle exported</value></data>
+  <data name="ActivityProfileBundleImported" xml:space="preserve"><value>Preset ZIP bundle imported</value></data>
+  <data name="ActivityProfileCloned" xml:space="preserve"><value>Preset duplicated</value></data>
+  <data name="ActivityProfileCodeExported" xml:space="preserve"><value>Preset share code exported</value></data>
+  <data name="ActivityProfileCodeImported" xml:space="preserve"><value>Preset imported from share code</value></data>
+  <data name="ActivityProfileConfigFileReset" xml:space="preserve"><value>Mod configuration file reset</value></data>
+  <data name="ActivityProfileConfigFileSaved" xml:space="preserve"><value>Mod configuration file saved</value></data>
+  <data name="ActivityProfileCreated" xml:space="preserve"><value>Preset created</value></data>
+  <data name="ActivityProfileDeleted" xml:space="preserve"><value>Preset deleted</value></data>
+  <data name="ActivityProfileExported" xml:space="preserve"><value>Preset exported</value></data>
+  <data name="ActivityProfileFolderSyncChecked" xml:space="preserve"><value>Preset folder sync checked</value></data>
+  <data name="ActivityProfileFolderSyncResolved" xml:space="preserve"><value>Preset folder sync conflict resolved</value></data>
+  <data name="ActivityProfileImported" xml:space="preserve"><value>Preset imported</value></data>
+  <data name="ActivityProfileLoadOrderChanged" xml:space="preserve"><value>Preset load order updated</value></data>
+  <data name="ActivityProfileModConfigurationReset" xml:space="preserve"><value>Mod JSON configuration cleared</value></data>
+  <data name="ActivityProfileModConfigurationSaved" xml:space="preserve"><value>Mod JSON configuration saved</value></data>
+  <data name="ActivityProfileModDisabled" xml:space="preserve"><value>Mod disabled in preset</value></data>
+  <data name="ActivityProfileModEnabled" xml:space="preserve"><value>Mod enabled in preset</value></data>
+  <data name="ActivityProfileModIgnoreChanged" xml:space="preserve"><value>Mod ignored version updated</value></data>
+  <data name="ActivityProfileModPinChanged" xml:space="preserve"><value>Mod version pin updated</value></data>
+  <data name="ActivityProfileModRemoved" xml:space="preserve"><value>Mod removed from preset</value></data>
+  <data name="ActivityProfileModsAllDisabled" xml:space="preserve"><value>All mods disabled in preset</value></data>
+  <data name="ActivityProfileModsAllEnabled" xml:space="preserve"><value>All mods enabled in preset</value></data>
+  <data name="ActivityProfileModsBulkDisabled" xml:space="preserve"><value>Selected mods disabled in preset</value></data>
+  <data name="ActivityProfileModsBulkEnabled" xml:space="preserve"><value>Selected mods enabled in preset</value></data>
+  <data name="ActivityProfileModsBulkRemoved" xml:space="preserve"><value>Selected mods removed from preset</value></data>
+  <data name="ActivityProfileRenamed" xml:space="preserve"><value>Preset renamed</value></data>
+  <data name="ActivityProfileRestored" xml:space="preserve"><value>Preset restored</value></data>
+  <data name="ActivityProfileSelected" xml:space="preserve"><value>Active preset changed</value></data>
+  <data name="ActivityProfileTargetChanged" xml:space="preserve"><value>Preset scope changed</value></data>
   <data name="ActivitySettingsSaved" xml:space="preserve"><value>Settings saved</value></data>
   <data name="ActivitySetupResumed" xml:space="preserve"><value>Setup opened or resumed</value></data>
   <data name="ActivitySetupAdvanced" xml:space="preserve"><value>Setup step completed</value></data>
   <data name="ActivitySetupSkipped" xml:space="preserve"><value>Setup skipped for now</value></data>
   <data name="ActivitySetupReset" xml:space="preserve"><value>Setup reset</value></data>
   <data name="ActivitySetupInstallationSelected" xml:space="preserve"><value>Setup installation selection changed</value></data>
-  <data name="ActivitySetupProfileSelected" xml:space="preserve"><value>Setup profile selected</value></data>
+  <data name="ActivitySetupProfileSelected" xml:space="preserve"><value>Setup preset selected</value></data>
   <data name="ActivitySetupReviewed" xml:space="preserve"><value>Setup changes reviewed</value></data>
-  <data name="ActivityManagerRequestFailed" xml:space="preserve"><value>Manager operation failed</value></data>
+  <data name="ActivityStagedUpdateRecovered" xml:space="preserve"><value>Staged update verified</value></data>
+  <data name="ActivityStandardLaunchHandedOff" xml:space="preserve"><value>Standard game launch handed off</value></data>
+  <data name="ActivityStandardLaunchHandoffFailed" xml:space="preserve"><value>Standard game launch handoff failed</value></data>
+  <data name="ActivitySteamAppManifestUnreadable" xml:space="preserve"><value>Steam app manifest unreadable</value></data>
+  <data name="ActivitySteamLibraryListUnreadable" xml:space="preserve"><value>Steam library list unreadable</value></data>
+  <data name="ActivitySteamLibraryUnreadable" xml:space="preserve"><value>Steam library unreadable</value></data>
+  <data name="ActivitySteamScanFailed" xml:space="preserve"><value>Steam library scan failed</value></data>
+  <data name="ActivityUnusedPackagesPruned" xml:space="preserve"><value>Unused stored packages pruned</value></data>
   <data name="ActivityComponentManager" xml:space="preserve"><value>Manager</value></data>
   <data name="ActivityComponentCatalog" xml:space="preserve"><value>Catalog</value></data>
   <data name="ActivityComponentPackage" xml:space="preserve"><value>Package</value></data>
-  <data name="ActivityComponentProfile" xml:space="preserve"><value>Profile</value></data>
+  <data name="ActivityComponentProfile" xml:space="preserve"><value>Preset</value></data>
   <data name="ActivityComponentLoader" xml:space="preserve"><value>Loader</value></data>
   <data name="ActivityComponentGameIntegration" xml:space="preserve"><value>Game integration</value></data>
   <data name="ActivityComponentUpdate" xml:space="preserve"><value>Update</value></data>
@@ -786,7 +809,7 @@
   <data name="AppUpdatePublishedLabel" xml:space="preserve"><value>Published</value></data>
   <data name="AppUpdatePlatformLabel" xml:space="preserve"><value>Platform</value></data>
   <data name="AppUpdateAssetLabel" xml:space="preserve"><value>Package</value></data>
-  <data name="AppUpdateSizeLabel" xml:space="preserve"><value>Size in bytes</value></data>
+  <data name="AppUpdateSizeLabel" xml:space="preserve"><value>Size</value></data>
   <data name="AppUpdateExpectedHashLabel" xml:space="preserve"><value>Expected SHA-256</value></data>
   <data name="AppUpdateVerifiedHashLabel" xml:space="preserve"><value>Verified SHA-256</value></data>
   <data name="AppUpdateIntegrityLabel" xml:space="preserve"><value>Integrity check</value></data>
@@ -830,13 +853,13 @@
   <data name="LibraryShortcutLabel.Text" xml:space="preserve"><value>Library</value></data>
   <data name="LibraryShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Library navigation shortcut</value></data>
   <data name="ProfilesShortcutLabel.Text" xml:space="preserve"><value>Presets</value></data>
-  <data name="ProfilesShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profiles navigation shortcut</value></data>
+  <data name="ProfilesShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Presets navigation shortcut</value></data>
   <data name="ModsShortcutLabel.Text" xml:space="preserve"><value>Mods</value></data>
   <data name="ModsShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mods navigation shortcut</value></data>
   <data name="ConfigurationShortcutLabel.Text" xml:space="preserve"><value>Configuration</value></data>
   <data name="ConfigurationShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Configuration navigation shortcut</value></data>
   <data name="ActivityShortcutLabel.Text" xml:space="preserve"><value>Diagnostics &amp; Recovery</value></data>
-  <data name="ActivityShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Activity navigation shortcut</value></data>
+  <data name="ActivityShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Diagnostics and Recovery navigation shortcut</value></data>
   <data name="SettingsShortcutLabel.Text" xml:space="preserve"><value>Settings</value></data>
   <data name="SettingsShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings navigation shortcut</value></data>
   <data name="ShortcutOff" xml:space="preserve"><value>Off</value></data>
@@ -851,20 +874,21 @@
   <data name="ConfigApplyFields" xml:space="preserve"><value>Apply to draft</value></data>
   <data name="ConfigFieldsError" xml:space="preserve"><value>Use a JSON object with simple fields. Check numbers and field sizes, or edit the JSON directly.</value></data>
   <data name="ExportBundleButton.Content" xml:space="preserve"><value>Export ZIP…</value></data>
-  <data name="ProfileFormats" xml:space="preserve"><value>Profile archive (JSON or ZIP)</value></data>
+  <data name="ProfileFormats" xml:space="preserve"><value>Preset archive (JSON or ZIP)</value></data>
   <data name="BundleReview" xml:space="preserve"><value>Only import packages from a source you trust.</value></data>
   <data name="BundleChoose" xml:space="preserve"><value>Select local packages to include. Save to a new ZIP file.</value></data>
-  <data name="BundleType" xml:space="preserve"><value>Portable profile ZIP</value></data>
+  <data name="BundleType" xml:space="preserve"><value>Portable preset ZIP</value></data>
   <data name="BundleBytes" xml:space="preserve"><value>Package bytes: {count}</value></data>
+  <data name="BundleSizeLabel" xml:space="preserve"><value>Package size</value></data>
   <data name="DownloadBytes" xml:space="preserve"><value>{count} bytes</value></data>
   <data name="DownloadMods" xml:space="preserve"><value>Mods</value></data>
   <data name="DownloadCancel" xml:space="preserve"><value>Cancel download</value></data>
-  <data name="DownloadEnded" xml:space="preserve"><value>Refresh Activity to see current downloads.</value></data>
+  <data name="DownloadEnded" xml:space="preserve"><value>Open Settings → Diagnostics to review recent download activity.</value></data>
   <data name="ErrorTheSelectedValueCannotBeEncoded" xml:space="preserve"><value>The selected value cannot be encoded.</value></data>
   <data name="ErrorTheSelectedFileIsNotValidUtf8" xml:space="preserve"><value>The selected file is not valid UTF-8.</value></data>
-  <data name="ErrorTheSelectedProfileFileCouldNotBeReadOrIs" xml:space="preserve"><value>The selected profile file could not be read or is too large.</value></data>
-  <data name="ErrorTheSelectedProfileFileCouldNotBeOpened" xml:space="preserve"><value>The selected profile file could not be opened.</value></data>
-  <data name="ErrorTheSelectedProfileFileCouldNotBeRead" xml:space="preserve"><value>The selected profile file could not be read.</value></data>
+  <data name="ErrorTheSelectedProfileFileCouldNotBeReadOrIs" xml:space="preserve"><value>The selected preset file could not be read or is too large.</value></data>
+  <data name="ErrorTheSelectedProfileFileCouldNotBeOpened" xml:space="preserve"><value>The selected preset file could not be opened.</value></data>
+  <data name="ErrorTheSelectedProfileFileCouldNotBeRead" xml:space="preserve"><value>The selected preset file could not be read.</value></data>
   <data name="ErrorTheExportedDataExceedsTheSupportedFileSize" xml:space="preserve"><value>The exported data exceeds the supported file size.</value></data>
   <data name="ErrorTheSelectedFileCouldNotBeWritten" xml:space="preserve"><value>The selected file could not be written.</value></data>
   <data name="ErrorTheSelectedFileCouldNotBeSavedCompletely" xml:space="preserve"><value>The selected file could not be saved completely.</value></data>
@@ -890,7 +914,6 @@
   <data name="ErrorTheFilePickerCouldNotComplete" xml:space="preserve"><value>The file picker could not complete.</value></data>
   <data name="ErrorTheSavePickerCouldNotBeOpened" xml:space="preserve"><value>The save picker could not be opened.</value></data>
   <data name="ErrorTheSavePickerCouldNotComplete" xml:space="preserve"><value>The save picker could not complete.</value></data>
-  <data name="LibrarySetupExpander.Header" xml:space="preserve"><value>Setup and compatibility</value></data>
   <data name="GameSearchBox.PlaceholderText" xml:space="preserve"><value>Search games or folders</value></data>
   <data name="GameSearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search games or folders</value></data>
   <data name="GameSearchEmpty.Text" xml:space="preserve"><value>No matching games</value></data>
@@ -918,12 +941,12 @@
   <data name="ProfileModMenuIgnoreLabel" xml:space="preserve"><value>Ignore version</value></data>
   <data name="ProfileModMenuClearIgnoreLabel" xml:space="preserve"><value>Clear ignored version</value></data>
   <data name="ProfileModMenuDetailsLabel" xml:space="preserve"><value>Details</value></data>
-  <data name="ProfileModMenuRemoveLabel" xml:space="preserve"><value>Remove from profile</value></data>
+  <data name="ProfileModMenuRemoveLabel" xml:space="preserve"><value>Remove from preset</value></data>
   <data name="ProfileModMoreActionsAutomationName" xml:space="preserve"><value>More actions</value></data>
   <data name="ProfileModPinDialogTitle" xml:space="preserve"><value>Pin package version</value></data>
   <data name="ProfileModIgnoreDialogTitle" xml:space="preserve"><value>Ignore package version</value></data>
-  <data name="DropOneMod" xml:space="preserve"><value>Drop one local mod on the active profile.</value></data>
-  <data name="ModEnabledLabel" xml:space="preserve"><value>Enabled in profile</value></data>
+  <data name="DropOneMod" xml:space="preserve"><value>Drop one local mod on the active preset.</value></data>
+  <data name="ModEnabledLabel" xml:space="preserve"><value>Enabled in preset</value></data>
   <data name="ClearActivityButton.Content" xml:space="preserve"><value>Clear recent activity</value></data>
   <data name="ManagerError_invalid_request" xml:space="preserve"><value>Waypoint could not read the request. Check your entries and try again.</value></data>
   <data name="ManagerError_unsupported_request" xml:space="preserve"><value>The app and manager versions do not match. Reinstall the same release.</value></data>
@@ -932,7 +955,7 @@
   <data name="ManagerError_response_too_large" xml:space="preserve"><value>This operation exceeds the size limit. Select fewer items and try again.</value></data>
   <data name="ManagerError_schema_invalid" xml:space="preserve"><value>The package settings definition is invalid or has changed. Check the package files.</value></data>
   <data name="ManagerError_schema_value" xml:space="preserve"><value>Check the required fields, types, limits and allowed values in waypoint.config.json.</value></data>
-  <data name="ManagerError_profile_name" xml:space="preserve"><value>Enter a profile name with 1 to 80 visible characters.</value></data>
+  <data name="ManagerError_profile_name" xml:space="preserve"><value>Enter a preset name with 1 to 80 visible characters.</value></data>
   <data name="ManagerError_integrity" xml:space="preserve"><value>The files failed verification. Review the source and download a fresh copy.</value></data>
   <data name="ManagerError_package_exists" xml:space="preserve"><value>A different copy of this package version is already stored. Check its source.</value></data>
   <data name="ManagerError_catalog_disabled" xml:space="preserve"><value>Enable this catalog in Sources and try again.</value></data>
@@ -943,17 +966,17 @@
   <data name="ManagerError_dependency_required" xml:space="preserve"><value>Install and enable the required dependencies first.</value></data>
   <data name="ManagerError_dependent" xml:space="preserve"><value>Another enabled mod needs this package. Disable the dependent mod first.</value></data>
   <data name="ManagerError_review_changed" xml:space="preserve"><value>The selection or reviewed data changed. Refresh and review the operation again.</value></data>
-  <data name="ManagerError_profile_exists" xml:space="preserve"><value>A profile with this name already exists. Choose another name.</value></data>
+  <data name="ManagerError_profile_exists" xml:space="preserve"><value>A preset with this name already exists. Choose another name.</value></data>
   <data name="ManagerError_confirmation" xml:space="preserve"><value>Review and confirm the changes before continuing.</value></data>
   <data name="ManagerError_archive_invalid" xml:space="preserve"><value>Check the archive format, contents and size before importing again.</value></data>
-  <data name="ManagerError_source_conflict" xml:space="preserve"><value>This mod ID belongs to another source in the profile. Review the installed mod first.</value></data>
+  <data name="ManagerError_source_conflict" xml:space="preserve"><value>This mod ID belongs to another source in the preset. Review the installed mod first.</value></data>
   <data name="ManagerError_pinned" xml:space="preserve"><value>Clear the pinned version before choosing another release.</value></data>
   <data name="ManagerError_ignored" xml:space="preserve"><value>Resume updates for this version before installing it.</value></data>
   <data name="ManagerError_catalog_error" xml:space="preserve"><value>Check the catalog source and refresh its package data.</value></data>
-  <data name="ManagerError_profile_error" xml:space="preserve"><value>Check the profile and its storage location, then refresh.</value></data>
-  <data name="ManagerError_package_error" xml:space="preserve"><value>Check the package files and available space, then review Activity.</value></data>
+  <data name="ManagerError_profile_error" xml:space="preserve"><value>Check the preset and its storage location, then refresh.</value></data>
+  <data name="ManagerError_package_error" xml:space="preserve"><value>Check the package files and available space, then review Settings → Diagnostics.</value></data>
   <data name="ManagerError_update_error" xml:space="preserve"><value>Check your connection and update channel, then try again.</value></data>
-  <data name="ManagerError_operation_failed" xml:space="preserve"><value>Waypoint could not complete this action. Review Activity for details.</value></data>
+  <data name="ManagerError_operation_failed" xml:space="preserve"><value>Waypoint could not complete this action. Review Settings → Diagnostics for details.</value></data>
 
   <!-- Fluent 2 Workspace, Navigation, Recovery & Downloads -->
   <data name="ActiveGameHeaderFallback" xml:space="preserve"><value>Selected Game</value></data>
@@ -976,6 +999,8 @@
   <data name="SettingsGeneralItem.Text" xml:space="preserve"><value>General</value></data>
   <data name="SettingsShortcutsItem.Text" xml:space="preserve"><value>Shortcuts</value></data>
   <data name="SettingsDiagnosticsItem.Text" xml:space="preserve"><value>Diagnostics &amp; Recovery</value></data>
+  <data name="SettingsDiagnosticsItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Diagnostics &amp; Recovery</value></data>
+  <data name="SettingsDiagnosticsItemLabel.Text" xml:space="preserve"><value>Diagnostics &amp; Recovery</value></data>
   <data name="NavigationShortcutsHeadingControl.Text" xml:space="preserve"><value>Navigation shortcuts</value></data>
 
   <!-- Library Game Cards & Runtime Inspector -->
@@ -1104,4 +1129,162 @@
   <data name="ProfileShareCodeConflictNotice" xml:space="preserve"><value>A preset with this ID already exists. Choose whether to keep both or replace the existing preset.</value></data>
   <data name="ProfileShareCodeCopiedStatus" xml:space="preserve"><value>Share code copied to clipboard.</value></data>
   <data name="ProfileShareCodeImportedStatus" xml:space="preserve"><value>Preset imported from share code.</value></data>
+
+  <!-- Presets Cards, Scope Filter & Folder Sync Dialog -->
+  <data name="PresetUseButton" xml:space="preserve"><value>Use</value></data>
+  <data name="PresetMenuCopyShareCode" xml:space="preserve"><value>Copy share code</value></data>
+  <data name="PresetMenuChangeScope" xml:space="preserve"><value>Assign to active game</value></data>
+  <data name="PresetMenuUnassignScope" xml:space="preserve"><value>Unassign scope</value></data>
+  <data name="PresetMenuExportZip" xml:space="preserve"><value>Export ZIP…</value></data>
+  <data name="PresetMenuExportJson" xml:space="preserve"><value>Export JSON…</value></data>
+  <data name="PresetMenuRestoreRevision" xml:space="preserve"><value>Restore revision…</value></data>
+  <data name="PresetMenuFolderSync" xml:space="preserve"><value>Folder Sync…</value></data>
+  <data name="ProfilesScopeFilterCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Filter presets by game scope</value></data>
+  <data name="ProfilesScopeActiveGameOption.Content" xml:space="preserve"><value>Active Game</value></data>
+  <data name="ProfilesScopeAllGamesOption.Content" xml:space="preserve"><value>All Games</value></data>
+  <data name="ProfileFolderSyncDialogTitle" xml:space="preserve"><value>Sync preset with a folder</value></data>
+  <data name="ProfileFolderSyncDialogDescription" xml:space="preserve"><value>Choose a folder to publish or pull this preset. Waypoint tracks shared revisions and preserves conflict copies without overwriting diverging changes.</value></data>
+  <data name="ProfileFolderSyncConflictTitle" xml:space="preserve"><value>Resolve folder sync conflict</value></data>
+  <data name="SyncProfileFolderButtonLabel" xml:space="preserve"><value>Choose folder and sync</value></data>
+
+  <!-- Library Runtime Loading & Launch Options -->
+  <data name="GameCardLaunchOptionsLabel" xml:space="preserve"><value>Launch Options…</value></data>
+  <data name="GameRuntimeInspectingStatus" xml:space="preserve"><value>Inspecting runtime…</value></data>
+  <data name="LaunchOptionsDialogTitle" xml:space="preserve"><value>Launch options</value></data>
+  <data name="LaunchOptionsCustomArgsLabel" xml:space="preserve"><value>Custom launch arguments</value></data>
+  <data name="LaunchOptionsCustomArgsPlaceholder" xml:space="preserve"><value>e.g. -console -popupwindow</value></data>
+  <data name="LaunchOptionsProtonDetectedNotice" xml:space="preserve"><value>Steam Proton runtime detected. Configure a WINEDLLOVERRIDES value below if your mod loader requires a DLL override.</value></data>
+  <data name="LaunchOptionsProtonDllLabel" xml:space="preserve"><value>Proton DLL override</value></data>
+  <data name="LaunchOptionsProtonDllPlaceholder" xml:space="preserve"><value>e.g. winhttp=n,b</value></data>
+  <data name="LaunchOptionsSuggestedDllPrefix" xml:space="preserve"><value>Suggested for detected loader:</value></data>
+  <data name="LaunchOptionsSteamPreviewLabel" xml:space="preserve"><value>Steam launch options preview</value></data>
+  <data name="LaunchOptionsSteamPreviewCopiedStatus" xml:space="preserve"><value>Steam launch options copied to clipboard.</value></data>
+  <data name="LaunchOptionsSavedStatus" xml:space="preserve"><value>Launch options saved.</value></data>
+  <data name="SaveButton" xml:space="preserve"><value>Save</value></data>
+  <data name="CopyButton" xml:space="preserve"><value>Copy</value></data>
+
+  <!-- Mods Inspector SplitView, Health & Deployment -->
+  <data name="InspectorCloseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Close mod inspector</value></data>
+  <data name="InspectorUpdateButton.Content" xml:space="preserve"><value>Update</value></data>
+  <data name="ProfileModDependenciesHeadingControl.Text" xml:space="preserve"><value>Dependencies</value></data>
+  <data name="ProfileModVersionPolicyHeadingControl.Text" xml:space="preserve"><value>Version policy</value></data>
+  <data name="ProfileModDepMissingLabel" xml:space="preserve"><value>Missing</value></data>
+  <data name="ProfileModDepDisabledLabel" xml:space="preserve"><value>Disabled</value></data>
+  <data name="ProfileModConflictWithPrefix" xml:space="preserve"><value>With:</value></data>
+  <data name="ProfileModsBulkSkippedStatus" xml:space="preserve"><value>{count} skipped</value></data>
+  <data name="ProfileHealthReviewUpdatesAction" xml:space="preserve"><value>Review updates…</value></data>
+  <data name="DeploymentStatusButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Deployment status and actions</value></data>
+  <data name="DeployProfileMenuItem.Text" xml:space="preserve"><value>Deploy preset to game…</value></data>
+  <data name="VerifyDeploymentMenuItem.Text" xml:space="preserve"><value>Verify deployment</value></data>
+  <data name="RestoreVanillaMenuItem.Text" xml:space="preserve"><value>Restore vanilla…</value></data>
+  <data name="RecoverDeploymentMenuItem.Text" xml:space="preserve"><value>Recover interrupted deployment…</value></data>
+  <data name="OpenDeploymentConfigFolderMenuItem.Text" xml:space="preserve"><value>Open config folder</value></data>
+  <data name="DeploymentRecoveryHeadingControl.Text" xml:space="preserve"><value>Interrupted game deployment</value></data>
+  <data name="RecoverDeploymentButton.Content" xml:space="preserve"><value>Recover deployment…</value></data>
+  <data name="DeploymentStatusNoGameLabel" xml:space="preserve"><value>No game</value></data>
+  <data name="DeploymentStatusVanillaLabel" xml:space="preserve"><value>Vanilla</value></data>
+  <data name="DeploymentStatusDeployedCount" xml:space="preserve"><value>Deployed ({count})</value></data>
+  <data name="DeploymentStatusInterruptedLabel" xml:space="preserve"><value>Interrupted</value></data>
+  <data name="DeploymentPhaseInterrupted" xml:space="preserve"><value>interrupted</value></data>
+  <data name="DeploymentRecoveryBannerMessage" xml:space="preserve"><value>An interrupted game deployment requires recovery.</value></data>
+  <data name="DeploymentPreviewingStatus" xml:space="preserve"><value>Calculating deployment plan…</value></data>
+  <data name="DeploymentPreviewDialogTitle" xml:space="preserve"><value>Deploy preset to game folder?</value></data>
+  <data name="DeploymentPreviewTargetPrefix" xml:space="preserve"><value>Target installation:</value></data>
+  <data name="DeploymentPreviewSummaryFilesLabel" xml:space="preserve"><value>Files to deploy</value></data>
+  <data name="DeploymentPreviewSummaryBackupsLabel" xml:space="preserve"><value>Original files backed up</value></data>
+  <data name="DeploymentPreviewSummaryOverridesLabel" xml:space="preserve"><value>Config overrides</value></data>
+  <data name="DeploymentReplaceExistingNotice" xml:space="preserve"><value>An existing Waypoint deployment will be cleanly replaced before deploying this preset.</value></data>
+  <data name="DeploymentConfirmAction" xml:space="preserve"><value>Deploy</value></data>
+  <data name="DeploymentCancelledStatus" xml:space="preserve"><value>Deployment cancelled.</value></data>
+  <data name="DeploymentDeployingStatus" xml:space="preserve"><value>Deploying preset to game folder…</value></data>
+  <data name="DeploymentCompletedStatus" xml:space="preserve"><value>Deployed {count} file(s) to the game folder.</value></data>
+  <data name="DeploymentFailedStatus" xml:space="preserve"><value>Deployment failed.</value></data>
+  <data name="DeploymentVerifyingStatus" xml:space="preserve"><value>Verifying deployed files…</value></data>
+  <data name="DeploymentVerifyDialogTitle" xml:space="preserve"><value>Deployment verification</value></data>
+  <data name="DeploymentVerifyIntactMessage" xml:space="preserve"><value>All deployed files and backups match the recorded deployment manifest.</value></data>
+  <data name="DeploymentVerifyDriftMessage" xml:space="preserve"><value>Differences were found between the game folder and the recorded deployment manifest:</value></data>
+  <data name="DeploymentVerifyMissingFilesLabel" xml:space="preserve"><value>Missing deployed files</value></data>
+  <data name="DeploymentVerifyModifiedFilesLabel" xml:space="preserve"><value>Modified deployed files</value></data>
+  <data name="DeploymentVerifyMissingBackupsLabel" xml:space="preserve"><value>Missing backup files</value></data>
+  <data name="DeploymentVerifyFailedStatus" xml:space="preserve"><value>Deployment verification failed.</value></data>
+  <data name="DeploymentRestoreVanillaTitle" xml:space="preserve"><value>Restore game folder to vanilla?</value></data>
+  <data name="DeploymentRestoreVanillaDescription" xml:space="preserve"><value>Waypoint will remove deployed mod files and restore original backed-up files for this installation.</value></data>
+  <data name="DeploymentRestoreVanillaAction" xml:space="preserve"><value>Restore vanilla</value></data>
+  <data name="DeploymentRestoringVanillaStatus" xml:space="preserve"><value>Restoring installation to vanilla…</value></data>
+  <data name="DeploymentRestoredVanillaStatus" xml:space="preserve"><value>Game installation restored to vanilla.</value></data>
+  <data name="DeploymentRestoreFailedStatus" xml:space="preserve"><value>Could not restore vanilla files.</value></data>
+  <data name="DeploymentRecoverTitle" xml:space="preserve"><value>Recover interrupted deployment?</value></data>
+  <data name="DeploymentRecoverDescription" xml:space="preserve"><value>Waypoint will roll back the incomplete deployment and restore backed-up game files.</value></data>
+  <data name="DeploymentRecoverAction" xml:space="preserve"><value>Recover</value></data>
+  <data name="DeploymentRecoveringStatus" xml:space="preserve"><value>Recovering interrupted deployment…</value></data>
+  <data name="DeploymentRecoveredStatus" xml:space="preserve"><value>Interrupted deployment recovered cleanly.</value></data>
+  <data name="DeploymentRecoverFailedStatus" xml:space="preserve"><value>Deployment recovery failed.</value></data>
+
+  <!-- Browse, Sources & Thunderstore -->
+  <data name="AddCommunityCatalogButton.Content" xml:space="preserve"><value>Add Community Catalog</value></data>
+  <data name="CatalogGameScopeCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Filter catalog search by game</value></data>
+  <data name="CatalogScopeAllGamesOption.Content" xml:space="preserve"><value>All Games</value></data>
+  <data name="CatalogScopeActiveGameOption.Content" xml:space="preserve"><value>Active Game</value></data>
+  <data name="CatalogDetailCloseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Close package details</value></data>
+  <data name="CatalogCategoriesHeadingControl.Text" xml:space="preserve"><value>Categories</value></data>
+  <data name="CatalogDependenciesHeadingControl.Text" xml:space="preserve"><value>Dependencies</value></data>
+  <data name="CatalogTechnicalDetailsExpander.Header" xml:space="preserve"><value>Technical details</value></data>
+  <data name="CatalogFormatWaypointBadge" xml:space="preserve"><value>Waypoint</value></data>
+  <data name="CatalogFormatThunderstoreBadge" xml:space="preserve"><value>Thunderstore</value></data>
+  <data name="CatalogFormatLabel" xml:space="preserve"><value>Catalog format</value></data>
+  <data name="CatalogFormatAutoOption" xml:space="preserve"><value>Auto-detect</value></data>
+  <data name="CatalogOriginUserAddedShort" xml:space="preserve"><value>Custom</value></data>
+  <data name="CatalogPackageDeprecatedBadge" xml:space="preserve"><value>Deprecated</value></data>
+  <data name="CatalogDownloadsCountLabel" xml:space="preserve"><value>{count} downloads</value></data>
+  <data name="CatalogChecksumComputedOnDownload" xml:space="preserve"><value>Computed on download</value></data>
+  <data name="CatalogChecksumUnavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="CatalogPresetsLoadingLabel" xml:space="preserve"><value>Loading community catalogs…</value></data>
+  <data name="RefreshButtonShort" xml:space="preserve"><value>Refresh</value></data>
+  <data name="RemoveButtonShort" xml:space="preserve"><value>Remove</value></data>
+
+  <!-- Configuration Live Sync, Badges & Navigation -->
+  <data name="OpenConfigFolderButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open game configuration folder</value></data>
+  <data name="OpenConfigFolderLabel.Text" xml:space="preserve"><value>Open Config Folder</value></data>
+  <data name="SwitchToJsonConfigButton.Content" xml:space="preserve"><value>Edit JSON…</value></data>
+  <data name="SwitchToCfgConfigButton.Content" xml:space="preserve"><value>Back to .cfg</value></data>
+  <data name="RevertConfigButton.Content" xml:space="preserve"><value>Revert</value></data>
+  <data name="ConfigSyncToInstallationCheckBox.Content" xml:space="preserve"><value>Sync changes directly to game folder on save</value></data>
+  <data name="ConfigSourcePackageBadge" xml:space="preserve"><value>Package</value></data>
+  <data name="ConfigSourceGameFolderBadge" xml:space="preserve"><value>Game Folder</value></data>
+  <data name="ConfigSyncSyncedBadge" xml:space="preserve"><value>Synced with game folder</value></data>
+  <data name="ConfigSyncOutOfSyncBadge" xml:space="preserve"><value>Not synced with game folder</value></data>
+  <data name="ConfigFileSavedAndSyncedStatus" xml:space="preserve"><value>Configuration file saved and synced to the game folder.</value></data>
+  <data name="ConfigRevertedStatus" xml:space="preserve"><value>Unsaved changes reverted.</value></data>
+  <data name="ConfigFolderMissingStatus" xml:space="preserve"><value>Configuration folder does not exist yet.</value></data>
+  <data name="ConfigFolderOpenFailedStatus" xml:space="preserve"><value>Could not locate the configuration folder.</value></data>
+
+  <!-- Settings: Staged Update Recovery & Storage Cleanup -->
+  <data name="RefreshStagedUpdatesButton.Content" xml:space="preserve"><value>Check staged updates</value></data>
+  <data name="StagedUpdatesHeadingControl.Text" xml:space="preserve"><value>Staged updates</value></data>
+  <data name="RecoverStagedUpdateButton" xml:space="preserve"><value>Verify &amp; recover</value></data>
+  <data name="StagedUpdatesNoneStatus" xml:space="preserve"><value>No staged updates found.</value></data>
+  <data name="StagedUpdatesCountStatus" xml:space="preserve"><value>{count} staged update(s) available for verification.</value></data>
+  <data name="StagedUpdateRecoveringStatus" xml:space="preserve"><value>Verifying staged update integrity…</value></data>
+  <data name="StagedUpdateRecoveredStatus" xml:space="preserve"><value>Staged update verified. Waypoint did not install or run it.</value></data>
+  <data name="StagedUpdateRecoverFailedStatus" xml:space="preserve"><value>Could not verify staged update.</value></data>
+  <data name="StorageCleanupHeadingControl.Text" xml:space="preserve"><value>Package storage cleanup</value></data>
+  <data name="StorageCleanupDescriptionControl.Text" xml:space="preserve"><value>Find and remove stored package versions no longer referenced by any preset.</value></data>
+  <data name="IncludeHistoryRetainedCheckBox.Content" xml:space="preserve"><value>Include versions retained only for preset revision history</value></data>
+  <data name="ScanStorageCleanupButton.Content" xml:space="preserve"><value>Scan storage</value></data>
+  <data name="PruneStorageCleanupButton.Content" xml:space="preserve"><value>Clean up unused…</value></data>
+  <data name="StorageCleanupStatusControl.Text" xml:space="preserve"><value>Scan storage to check reclaimable space.</value></data>
+  <data name="StorageCleanupScanningStatus" xml:space="preserve"><value>Scanning private package store…</value></data>
+  <data name="StorageCleanupNoneFoundStatus" xml:space="preserve"><value>No unused package versions found.</value></data>
+  <data name="StorageCleanupStoredTotalPrefix" xml:space="preserve"><value>Total stored:</value></data>
+  <data name="StorageCleanupReclaimableCountStatus" xml:space="preserve"><value>{count} unused package version(s)</value></data>
+  <data name="StorageCleanupConfirmTitle" xml:space="preserve"><value>Remove unused stored packages?</value></data>
+  <data name="StorageCleanupConfirmDescription" xml:space="preserve"><value>Waypoint will remove the unreferenced package versions from its private store. Active presets and game files are untouched.</value></data>
+  <data name="StorageCleanupConfirmAction" xml:space="preserve"><value>Clean up</value></data>
+  <data name="StorageCleanupPruningStatus" xml:space="preserve"><value>Removing unused packages…</value></data>
+  <data name="StorageCleanupPrunedStatus" xml:space="preserve"><value>Removed {count} unused package version(s)</value></data>
+  <data name="StorageCleanupRescanPromptStatus" xml:space="preserve"><value>Scan storage to check reclaimable space.</value></data>
+  <data name="StorageCleanupSkippedReferencedCount" xml:space="preserve"><value>{count} skipped (in use)</value></data>
+  <data name="StorageCleanupSkippedModifiedCount" xml:space="preserve"><value>{count} skipped (modified)</value></data>
+  <data name="StorageCleanupPendingRecoveryCount" xml:space="preserve"><value>{count} pending recovery</value></data>
+  <data name="StorageCleanupFailedStatus" xml:space="preserve"><value>Storage cleanup failed.</value></data>
 </root>

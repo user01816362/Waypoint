@@ -18,6 +18,7 @@ namespace winrt::WaypointWindows::implementation
         {
             ++m_profile_mod_generation;
             ++m_profile_health_generation;
+            m_pending_mod_toggles.clear();
             m_profile_mods.clear();
             m_profile_load_order.clear();
             m_profile_file_conflicts.clear();
@@ -34,6 +35,10 @@ namespace winrt::WaypointWindows::implementation
             {
                 BoolGuard guard{ m_updating_profile_mods };
                 ProfileModsList().Items().Clear();
+            }
+            if (ModsInspectorSplitView())
+            {
+                ModsInspectorSplitView().IsPaneOpen(false);
             }
             ProfileModsStatusText().Text(Text(L"ProfileModsNoActiveProfileStatus"));
             ConfigurationProfileContextText().Text(Text(L"ConfigurationNoActiveProfileStatus"));
@@ -66,17 +71,16 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
-        auto const active_game = std::find_if(m_game_installations.begin(), m_game_installations.end(),
-            [](auto const& row) { return row.selected; });
+        auto const active_game = ActiveGameInstallation();
         auto const active_profile = ActiveProfile();
         if (!active_profile)
         {
-            ModsHeroContextText().Text(active_game != m_game_installations.end()
+            ModsHeroContextText().Text(active_game
                 ? FromUtf8(active_game->display_name) + L" · " + Text(L"NoActiveProfileStatus")
                 : Text(L"NoActiveProfileStatus"));
             return;
         }
-        auto const game_name = active_game != m_game_installations.end()
+        auto const game_name = active_game
             ? FromUtf8(active_game->display_name) + L" · "
             : hstring{};
         std::uint64_t enabled_count = active_profile->enabled_package_count;
@@ -103,6 +107,10 @@ namespace winrt::WaypointWindows::implementation
         {
             ProfileHealthButton().IsEnabled(false);
             ProfileHealthIcon().Glyph(L"\uE73E");
+            if (auto const brush = LookupThemeBrush(L"TextFillColorSecondaryBrush"))
+            {
+                ProfileHealthIcon().Foreground(brush);
+            }
             ProfileHealthText().Text(Text(L"ProfileHealthCheckingLabel"));
             return;
         }
@@ -111,16 +119,28 @@ namespace winrt::WaypointWindows::implementation
         if (health.status == "error")
         {
             ProfileHealthIcon().Glyph(L"\uE783");
+            if (auto const brush = LookupThemeBrush(L"SystemFillColorCriticalBrush"))
+            {
+                ProfileHealthIcon().Foreground(brush);
+            }
             ProfileHealthText().Text(FormatCount(Text(L"ProfileHealthIssuesCountLabel"), health.error_count + health.warning_count));
         }
         else if (health.status == "warning")
         {
             ProfileHealthIcon().Glyph(L"\uE7BA");
+            if (auto const brush = LookupThemeBrush(L"SystemFillColorCautionBrush"))
+            {
+                ProfileHealthIcon().Foreground(brush);
+            }
             ProfileHealthText().Text(FormatCount(Text(L"ProfileHealthWarningsCountLabel"), health.warning_count));
         }
         else
         {
             ProfileHealthIcon().Glyph(L"\uE73E");
+            if (auto const brush = LookupThemeBrush(L"SystemFillColorSuccessBrush"))
+            {
+                ProfileHealthIcon().Foreground(brush);
+            }
             ProfileHealthText().Text(Text(L"ProfileHealthHealthyLabel"));
         }
     }
@@ -139,7 +159,8 @@ namespace winrt::WaypointWindows::implementation
         }
         ProfileModsBulkCountText().Text(FormatCount(Text(L"ProfileModsBulkSelectedCount"), count));
         auto const busy = m_profile_mods_loading || m_profile_mod_operation_running
-            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
+            || m_deployment_operation_running
             || m_profile_mod_update_confirmation_open || m_catalog_operation_running
             || m_catalog_package_operation_running || m_catalog_package_confirmation_open;
         if (BulkEnableModsButton()) BulkEnableModsButton().IsEnabled(!busy);
@@ -150,7 +171,7 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::UpdateProfileModInspector()
     {
-        if (!ProfileModInspectorEmptyText() || !ProfileModInspectorBody())
+        if (!ProfileModInspectorBody() || !ModsInspectorSplitView())
         {
             return;
         }
@@ -158,23 +179,36 @@ namespace winrt::WaypointWindows::implementation
         auto const profile_loaded = profile && m_profile_mods_profile_id == profile->id;
         auto const selected = profile_loaded ? SelectedProfileMod() : std::optional<ProfileModRow>{};
         auto const busy = m_profile_mods_loading || m_profile_mod_operation_running
-            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
+            || m_deployment_operation_running
             || m_profile_mod_update_confirmation_open || m_catalog_operation_running
             || m_catalog_package_operation_running || m_catalog_package_confirmation_open;
 
         if (!selected)
         {
-            ProfileModInspectorEmptyText().Visibility(Visibility::Visible);
-            ProfileModInspectorBody().Visibility(Visibility::Collapsed);
+            ModsInspectorSplitView().IsPaneOpen(false);
             return;
         }
-
-        ProfileModInspectorEmptyText().Visibility(Visibility::Collapsed);
-        ProfileModInspectorBody().Visibility(Visibility::Visible);
 
         ProfileModInspectorTitle().Text(FromUtf8(selected->package_id));
         ProfileModInspectorSubtitle().Text(FromUtf8(selected->version) + L" · "
             + Text(selected->enabled ? L"ProfileModToggleOn" : L"ProfileModToggleOff"));
+
+        bool const has_update = selected->update_candidate
+            && selected->update_candidate->status == "available"
+            && selected->update_candidate->candidate_version.has_value();
+        if (InspectorUpdateButton())
+        {
+            InspectorUpdateButton().Visibility(has_update ? Visibility::Visible : Visibility::Collapsed);
+            InspectorUpdateButton().IsEnabled(!busy && has_update);
+            if (has_update)
+            {
+                ToolTipService::SetToolTip(
+                    InspectorUpdateButton(),
+                    winrt::box_value(Text(L"ProfileModUpdateAvailableLabel") + L": "
+                        + FromUtf8(*selected->update_candidate->candidate_version)));
+            }
+        }
 
         auto const order_pos = std::find(m_profile_load_order.begin(), m_profile_load_order.end(), selected->package_id);
         bool const in_order = order_pos != m_profile_load_order.end();
@@ -194,11 +228,123 @@ namespace winrt::WaypointWindows::implementation
         InspectorMoveUpButton().IsEnabled(!busy && in_order && order_idx > 0);
         InspectorMoveDownButton().IsEnabled(!busy && in_order && (order_idx + 1U) < m_profile_load_order.size());
 
-        ProfileModInspectorDetailsText().Text(FormatProfileModDetails(*selected));
+        // Source & hash
+        auto const first_newline = selected->source.find('\n');
+        auto const source_kind = selected->source.substr(0, first_newline);
+        auto const source_label = source_kind == "local" ? Text(L"ProfileModSourceLocal")
+            : source_kind == "catalog" ? Text(L"ProfileModSourceCatalog") : Text(L"ProfileModSourceUnknown");
+        auto const source_rest = first_newline == std::string::npos
+            ? std::string{}
+            : selected->source.substr(first_newline + 1);
+        auto source_text = Text(L"ProfileModSourceLabel") + L": " + source_label;
+        std::string local_sha256;
+        if (source_kind == "local" && !source_rest.empty())
+        {
+            auto const hash_sep = source_rest.find('\n');
+            auto const filename = source_rest.substr(0, hash_sep);
+            local_sha256 = hash_sep == std::string::npos ? std::string{} : source_rest.substr(hash_sep + 1);
+            if (!filename.empty())
+            {
+                source_text = source_text + L" · " + FromUtf8(filename);
+            }
+        }
+        else if (!source_rest.empty())
+        {
+            source_text = source_text + L" · " + FromUtf8(source_rest);
+        }
+        ProfileModInspectorSourceText().Text(source_text);
+        if (!local_sha256.empty())
+        {
+            ProfileModInspectorHashText().Text(Text(L"LocalPackageSha256Label") + L": " + FromUtf8(local_sha256));
+            ProfileModInspectorHashText().Visibility(Visibility::Visible);
+        }
+        else
+        {
+            ProfileModInspectorHashText().Text({});
+            ProfileModInspectorHashText().Visibility(Visibility::Collapsed);
+        }
 
-        ProfileModInspectorConflictsList().Children().Clear();
+        ProfileModInspectorUpdateSummaryText().Text(Text(L"ProfileModUpdateLabel") + L": "
+            + (selected->update_candidate
+                ? FormatProfileModUpdateStatus(*selected->update_candidate)
+                : Text(L"ProfileModLocalUpdateUnavailableStatus")));
+
         auto const secondary_style = LookupStyle(L"WaypointSecondaryTextStyle");
         auto const critical_style = LookupStyle(L"WaypointCriticalTextStyle");
+        auto const caution_style = LookupStyle(L"WaypointCautionTextStyle");
+        auto const success_brush = LookupThemeBrush(L"SystemFillColorSuccessBrush");
+        auto const caution_brush = LookupThemeBrush(L"SystemFillColorCautionBrush");
+        auto const critical_brush = LookupThemeBrush(L"SystemFillColorCriticalBrush");
+        auto const secondary_brush = LookupThemeBrush(L"TextFillColorSecondaryBrush");
+        auto const conflict_bg_brush = LookupThemeBrush(L"LayerFillColorDefaultBrush");
+        auto const conflict_border_brush = LookupThemeBrush(L"CardStrokeColorDefaultBrush");
+
+        // Structured dependencies with semantic icons
+        if (ProfileModInspectorDependenciesList())
+        {
+            ProfileModInspectorDependenciesList().Children().Clear();
+            if (selected->dependency_ids.empty())
+            {
+                TextBlock none_text;
+                none_text.Text(Text(L"ProfileModNoDependencies"));
+                if (secondary_style) none_text.Style(secondary_style);
+                ProfileModInspectorDependenciesList().Children().Append(none_text);
+            }
+            else
+            {
+                for (auto const& dep_id : selected->dependency_ids)
+                {
+                    Grid dep_row;
+                    dep_row.ColumnSpacing(8);
+                    ColumnDefinition icon_col;
+                    icon_col.Width(GridLengthHelper::Auto());
+                    ColumnDefinition text_col;
+                    text_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+                    dep_row.ColumnDefinitions().Append(icon_col);
+                    dep_row.ColumnDefinitions().Append(text_col);
+
+                    FontIcon dep_icon;
+                    dep_icon.FontSize(12.0);
+                    dep_icon.VerticalAlignment(VerticalAlignment::Center);
+
+                    TextBlock dep_label;
+                    dep_label.TextWrapping(TextWrapping::Wrap);
+                    dep_label.VerticalAlignment(VerticalAlignment::Center);
+
+                    auto const dep_mod = FindProfileMod(dep_id);
+                    if (!dep_mod)
+                    {
+                        dep_icon.Glyph(L"\uE783");
+                        if (critical_brush) dep_icon.Foreground(critical_brush);
+                        dep_label.Text(FromUtf8(dep_id) + L" · " + Text(L"ProfileModDepMissingLabel"));
+                        if (critical_style) dep_label.Style(critical_style);
+                    }
+                    else if (!dep_mod->enabled)
+                    {
+                        dep_icon.Glyph(L"\uE7BA");
+                        if (caution_brush) dep_icon.Foreground(caution_brush);
+                        dep_label.Text(FromUtf8(dep_id) + L" · " + Text(L"ProfileModDepDisabledLabel"));
+                        if (caution_style) dep_label.Style(caution_style);
+                    }
+                    else
+                    {
+                        dep_icon.Glyph(L"\uE73E");
+                        if (success_brush) dep_icon.Foreground(success_brush);
+                        dep_label.Text(FromUtf8(dep_id) + L" · " + FromUtf8(dep_mod->version));
+                        if (secondary_style) dep_label.Style(secondary_style);
+                    }
+
+                    Grid::SetColumn(dep_icon, 0);
+                    Grid::SetColumn(dep_label, 1);
+                    dep_row.Children().Append(dep_icon);
+                    dep_row.Children().Append(dep_label);
+                    ProfileModInspectorDependenciesList().Children().Append(dep_row);
+                }
+            }
+        }
+
+        // Structured SHA-256 file conflict cards
+        ProfileModInspectorConflictsList().Children().Clear();
         bool any_conflicts{};
         for (auto const& conflict : m_profile_file_conflicts)
         {
@@ -207,35 +353,88 @@ namespace winrt::WaypointWindows::implementation
             if (!participates) continue;
             any_conflicts = true;
 
+            Border card;
+            card.Padding(Thickness{ 8, 6, 8, 6 });
+            card.CornerRadius(CornerRadius{ 6, 6, 6, 6 });
+            card.BorderThickness(Thickness{ 1, 1, 1, 1 });
+            if (conflict_bg_brush) card.Background(conflict_bg_brush);
+            if (conflict_border_brush) card.BorderBrush(conflict_border_brush);
+
             StackPanel entry_panel;
-            entry_panel.Spacing(1);
+            entry_panel.Spacing(3);
+
             TextBlock path_text;
             path_text.Text(FromUtf8(conflict.relative_path));
             path_text.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
             path_text.FontSize(11.0);
             path_text.TextWrapping(TextWrapping::Wrap);
+            path_text.IsTextSelectionEnabled(true);
             entry_panel.Children().Append(path_text);
 
+            std::wstring peers;
+            for (auto const& pkg : conflict.packages)
+            {
+                if (pkg == selected->package_id) continue;
+                if (!peers.empty()) peers += L", ";
+                peers += FromUtf8(pkg).c_str();
+            }
+            if (!peers.empty())
+            {
+                TextBlock peer_text;
+                peer_text.Text(Text(L"ProfileModConflictWithPrefix") + L" " + hstring(peers));
+                if (secondary_style) peer_text.Style(secondary_style);
+                entry_panel.Children().Append(peer_text);
+            }
+
+            StackPanel outcome_row;
+            outcome_row.Orientation(Orientation::Horizontal);
+            outcome_row.Spacing(6);
+            outcome_row.VerticalAlignment(VerticalAlignment::Center);
+
+            FontIcon outcome_icon;
+            outcome_icon.FontSize(11.0);
+            outcome_icon.VerticalAlignment(VerticalAlignment::Center);
+
             TextBlock winner_text;
+            winner_text.VerticalAlignment(VerticalAlignment::Center);
             if (conflict.identical_content)
             {
+                outcome_icon.Glyph(L"\uE946");
+                if (secondary_brush) outcome_icon.Foreground(secondary_brush);
                 winner_text.Text(Text(L"ProfileModConflictIdenticalLabel"));
                 if (secondary_style) winner_text.Style(secondary_style);
             }
             else if (conflict.winning_package_id == selected->package_id)
             {
+                outcome_icon.Glyph(L"\uE73E");
+                if (success_brush) outcome_icon.Foreground(success_brush);
                 winner_text.Text(Text(L"ProfileModConflictWinsLabel"));
                 if (secondary_style) winner_text.Style(secondary_style);
             }
             else
             {
+                outcome_icon.Glyph(L"\uE7BA");
+                if (critical_brush) outcome_icon.Foreground(critical_brush);
                 winner_text.Text(Text(L"ProfileModConflictOverwrittenByPrefix") + L" " + FromUtf8(conflict.winning_package_id));
                 if (critical_style) winner_text.Style(critical_style);
             }
-            entry_panel.Children().Append(winner_text);
-            ProfileModInspectorConflictsList().Children().Append(entry_panel);
+            outcome_row.Children().Append(outcome_icon);
+            outcome_row.Children().Append(winner_text);
+            entry_panel.Children().Append(outcome_row);
+
+            card.Child(entry_panel);
+            ProfileModInspectorConflictsList().Children().Append(card);
         }
         ProfileModInspectorConflictsSection().Visibility(any_conflicts ? Visibility::Visible : Visibility::Collapsed);
+
+        if (ProfileModInspectorPolicyText())
+        {
+            ProfileModInspectorPolicyText().Text(
+                Text(L"ProfileModPinnedVersionLabel") + L": "
+                + (selected->pinned_version ? FromUtf8(*selected->pinned_version) : Text(L"ProfileModNotSet"))
+                + L" · " + Text(L"ProfileModIgnoredVersionLabel") + L": "
+                + (selected->ignored_version ? FromUtf8(*selected->ignored_version) : Text(L"ProfileModNotSet")));
+        }
 
         InspectorPinButton().IsEnabled(!busy);
         InspectorClearPinButton().IsEnabled(!busy && selected->pinned_version.has_value());
@@ -245,48 +444,97 @@ namespace winrt::WaypointWindows::implementation
         InspectorRemoveButton().IsEnabled(!busy);
     }
 
-    void MainWindow::ModsMasterDetailGrid_SizeChanged(IInspectable const&, SizeChangedEventArgs const& args)
+    void MainWindow::OpenProfileModInspector(std::string const& package_id)
     {
-        if (!ModsInspectorColumn() || !ProfileModInspectorCard())
+        if (package_id.empty())
         {
             return;
         }
-        auto const width = static_cast<double>(args.NewSize().Width);
-        if (width <= 0.0)
+        m_selected_profile_mod_id = package_id;
+        if (ProfileModsList())
         {
-            return;
+            BoolGuard guard{ m_updating_profile_mods };
+            std::int32_t match_index{ -1 };
+            for (std::size_t display_index = 0; display_index < m_displayed_profile_mod_indices.size(); ++display_index)
+            {
+                auto const actual = m_displayed_profile_mod_indices[display_index];
+                if (actual < m_profile_mods.size() && m_profile_mods[actual].package_id == package_id)
+                {
+                    match_index = static_cast<std::int32_t>(display_index);
+                    break;
+                }
+            }
+            ProfileModsList().SelectedIndex(match_index);
         }
-        if (width < 760.0)
+        UpdateProfileModInspector();
+        if (ModsInspectorSplitView() && FindProfileMod(package_id))
         {
-            ModsInspectorColumn().Width(GridLengthHelper::FromPixels(0.0));
-            Grid::SetRow(ProfileModInspectorCard(), 1);
-            Grid::SetColumn(ProfileModInspectorCard(), 0);
+            ModsInspectorSplitView().IsPaneOpen(true);
         }
-        else
+    }
+
+    bool MainWindow::CanDragReorderMods()
+    {
+        auto const profile = ActiveProfile();
+        auto const profile_loaded = profile && m_profile_mods_profile_id == profile->id;
+        auto const busy = m_profile_mods_loading || m_profile_mod_operation_running
+            || IsModToggleBusy() || m_profile_folder_sync_running
+            || m_deployment_operation_running
+            || m_profile_mod_update_confirmation_open || m_catalog_operation_running
+            || m_catalog_package_operation_running || m_catalog_package_confirmation_open;
+        if (!profile_loaded || busy
+            || m_displayed_profile_mod_indices.size() <= 1U
+            || m_displayed_profile_mod_indices.size() != m_profile_load_order.size())
         {
-            ModsInspectorColumn().Width(GridLengthHelper::FromPixels(340.0));
-            Grid::SetRow(ProfileModInspectorCard(), 0);
-            Grid::SetColumn(ProfileModInspectorCard(), 1);
+            return false;
         }
+        if (ProfileModsSearchBox() && !SearchKey(ProfileModsSearchBox().Text()).empty())
+        {
+            return false;
+        }
+        if (ProfileModsFilterCombo())
+        {
+            if (auto const item = ProfileModsFilterCombo().SelectedItem().try_as<ComboBoxItem>(); item && item.Tag())
+            {
+                if (Utf8(unbox_value<hstring>(item.Tag())) != "all")
+                {
+                    return false;
+                }
+            }
+        }
+        if (ProfileModsSortCombo())
+        {
+            if (auto const item = ProfileModsSortCombo().SelectedItem().try_as<ComboBoxItem>(); item && item.Tag())
+            {
+                if (Utf8(unbox_value<hstring>(item.Tag())) != "load-order")
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     std::optional<MainWindow::ProfileModRow> MainWindow::SelectedProfileMod()
     {
-        if (!ProfileModsList())
+        if (ProfileModsList())
         {
-            return std::nullopt;
+            auto const selection_index = ProfileModsList().SelectedIndex();
+            if (selection_index >= 0
+                && static_cast<std::size_t>(selection_index) < m_displayed_profile_mod_indices.size())
+            {
+                auto const actual_index = m_displayed_profile_mod_indices[static_cast<std::size_t>(selection_index)];
+                if (actual_index < m_profile_mods.size())
+                {
+                    return m_profile_mods[actual_index];
+                }
+            }
         }
-        auto const selection_index = ProfileModsList().SelectedIndex();
-        if (selection_index < 0 || static_cast<std::size_t>(selection_index) >= m_displayed_profile_mod_indices.size())
+        if (!m_selected_profile_mod_id.empty())
         {
-            return std::nullopt;
+            return FindProfileMod(m_selected_profile_mod_id);
         }
-        auto const actual_index = m_displayed_profile_mod_indices[static_cast<std::size_t>(selection_index)];
-        if (actual_index >= m_profile_mods.size())
-        {
-            return std::nullopt;
-        }
-        return m_profile_mods[actual_index];
+        return std::nullopt;
     }
 
     std::optional<MainWindow::ProfileModRow> MainWindow::FindProfileMod(std::string const& package_id) const
@@ -300,48 +548,6 @@ namespace winrt::WaypointWindows::implementation
         return *found;
     }
 
-    hstring MainWindow::FormatProfileModDetails(ProfileModRow const& mod) const
-    {
-        auto const first_newline = mod.source.find('\n');
-        auto const source_kind = mod.source.substr(0, first_newline);
-        auto const source_label = source_kind == "local" ? Text(L"ProfileModSourceLocal")
-            : source_kind == "catalog" ? Text(L"ProfileModSourceCatalog") : Text(L"ProfileModSourceUnknown");
-        auto const source_rest = first_newline == std::string::npos
-            ? std::string{}
-            : mod.source.substr(first_newline + 1);
-
-        auto details = Text(L"ProfileModSourceLabel") + L": " + source_label;
-        if (source_kind == "local" && !source_rest.empty())
-        {
-            auto const hash_sep = source_rest.find('\n');
-            auto const filename = source_rest.substr(0, hash_sep);
-            auto const sha256 = hash_sep == std::string::npos ? std::string{} : source_rest.substr(hash_sep + 1);
-            if (!filename.empty())
-            {
-                details = details + L" · " + FromUtf8(filename);
-            }
-            if (!sha256.empty())
-            {
-                details = details + L"\n" + Text(L"LocalPackageSha256Label") + L": " + FromUtf8(sha256);
-            }
-        }
-        else if (!source_rest.empty())
-        {
-            details = details + L" · " + FromUtf8(source_rest);
-        }
-        details = details + L"\n" + Text(L"ProfileModDependenciesLabel") + L": "
-            + (mod.dependencies.empty() ? Text(L"ProfileModNoDependencies") : FromUtf8(mod.dependencies)) + L"\n"
-            + Text(L"ProfileModPinnedVersionLabel") + L": "
-            + (mod.pinned_version ? FromUtf8(*mod.pinned_version) : Text(L"ProfileModNotSet")) + L"\n"
-            + Text(L"ProfileModIgnoredVersionLabel") + L": "
-            + (mod.ignored_version ? FromUtf8(*mod.ignored_version) : Text(L"ProfileModNotSet")) + L"\n"
-            + Text(L"ProfileModUpdateLabel") + L": "
-            + (mod.update_candidate
-                ? FormatProfileModUpdateStatus(*mod.update_candidate)
-                : Text(L"ProfileModLocalUpdateUnavailableStatus"));
-        return details;
-    }
-
     void MainWindow::UpdateProfileModControls()
     {
         auto const profile = ActiveProfile();
@@ -349,8 +555,8 @@ namespace winrt::WaypointWindows::implementation
         auto const heavy_busy = m_profile_mods_loading || m_profile_mod_operation_running
             || m_profile_mod_update_confirmation_open || m_catalog_operation_running
             || m_catalog_package_operation_running || m_catalog_package_confirmation_open
-            || m_profile_folder_sync_running;
-        auto const busy = heavy_busy || m_profile_mod_toggle_running;
+            || m_profile_folder_sync_running || m_deployment_operation_running;
+        auto const busy = heavy_busy || IsModToggleBusy();
         auto const available_update_count = std::count_if(m_profile_mods.begin(), m_profile_mods.end(), [](auto const& mod)
         {
             return mod.update_candidate && mod.update_candidate->status == "available";
@@ -365,6 +571,11 @@ namespace winrt::WaypointWindows::implementation
         if (EnableAllProfileModsButton()) EnableAllProfileModsButton().IsEnabled(profile_loaded && has_mods && any_disabled && !busy);
         if (DisableAllProfileModsButton()) DisableAllProfileModsButton().IsEnabled(profile_loaded && has_mods && any_enabled && !busy);
         ProfileModsList().IsEnabled(profile_loaded && !heavy_busy);
+        auto const can_reorder = CanDragReorderMods();
+        ProfileModsList().CanReorderItems(can_reorder);
+        ProfileModsList().CanDragItems(can_reorder);
+        ProfileModsList().AllowDrop(can_reorder);
+
         for (auto const& entry : ProfileModsList().Items())
         {
             auto const item = entry.try_as<ListViewItem>();
@@ -389,12 +600,14 @@ namespace winrt::WaypointWindows::implementation
         if (ProfileModsSearchBox()) ProfileModsSearchBox().IsEnabled(profile_loaded && !busy);
         if (ProfileModsFilterCombo()) ProfileModsFilterCombo().IsEnabled(profile_loaded && !busy);
         if (ProfileModsSortCombo()) ProfileModsSortCombo().IsEnabled(profile_loaded && !busy);
-        ProfilesList().IsEnabled(!m_profile_mod_operation_running && !m_profile_mod_toggle_running
-            && !m_profile_mod_update_confirmation_open && !m_profile_folder_sync_running);
+        ProfilesList().IsEnabled(!m_profile_mod_operation_running && !IsModToggleBusy()
+            && !m_profile_mod_update_confirmation_open && !m_profile_folder_sync_running
+            && !m_deployment_operation_running);
         ProfileModsProgressRing().IsActive(busy);
         ProfileModsProgressRing().Visibility(busy ? Visibility::Visible : Visibility::Collapsed);
         UpdateProfileModInspector();
         UpdateProfileModsBulkBar();
+        UpdateDeploymentStatusUI();
         UpdateConfigurationControls();
         UpdateCatalogReleaseControls();
         UpdateCatalogControls();
@@ -429,8 +642,7 @@ namespace winrt::WaypointWindows::implementation
         if (candidate.artifact)
         {
             details = details + L" · " + FromUtf8(candidate.artifact->filename)
-                + L" · " + Text(L"CatalogArtifactSizeLabel") + L" "
-                + to_hstring(candidate.artifact->size_bytes);
+                + L" · " + FormatByteSize(candidate.artifact->size_bytes);
         }
         if (!candidate.reason_code.empty())
         {
@@ -453,6 +665,10 @@ namespace winrt::WaypointWindows::implementation
     {
         m_profile_mod_operation_running = busy;
         UpdateProfileModControls();
+        if (!busy)
+        {
+            UpdateDownloadsPollingTimer();
+        }
     }
 
     void MainWindow::ProfileModsList_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
@@ -461,22 +677,62 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
-        auto const selected = SelectedProfileMod();
-        if (!selected)
+        auto const selection_index = ProfileModsList().SelectedIndex();
+        if (selection_index < 0
+            || static_cast<std::size_t>(selection_index) >= m_displayed_profile_mod_indices.size())
         {
             m_selected_profile_mod_id.clear();
+            if (ModsInspectorSplitView())
+            {
+                ModsInspectorSplitView().IsPaneOpen(false);
+            }
         }
         else
         {
-            m_selected_profile_mod_id = selected->package_id;
+            auto const actual_index = m_displayed_profile_mod_indices[static_cast<std::size_t>(selection_index)];
+            if (actual_index < m_profile_mods.size())
+            {
+                m_selected_profile_mod_id = m_profile_mods[actual_index].package_id;
+                if (ModsInspectorSplitView())
+                {
+                    ModsInspectorSplitView().IsPaneOpen(true);
+                }
+            }
+            else
+            {
+                m_selected_profile_mod_id.clear();
+            }
         }
         UpdateProfileModInspector();
         UpdateProfileModControls();
     }
 
+    void MainWindow::InspectorClose_Click(IInspectable const&, RoutedEventArgs const&)
+    {
+        m_selected_profile_mod_id.clear();
+        if (ProfileModsList())
+        {
+            BoolGuard guard{ m_updating_profile_mods };
+            ProfileModsList().SelectedIndex(-1);
+        }
+        if (ModsInspectorSplitView())
+        {
+            ModsInspectorSplitView().IsPaneOpen(false);
+        }
+        UpdateProfileModInspector();
+    }
+
+    void MainWindow::InspectorUpdate_Click(IInspectable const&, RoutedEventArgs const&)
+    {
+        if (auto const selected = SelectedProfileMod())
+        {
+            ReviewProfileModUpdatesAsync({ selected->package_id });
+        }
+    }
+
     void MainWindow::ProfileModsSearch_TextChanged(IInspectable const&, TextChangedEventArgs const&)
     {
-        if (!m_updating_profile_mods && !m_profile_mod_toggle_running)
+        if (!m_updating_profile_mods && !IsModToggleBusy())
         {
             ApplyProfileModsFilter();
         }
@@ -484,7 +740,7 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::ProfileModsFilter_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
     {
-        if (!m_updating_profile_mods && !m_profile_mod_toggle_running)
+        if (!m_updating_profile_mods && !IsModToggleBusy())
         {
             ApplyProfileModsFilter();
         }
@@ -492,7 +748,7 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::ProfileModsSort_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
     {
-        if (!m_updating_profile_mods && !m_profile_mod_toggle_running)
+        if (!m_updating_profile_mods && !IsModToggleBusy())
         {
             ApplyProfileModsFilter();
         }

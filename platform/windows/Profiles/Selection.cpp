@@ -11,10 +11,10 @@ namespace winrt::WaypointWindows::implementation
         {
             ProfilesList().Visibility(Visibility::Collapsed);
             ProfilesSearchBox().Visibility(Visibility::Collapsed);
+            if (ProfilesScopeFilterCombo()) ProfilesScopeFilterCombo().Visibility(Visibility::Collapsed);
             ProfilesNoSearchResultsText().Visibility(Visibility::Collapsed);
             ProfilesEmptyText().Text(Text(L"CoreUnavailableStatus"));
             ProfilesEmptyText().Visibility(Visibility::Visible);
-            EnableProfileActions(false);
             UpdateProfileFolderSyncControls();
             UpdateWorkspaceHeaderSummary();
             if (refresh_mods_after)
@@ -142,6 +142,7 @@ namespace winrt::WaypointWindows::implementation
             {
                 ProfilesList().Visibility(Visibility::Collapsed);
                 ProfilesSearchBox().Visibility(Visibility::Collapsed);
+                if (ProfilesScopeFilterCombo()) ProfilesScopeFilterCombo().Visibility(Visibility::Collapsed);
                 ProfilesNoSearchResultsText().Visibility(Visibility::Collapsed);
                 ProfilesEmptyText().Text(Text(L"ProfileListInvalidResponseStatus"));
                 ProfilesEmptyText().Visibility(Visibility::Visible);
@@ -163,10 +164,17 @@ namespace winrt::WaypointWindows::implementation
         auto const active_card_style = LookupStyle(L"WaypointActiveCardStyle");
         auto const accent_badge_style = LookupStyle(L"WaypointAccentBadgeStyle");
         auto const accent_badge_text_style = LookupStyle(L"WaypointAccentBadgeTextStyle");
+        auto const muted_badge_style = LookupStyle(L"WaypointMutedBadgeStyle");
         auto const secondary_text_style = LookupStyle(L"WaypointSecondaryTextStyle");
+
+        auto const active_installation = ActiveGameInstallation();
+        bool const has_present_installation = active_installation && active_installation->present;
 
         for (auto const& row : m_profiles)
         {
+            auto const profile_id = row.id;
+            auto const profile_name = row.name;
+
             Border card;
             if (row.is_current && active_card_style)
             {
@@ -183,38 +191,39 @@ namespace winrt::WaypointWindows::implementation
             }
             card.Padding(Thickness{ 14, 10, 14, 10 });
 
-            StackPanel item_content;
-            item_content.Spacing(4);
+            Grid row_grid;
+            row_grid.ColumnSpacing(12);
+            ColumnDefinition info_col;
+            info_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+            ColumnDefinition actions_col;
+            actions_col.Width(GridLengthHelper::Auto());
+            row_grid.ColumnDefinitions().Append(info_col);
+            row_grid.ColumnDefinitions().Append(actions_col);
 
-            Grid header;
-            header.ColumnSpacing(8);
-            ColumnDefinition name_col;
-            name_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
-            ColumnDefinition badge_col;
-            badge_col.Width(GridLengthHelper::Auto());
-            header.ColumnDefinitions().Append(name_col);
-            header.ColumnDefinitions().Append(badge_col);
+            StackPanel info_panel;
+            info_panel.Spacing(4);
+            info_panel.VerticalAlignment(VerticalAlignment::Center);
+
+            StackPanel title_row;
+            title_row.Orientation(Orientation::Horizontal);
+            title_row.Spacing(8);
 
             TextBlock title;
             title.Text(FromUtf8(row.name));
             title.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
-            title.TextWrapping(TextWrapping::Wrap);
+            title.TextTrimming(TextTrimming::CharacterEllipsis);
             title.VerticalAlignment(VerticalAlignment::Center);
-            Grid::SetColumn(title, 0);
-            header.Children().Append(title);
+            title_row.Children().Append(title);
 
-            if (row.is_current)
-            {
-                Border badge;
-                if (accent_badge_style) badge.Style(accent_badge_style);
-                TextBlock badge_text;
-                badge_text.Text(Text(L"ActiveProfileLabel"));
-                if (accent_badge_text_style) badge_text.Style(accent_badge_text_style);
-                badge.Child(badge_text);
-                Grid::SetColumn(badge, 1);
-                header.Children().Append(badge);
-            }
-            item_content.Children().Append(header);
+            Border scope_pill;
+            if (muted_badge_style) scope_pill.Style(muted_badge_style);
+            TextBlock scope_text;
+            scope_text.Text(ProfileTargetLabel(row));
+            if (secondary_text_style) scope_text.Style(secondary_text_style);
+            scope_pill.Child(scope_text);
+            title_row.Children().Append(scope_pill);
+
+            info_panel.Children().Append(title_row);
 
             TextBlock details;
             details.Text(FormatProfileListDetails(row));
@@ -226,9 +235,126 @@ namespace winrt::WaypointWindows::implementation
             {
                 details.TextWrapping(TextWrapping::Wrap);
             }
-            item_content.Children().Append(details);
+            info_panel.Children().Append(details);
 
-            card.Child(item_content);
+            Grid::SetColumn(info_panel, 0);
+            row_grid.Children().Append(info_panel);
+
+            StackPanel trailing_panel;
+            trailing_panel.Orientation(Orientation::Horizontal);
+            trailing_panel.Spacing(8);
+            trailing_panel.VerticalAlignment(VerticalAlignment::Center);
+
+            if (row.is_current)
+            {
+                Border badge;
+                if (accent_badge_style) badge.Style(accent_badge_style);
+                TextBlock badge_text;
+                badge_text.Text(Text(L"ActiveProfileLabel"));
+                if (accent_badge_text_style) badge_text.Style(accent_badge_text_style);
+                badge.Child(badge_text);
+                trailing_panel.Children().Append(badge);
+            }
+            else
+            {
+                Button use_button;
+                use_button.Content(winrt::box_value(Text(L"PresetUseButton")));
+                use_button.Padding(Thickness{ 12, 4, 12, 4 });
+                AutomationProperties::SetName(
+                    use_button,
+                    Text(L"PresetUseButton") + L" " + FromUtf8(row.name));
+                use_button.Click([weak = get_weak(), profile_id, profile_name](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->SelectProfileAsync(profile_id, profile_name);
+                    }
+                });
+                trailing_panel.Children().Append(use_button);
+            }
+
+            MenuFlyout overflow_menu;
+            auto append_action = [this, &overflow_menu, profile_id](
+                wchar_t const* label_key,
+                hstring action_tag,
+                std::optional<Symbol> symbol,
+                bool enabled = true)
+            {
+                MenuFlyoutItem item;
+                item.Text(Text(label_key));
+                if (symbol)
+                {
+                    item.Icon(SymbolIcon(*symbol));
+                }
+                item.IsEnabled(enabled);
+                item.Click([weak = get_weak(), action_tag, profile_id](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->HandleProfileActionForId(action_tag, profile_id);
+                    }
+                });
+                overflow_menu.Items().Append(item);
+            };
+
+            append_action(L"PresetMenuCopyShareCode", L"export-code", Symbol::Copy);
+            append_action(L"CloneProfileButton", L"clone", Symbol::Add);
+            append_action(L"RenameProfileButton", L"rename", Symbol::Rename);
+
+            bool target_changes{};
+            if (has_present_installation)
+            {
+                auto const game_target = active_installation->identity_status == "game-validated"
+                    && active_installation->game_id.has_value();
+                auto const target_kind = game_target ? std::string{ "game" } : std::string{ "installation" };
+                auto const target_id = game_target ? *active_installation->game_id : active_installation->id;
+                target_changes = row.target_kind != target_kind
+                    || row.target_id != std::optional<std::string>{ target_id };
+            }
+            append_action(L"PresetMenuChangeScope", L"change-scope", Symbol::Switch, has_present_installation && target_changes);
+            if (row.target_kind != "unassigned")
+            {
+                append_action(L"PresetMenuUnassignScope", L"unassign-scope", std::nullopt, true);
+            }
+
+            overflow_menu.Items().Append(MenuFlyoutSeparator{});
+
+            append_action(L"PresetMenuExportZip", L"export-bundle", Symbol::Save);
+            append_action(L"PresetMenuExportJson", L"export", Symbol::SaveLocal);
+            append_action(L"PresetMenuRestoreRevision", L"restore", Symbol::Undo);
+
+            MenuFlyoutItem folder_sync_item;
+            folder_sync_item.Text(Text(L"PresetMenuFolderSync"));
+            folder_sync_item.Icon(SymbolIcon(Symbol::SyncFolder));
+            folder_sync_item.Click([weak = get_weak(), profile_id](IInspectable const&, RoutedEventArgs const&)
+            {
+                if (auto self = weak.get())
+                {
+                    self->ShowProfileFolderSyncDialogAsync(profile_id);
+                }
+            });
+            overflow_menu.Items().Append(folder_sync_item);
+
+            overflow_menu.Items().Append(MenuFlyoutSeparator{});
+
+            bool const can_delete = !m_profile_folder_sync_conflict
+                || m_profile_folder_sync_conflict->profile_id != row.id;
+            append_action(L"DeleteProfileButton", L"delete", Symbol::Delete, can_delete);
+
+            Button more_button;
+            more_button.Content(SymbolIcon(Symbol::More));
+            more_button.Flyout(overflow_menu);
+            more_button.Padding(Thickness{ 6, 4, 6, 4 });
+            AutomationProperties::SetName(
+                more_button,
+                Text(L"GameCardMoreActionsAutomationName") + L" " + FromUtf8(row.name));
+            ToolTipService::SetToolTip(more_button, winrt::box_value(Text(L"GameCardMoreActionsAutomationName")));
+            trailing_panel.Children().Append(more_button);
+
+            Grid::SetColumn(trailing_panel, 1);
+            row_grid.Children().Append(trailing_panel);
+
+            card.Child(row_grid);
 
             ListViewItem item;
             item.Content(card);
@@ -240,6 +366,10 @@ namespace winrt::WaypointWindows::implementation
         auto const has_profiles = !m_profiles.empty();
         ProfilesList().Visibility(has_profiles ? Visibility::Visible : Visibility::Collapsed);
         ProfilesSearchBox().Visibility(has_profiles ? Visibility::Visible : Visibility::Collapsed);
+        if (ProfilesScopeFilterCombo())
+        {
+            ProfilesScopeFilterCombo().Visibility(has_profiles ? Visibility::Visible : Visibility::Collapsed);
+        }
         ProfilesEmptyText().Text(Text(L"NoProfilesStatus"));
         ProfilesEmptyText().Visibility(has_profiles ? Visibility::Collapsed : Visibility::Visible);
 
@@ -293,6 +423,14 @@ namespace winrt::WaypointWindows::implementation
         ApplyProfilesFilter();
     }
 
+    void MainWindow::ProfilesScopeFilter_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
+    {
+        if (!m_updating_profiles)
+        {
+            ApplyProfilesFilter();
+        }
+    }
+
     void MainWindow::ApplyProfilesFilter()
     {
         if (!ProfilesSearchBox() || !ProfilesList() || !ProfilesNoSearchResultsText())
@@ -301,16 +439,26 @@ namespace winrt::WaypointWindows::implementation
         }
 
         auto const query = SearchKey(ProfilesSearchBox().Text());
+        bool active_game_only{};
+        if (ProfilesScopeFilterCombo())
+        {
+            if (auto const selected_scope = ProfilesScopeFilterCombo().SelectedItem().try_as<ComboBoxItem>();
+                selected_scope && selected_scope.Tag())
+            {
+                active_game_only = unbox_value<hstring>(selected_scope.Tag()) == L"active-game";
+            }
+        }
+
         std::size_t visible_count{};
         auto const item_count = std::min<std::size_t>(m_profiles.size(), ProfilesList().Items().Size());
         for (std::size_t index = 0; index < item_count; ++index)
         {
-            auto searchable = std::wstring(FromUtf8(m_profiles[index].name));
-            std::transform(searchable.begin(), searchable.end(), searchable.begin(), [](wchar_t value)
-            {
-                return static_cast<wchar_t>(std::towlower(value));
-            });
-            auto const matches = query.empty() || searchable.find(query) != std::wstring::npos;
+            auto const& row = m_profiles[index];
+            auto const matches_scope = !active_game_only || ProfileTargetMatchesSelectedInstallation(row);
+            auto const matches_query = query.empty()
+                || SearchKey(FromUtf8(row.name)).find(query) != std::wstring::npos
+                || SearchKey(ProfileTargetLabel(row)).find(query) != std::wstring::npos;
+            auto const matches = matches_scope && matches_query;
             auto const item = ProfilesList().Items().GetAt(static_cast<std::uint32_t>(index)).try_as<ListViewItem>();
             if (item)
             {
@@ -319,7 +467,8 @@ namespace winrt::WaypointWindows::implementation
             }
         }
 
-        auto const no_matches = !query.empty() && !m_profiles.empty() && visible_count == 0;
+        auto const filtered = !query.empty() || active_game_only;
+        auto const no_matches = filtered && !m_profiles.empty() && visible_count == 0;
         ProfilesNoSearchResultsText().Visibility(no_matches ? Visibility::Visible : Visibility::Collapsed);
         auto const selected_index = ProfilesList().SelectedIndex();
         if (selected_index >= 0 && static_cast<std::size_t>(selected_index) < item_count)
@@ -330,25 +479,6 @@ namespace winrt::WaypointWindows::implementation
                 m_updating_profiles = true;
                 ProfilesList().SelectedIndex(-1);
                 m_updating_profiles = false;
-            }
-            UpdateProfileFolderSyncControls();
-            return;
-        }
-
-        if (query.empty())
-        {
-            if (auto const active_profile = ActiveProfile())
-            {
-                auto const active = std::find_if(m_profiles.begin(), m_profiles.end(), [&active_profile](auto const& profile)
-                {
-                    return profile.id == active_profile->id;
-                });
-                if (active != m_profiles.end())
-                {
-                    m_updating_profiles = true;
-                    ProfilesList().SelectedIndex(static_cast<int>(std::distance(m_profiles.begin(), active)));
-                    m_updating_profiles = false;
-                }
             }
         }
         UpdateProfileFolderSyncControls();
@@ -373,6 +503,19 @@ namespace winrt::WaypointWindows::implementation
             return std::nullopt;
         }
         return *active;
+    }
+
+    std::optional<MainWindow::ProfileRow> MainWindow::FindProfileById(std::string const& profile_id) const
+    {
+        auto const found = std::find_if(m_profiles.begin(), m_profiles.end(), [&profile_id](auto const& profile)
+        {
+            return profile.id == profile_id;
+        });
+        if (found == m_profiles.end())
+        {
+            return std::nullopt;
+        }
+        return *found;
     }
 
     std::optional<MainWindow::ProfileRow> MainWindow::SelectedProfile()
@@ -400,7 +543,7 @@ namespace winrt::WaypointWindows::implementation
             return profile.target_kind == "game" && profile.target_id == selected->game_id;
         }
         return profile.target_kind == "installation"
-            && profile.target_id == std::optional<std::string>{selected->id};
+            && profile.target_id == std::optional<std::string>{ selected->id };
     }
 
     hstring MainWindow::ProfileTargetLabel(ProfileRow const& profile) const
@@ -414,23 +557,19 @@ namespace winrt::WaypointWindows::implementation
             auto const label = profile.target_display_name
                 ? FromUtf8(*profile.target_display_name)
                 : FromUtf8(profile.target_id.value_or(std::string{}));
-            return Text(L"ProfileTargetInstallationPrefix") + L" " + label;
+            return Text(L"ProfileTargetInstallationPrefix") + L": " + label;
         }
         auto const label = profile.target_display_name
             ? FromUtf8(*profile.target_display_name)
             : FromUtf8(profile.target_id.value_or(std::string{}));
-        return Text(L"ProfileTargetGamePrefix") + L" " + label;
+        return Text(L"ProfileTargetGamePrefix") + L": " + label;
     }
 
     hstring MainWindow::FormatProfileListDetails(ProfileRow const& row) const
     {
-        return Text(L"ProfileRevisionLabel") + L" " + to_hstring(row.revision)
-            + L" · " + Text(L"ProfileInstalledPackageCountLabel") + L" "
-            + to_hstring(row.installed_package_count)
-            + L" · " + Text(L"ProfileEnabledPackageCountLabel") + L" "
-            + to_hstring(row.enabled_package_count)
-            + L" · " + ProfileTargetLabel(row)
-            + L" · " + Text(row.active ? L"ActiveProfileLabel" : L"InactiveProfileLabel");
+        return to_hstring(row.enabled_package_count) + L" / " + to_hstring(row.installed_package_count)
+            + L" " + Text(L"EnabledModsSuffix")
+            + L" · " + Text(L"ProfileRevisionLabel") + L" " + to_hstring(row.revision);
     }
 
     void MainWindow::UpdateProfileListItemDetails(std::size_t index)
@@ -441,10 +580,15 @@ namespace winrt::WaypointWindows::implementation
         }
         auto const list_item = ProfilesList().Items().GetAt(static_cast<std::uint32_t>(index)).try_as<ListViewItem>();
         auto const card = list_item ? list_item.Content().try_as<Border>() : nullptr;
-        auto const content = card ? card.Child().try_as<StackPanel>() : nullptr;
-        if (content && content.Children().Size() >= 2U)
+        auto const row_grid = card ? card.Child().try_as<Grid>() : nullptr;
+        if (!row_grid || row_grid.Children().Size() == 0U)
         {
-            if (auto const details = content.Children().GetAt(1).try_as<TextBlock>())
+            return;
+        }
+        auto const info_panel = row_grid.Children().GetAt(0).try_as<StackPanel>();
+        if (info_panel && info_panel.Children().Size() >= 2U)
+        {
+            if (auto const details = info_panel.Children().GetAt(1).try_as<TextBlock>())
             {
                 details.Text(FormatProfileListDetails(m_profiles[index]));
             }

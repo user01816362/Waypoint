@@ -59,7 +59,7 @@
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <WarningLevel>Level4</WarningLevel>
       <TreatWarningAsError>true</TreatWarningAsError>
-      <AdditionalOptions>%(AdditionalOptions) /bigobj</AdditionalOptions>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions) /bigobj</AdditionalOptions>
       <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <SDLCheck>true</SDLCheck>
@@ -108,9 +108,13 @@
     <ClCompile Include="Activity\Diagnostics.cpp" />
     <ClCompile Include="Mods\InstalledMods.cpp" />
     <ClCompile Include="Configuration\Editor.cpp" />
+    <ClCompile Include="Configuration\ConfigFormBuilder.cpp" />
+    <ClCompile Include="Configuration\ConfigPersistence.cpp" />
     <ClCompile Include="Configuration\ConfigurationActions.cpp" />
     <ClCompile Include="Mods\Import.cpp" />
     <ClCompile Include="Mods\ModsActions.cpp" />
+    <ClCompile Include="Mods\ModToggleActions.cpp" />
+    <ClCompile Include="Mods\ModHealthActions.cpp" />
     <ClCompile Include="Mods\ModsUpdates.cpp" />
     <ClCompile Include="Profiles\ProfilesActions.cpp" />
     <ClCompile Include="Activity\Recovery.cpp" />

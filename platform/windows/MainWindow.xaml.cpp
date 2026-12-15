@@ -27,6 +27,18 @@ namespace winrt::WaypointWindows::implementation
                     if (!enabled) self->DownloadUpdatesAutomaticallyToggle().IsOn(false);
                 }
             });
+            if (IncludeHistoryRetainedCheckBox())
+            {
+                auto on_history_changed = [weak = get_weak()](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->ClearStorageCleanupScanResults();
+                    }
+                };
+                IncludeHistoryRetainedCheckBox().Checked(on_history_changed);
+                IncludeHistoryRetainedCheckBox().Unchecked(on_history_changed);
+            }
             auto const shortcut_combos = std::array{
                 LibraryShortcutCombo(), ProfilesShortcutCombo(), ModsShortcutCombo(),
                 ConfigurationShortcutCombo(), ActivityShortcutCombo(), SettingsShortcutCombo()
@@ -44,6 +56,31 @@ namespace winrt::WaypointWindows::implementation
                 }
                 combo.SelectedIndex(0);
             }
+            if (auto const queue = DispatcherQueue())
+            {
+                m_downloads_timer = queue.CreateTimer();
+                m_downloads_timer.Interval(std::chrono::milliseconds(1000));
+                m_downloads_timer.IsRepeating(true);
+                m_downloads_timer.Tick([weak = get_weak()](
+                    Microsoft::UI::Dispatching::DispatcherQueueTimer const&,
+                    IInspectable const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->RefreshDownloads();
+                    }
+                });
+            }
+            Closed([weak = get_weak()](IInspectable const&, Microsoft::UI::Xaml::WindowEventArgs const&)
+            {
+                if (auto self = weak.get())
+                {
+                    if (self->m_downloads_timer)
+                    {
+                        self->m_downloads_timer.Stop();
+                    }
+                }
+            });
             if (auto const app_window = AppWindow())
             {
                 app_window.Closing([weak = get_weak()](
@@ -58,6 +95,16 @@ namespace winrt::WaypointWindows::implementation
             }
             Title(Text(L"AppDisplayName"));
             ApplyAppearanceTheme(L"system");
+            if (ThemeRoot())
+            {
+                ThemeRoot().ActualThemeChanged([weak = get_weak()](FrameworkElement const&, IInspectable const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->RefreshThemedViews();
+                    }
+                });
+            }
             RootNavigation().SelectedItem(LibraryNavigationItem());
             m_current_navigation_item = LibraryNavigationItem();
             ShowPage(L"library");
@@ -72,6 +119,7 @@ namespace winrt::WaypointWindows::implementation
             RefreshSettings();
             RefreshPackageRecovery();
             RefreshDownloads();
+            RefreshStagedUpdates();
         }
         catch (hresult_error const& error)
         {
@@ -80,12 +128,37 @@ namespace winrt::WaypointWindows::implementation
         }
     }
 
+    bool MainWindow::IsDeploymentInterrupted() const noexcept
+    {
+        if (!m_deployment_status || !m_deployment_status->phase)
+        {
+            return false;
+        }
+        auto const& phase = *m_deployment_status->phase;
+        return phase == "staging" || phase == "backed-up" || phase == "deploying";
+    }
+
+    std::optional<MainWindow::GameInstallationRow> MainWindow::ActiveGameInstallation() const
+    {
+        auto const found = std::find_if(m_game_installations.begin(), m_game_installations.end(),
+            [](auto const& row) { return row.selected; });
+        if (found == m_game_installations.end())
+        {
+            return std::nullopt;
+        }
+        return *found;
+    }
+
     void MainWindow::AppWindow_Closing(
         Microsoft::UI::Windowing::AppWindow const&,
         Microsoft::UI::Windowing::AppWindowClosingEventArgs const& args)
     {
         if (m_allow_app_close)
         {
+            if (m_downloads_timer)
+            {
+                m_downloads_timer.Stop();
+            }
             return;
         }
         if (m_configuration_operation_running)
@@ -96,6 +169,10 @@ namespace winrt::WaypointWindows::implementation
         }
         if (!HasUnsavedConfigurationChanges())
         {
+            if (m_downloads_timer)
+            {
+                m_downloads_timer.Stop();
+            }
             return;
         }
         args.Cancel(true);
@@ -120,7 +197,7 @@ namespace winrt::WaypointWindows::implementation
         if (auto const root = ThemeRoot())
         {
             dialog.XamlRoot(root.XamlRoot());
-            dialog.RequestedTheme(root.ActualTheme());
+            dialog.RequestedTheme(ActiveElementTheme());
         }
         else if (auto const main = MainRoot())
         {
@@ -182,20 +259,19 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::UpdateWorkspaceHeaderSummary()
     {
-        auto const active_game = std::find_if(m_game_installations.begin(), m_game_installations.end(),
-            [](auto const& row) { return row.selected; });
+        auto const active_game = ActiveGameInstallation();
         auto const active_profile = ActiveProfile();
 
         if (ActiveGameNavHeader())
         {
-            ActiveGameNavHeader().Content(winrt::box_value(active_game != m_game_installations.end()
+            ActiveGameNavHeader().Content(winrt::box_value(active_game
                 ? FromUtf8(active_game->display_name)
                 : Text(L"ActiveGameHeaderFallback")));
         }
 
         if (WorkspaceContextText())
         {
-            auto const game_label = active_game != m_game_installations.end()
+            auto const game_label = active_game
                 ? FromUtf8(active_game->display_name)
                 : Text(L"NoActiveGameStatus");
             auto const profile_label = active_profile
@@ -215,7 +291,7 @@ namespace winrt::WaypointWindows::implementation
         if (HeaderPlayButton())
         {
             auto const can_play = m_current_page != L"library"
-                && active_game != m_game_installations.end()
+                && active_game
                 && active_game->present
                 && active_game->standard_launch_available;
             HeaderPlayButton().Visibility(can_play ? Visibility::Visible : Visibility::Collapsed);
@@ -223,23 +299,88 @@ namespace winrt::WaypointWindows::implementation
         }
 
         UpdateModsHeroHeader();
+        UpdateDeploymentStatusUI();
     }
 
     void MainWindow::UpdateGlobalRecoveryBanner()
     {
+        auto const package_count = m_pending_package_operations.size();
+        bool const deployment_interrupted = IsDeploymentInterrupted();
+        auto const total_count = package_count + (deployment_interrupted ? std::size_t{ 1 } : std::size_t{ 0 });
+
+        if (SettingsDiagnosticsRecoveryBadge())
+        {
+            SettingsDiagnosticsRecoveryBadge().Value(static_cast<int>(total_count));
+            SettingsDiagnosticsRecoveryBadge().Visibility(total_count > 0 ? Visibility::Visible : Visibility::Collapsed);
+        }
+
+        if (DeploymentRecoveryCard())
+        {
+            DeploymentRecoveryCard().Visibility(deployment_interrupted ? Visibility::Visible : Visibility::Collapsed);
+            if (deployment_interrupted && DeploymentRecoveryStatusText())
+            {
+                auto const phase_label = m_deployment_status && m_deployment_status->phase
+                    ? FromUtf8(*m_deployment_status->phase)
+                    : Text(L"DeploymentPhaseInterrupted");
+                DeploymentRecoveryStatusText().Text(
+                    Text(L"DeploymentRecoveryBannerMessage") + L" (" + phase_label + L")");
+            }
+            if (RecoverDeploymentFromDiagnosticsButton())
+            {
+                RecoverDeploymentFromDiagnosticsButton().IsEnabled(!m_deployment_operation_running);
+            }
+        }
+
         if (!GlobalRecoveryInfoBar())
         {
             return;
         }
-        if (m_pending_package_operations.empty())
+        if (total_count == 0)
         {
             GlobalRecoveryInfoBar().IsOpen(false);
             return;
         }
-        GlobalRecoveryInfoBar().Message(FormatCount(
-            Text(L"GlobalRecoveryBannerMessage"),
-            m_pending_package_operations.size()));
+        if (deployment_interrupted && package_count == 0)
+        {
+            GlobalRecoveryInfoBar().Message(Text(L"DeploymentRecoveryBannerMessage"));
+        }
+        else if (deployment_interrupted)
+        {
+            GlobalRecoveryInfoBar().Message(
+                FormatCount(Text(L"GlobalRecoveryBannerMessage"), package_count)
+                + L" " + Text(L"DeploymentRecoveryBannerMessage"));
+        }
+        else
+        {
+            GlobalRecoveryInfoBar().Message(FormatCount(
+                Text(L"GlobalRecoveryBannerMessage"),
+                package_count));
+        }
         GlobalRecoveryInfoBar().IsOpen(true);
+    }
+
+    void MainWindow::UpdateDownloadsPollingTimer()
+    {
+        if (!m_downloads_timer)
+        {
+            return;
+        }
+        bool const should_poll = !m_active_downloads.empty()
+            || m_downloads_flyout_open
+            || m_catalog_package_operation_running
+            || m_profile_mod_operation_running
+            || m_app_update_operation_running;
+        if (should_poll)
+        {
+            if (!m_downloads_timer.IsRunning())
+            {
+                m_downloads_timer.Start();
+            }
+        }
+        else if (m_downloads_timer.IsRunning())
+        {
+            m_downloads_timer.Stop();
+        }
     }
 
     void MainWindow::UpdateDownloadsHeaderUI()
@@ -277,15 +418,25 @@ namespace winrt::WaypointWindows::implementation
             grid.ColumnDefinitions().Append(action_col);
 
             StackPanel info;
-            info.Spacing(2);
+            info.Spacing(4);
             TextBlock label;
             label.Text(row.kind == "manager" ? Text(L"AppDisplayName") : Text(L"DownloadMods"));
             label.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
             TextBlock progress;
-            progress.Text(to_hstring(row.completed_bytes) + L" / " + FormatCount(Text(L"DownloadBytes"), row.total_bytes));
+            progress.Text(row.total_bytes > 0
+                ? FormatByteSize(row.completed_bytes) + L" / " + FormatByteSize(row.total_bytes)
+                : FormatByteSize(row.completed_bytes));
             if (secondary_style) progress.Style(secondary_style);
             info.Children().Append(label);
             info.Children().Append(progress);
+            if (row.total_bytes > 0)
+            {
+                ProgressBar bar;
+                bar.Minimum(0.0);
+                bar.Maximum(static_cast<double>(row.total_bytes));
+                bar.Value(static_cast<double>(std::min(row.completed_bytes, row.total_bytes)));
+                info.Children().Append(bar);
+            }
             Grid::SetColumn(info, 0);
             grid.Children().Append(info);
 
@@ -362,6 +513,7 @@ namespace winrt::WaypointWindows::implementation
         }
         m_active_downloads = std::move(rows);
         UpdateDownloadsHeaderUI();
+        UpdateDownloadsPollingTimer();
     }
 
     void MainWindow::OpenRecovery_Click(IInspectable const&, RoutedEventArgs const&)
@@ -376,9 +528,7 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::HeaderPlay_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        auto const active_game = std::find_if(m_game_installations.begin(), m_game_installations.end(),
-            [](auto const& row) { return row.selected; });
-        if (active_game != m_game_installations.end())
+        if (auto const active_game = ActiveGameInstallation())
         {
             LaunchStandardGameByIdAsync(active_game->id);
         }
@@ -386,7 +536,15 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::HeaderDownloadsFlyout_Opening(IInspectable const&, IInspectable const&)
     {
+        m_downloads_flyout_open = true;
+        UpdateDownloadsPollingTimer();
         RefreshDownloads();
+    }
+
+    void MainWindow::HeaderDownloadsFlyout_Closed(IInspectable const&, IInspectable const&)
+    {
+        m_downloads_flyout_open = false;
+        UpdateDownloadsPollingTimer();
     }
 
     void MainWindow::RefreshHeaderDownloads_Click(IInspectable const&, RoutedEventArgs const&)
@@ -402,8 +560,9 @@ namespace winrt::WaypointWindows::implementation
         }
         WorkspaceContextFlyout().Items().Clear();
 
-        auto const busy = m_profile_mod_operation_running || m_profile_mod_toggle_running
-            || m_profile_folder_sync_running || m_profile_mod_update_confirmation_open;
+        auto const busy = m_profile_mod_operation_running || IsModToggleBusy()
+            || m_profile_folder_sync_running || m_profile_mod_update_confirmation_open
+            || m_deployment_operation_running;
         bool any_matching{};
         for (auto const& profile : m_profiles)
         {
@@ -490,10 +649,15 @@ namespace winrt::WaypointWindows::implementation
                 SettingsSectionBar().SelectedItem(desired_item);
             }
         }
-        if (target == L"diagnostics")
+        if (target == L"general")
+        {
+            RefreshStagedUpdates();
+        }
+        else if (target == L"diagnostics")
         {
             RefreshActivity();
             RefreshPackageRecovery();
+            RefreshDeploymentStatus();
         }
     }
 
@@ -508,22 +672,6 @@ namespace winrt::WaypointWindows::implementation
         if (tag != m_settings_section)
         {
             ShowSettingsSection(tag);
-        }
-    }
-
-    void MainWindow::EnableProfileActions(bool enabled)
-    {
-        if (CopyShareCodeButton()) CopyShareCodeButton().IsEnabled(enabled);
-        CloneProfileButton().IsEnabled(enabled);
-        RenameProfileButton().IsEnabled(enabled);
-        DeleteProfileButton().IsEnabled(enabled);
-        ExportProfileButton().IsEnabled(enabled);
-        ExportBundleButton().IsEnabled(enabled);
-        RestoreProfileButton().IsEnabled(enabled);
-        if (!enabled)
-        {
-            ChangeProfileTargetButton().IsEnabled(false);
-            MoveProfileToUnassignedButton().IsEnabled(false);
         }
     }
 
@@ -571,6 +719,7 @@ namespace winrt::WaypointWindows::implementation
             PageSummary().Text(Text(L"ModsSummary"));
             RefreshProfiles(true, {}, true);
             RefreshCatalogs();
+            RefreshDeploymentStatus();
         }
         else if (effective_page == L"configuration")
         {

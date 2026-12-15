@@ -5,6 +5,57 @@ namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
+    ElementTheme MainWindow::ActiveElementTheme()
+    {
+        if (auto const root = ThemeRoot())
+        {
+            auto const requested = root.RequestedTheme();
+            if (requested != ElementTheme::Default)
+            {
+                return requested;
+            }
+            auto const actual = root.ActualTheme();
+            if (actual != ElementTheme::Default)
+            {
+                return actual;
+            }
+        }
+        if (auto const app = Application::Current())
+        {
+            return app.RequestedTheme() == ApplicationTheme::Dark
+                ? ElementTheme::Dark
+                : ElementTheme::Light;
+        }
+        return ElementTheme::Light;
+    }
+
+    winrt::Microsoft::UI::Xaml::Media::Brush MainWindow::LookupThemeBrush(wchar_t const* key)
+    {
+        return LookupBrush(key, ActiveElementTheme());
+    }
+
+    void MainWindow::RefreshThemedViews()
+    {
+        if (!m_profile_mods.empty())
+        {
+            RebuildProfileModsList();
+        }
+        else
+        {
+            UpdateProfileModInspector();
+        }
+        UpdateProfileHealthBadge();
+        UpdateDeploymentStatusUI();
+        if (!m_config_files.empty() && !m_config_file_dirty)
+        {
+            RenderSelectedConfigFile();
+        }
+        else
+        {
+            UpdateConfigFileBadges();
+        }
+    }
+
     void MainWindow::ApplyAppearanceTheme(hstring const& appearance)
     {
         auto const theme = appearance == L"light" ? ElementTheme::Light
@@ -15,6 +66,7 @@ namespace winrt::WaypointWindows::implementation
             : appearance == L"dark"
                 ? Microsoft::UI::Windowing::TitleBarTheme::Dark
                 : Microsoft::UI::Windowing::TitleBarTheme::UseDefaultAppMode;
+        bool const theme_changed = ThemeRoot() && ThemeRoot().RequestedTheme() != theme;
         if (ThemeRoot())
         {
             ThemeRoot().RequestedTheme(theme);
@@ -36,6 +88,10 @@ namespace winrt::WaypointWindows::implementation
                     title_bar.PreferredTheme(titlebar_theme);
                 }
             }
+        }
+        if (theme_changed)
+        {
+            RefreshThemedViews();
         }
     }
 
@@ -191,6 +247,7 @@ namespace winrt::WaypointWindows::implementation
         }
         ConfigureNavigationAccelerators(settings);
         UpdateNavigationShortcutConflict();
+        UpdateNavigationShortcutHints();
     }
 
     JsonObject MainWindow::NavigationShortcutsFromControls(JsonObject const& settings)
@@ -243,6 +300,55 @@ namespace winrt::WaypointWindows::implementation
         else
         {
             NavigationShortcutStatusText().Text({});
+        }
+    }
+
+    void MainWindow::UpdateNavigationShortcutHints()
+    {
+        auto const shortcuts = NavigationShortcutsFromControls(m_settings_json);
+        auto const rows = std::array{
+            std::tuple{ L"open-library", LibraryShortcutCombo(), LibraryShortcutHint() },
+            std::tuple{ L"open-profiles", ProfilesShortcutCombo(), ProfilesShortcutHint() },
+            std::tuple{ L"open-mods", ModsShortcutCombo(), ModsShortcutHint() },
+            std::tuple{ L"open-configuration", ConfigurationShortcutCombo(), ConfigurationShortcutHint() },
+            std::tuple{ L"open-activity", ActivityShortcutCombo(), ActivityShortcutHint() },
+            std::tuple{ L"open-settings", SettingsShortcutCombo(), SettingsShortcutHint() },
+        };
+        auto const off_label = Text(L"ShortcutOff");
+        for (auto const& [action, combo, hint] : rows)
+        {
+            if (!combo || !hint) continue;
+            auto const selected = combo.SelectedIndex();
+            if (selected <= 0 || selected > 9)
+            {
+                hint.Text(off_label);
+                continue;
+            }
+            std::wstring formatted;
+            if (auto const entry = TryGetObject(shortcuts, action))
+            {
+                if (auto const mods = TryGetArray(entry, L"modifiers"))
+                {
+                    for (std::uint32_t i = 0; i < mods->Size(); ++i)
+                    {
+                        if (mods->GetAt(i).ValueType() != JsonValueType::String) continue;
+                        auto const mod = mods->GetStringAt(i);
+                        if (!formatted.empty()) formatted += L"+";
+                        if (mod == L"control") formatted += L"Ctrl";
+                        else if (mod == L"alt") formatted += L"Alt";
+                        else if (mod == L"shift") formatted += L"Shift";
+                        else if (mod == L"super") formatted += L"Win";
+                        else formatted += mod.c_str();
+                    }
+                }
+            }
+            if (formatted.empty())
+            {
+                formatted = L"Ctrl+Alt";
+            }
+            formatted += L"+";
+            formatted += std::to_wstring(selected);
+            hint.Text(hstring(formatted));
         }
     }
 
@@ -337,6 +443,7 @@ namespace winrt::WaypointWindows::implementation
         if (!m_updating_navigation_shortcuts)
         {
             UpdateNavigationShortcutConflict();
+            UpdateNavigationShortcutHints();
         }
     }
 
