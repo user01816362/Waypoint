@@ -205,5 +205,6 @@ mod tests {
             );
         }
         window.close();
+        crate::profiles::page::assert_profiles_filter_hides_non_matching_wrap_box_rows();
     }
 }

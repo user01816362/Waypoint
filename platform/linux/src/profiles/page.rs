@@ -733,45 +733,39 @@ fn apply_profiles_filter(list: &GtkBox) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) fn assert_profiles_filter_hides_non_matching_wrap_box_rows() {
+    let content = GtkBox::new(Orientation::Vertical, 8);
+    let search = Entry::new();
+    let list = GtkBox::new(Orientation::Vertical, 8);
+    let scrolled = ScrolledWindow::builder().child(&list).build();
+    content.append(&search);
+    content.append(&scrolled);
 
-    #[test]
-    fn apply_profiles_filter_hides_non_matching_wrap_box_rows() {
-        adw::init().expect("GTK display");
-        let content = GtkBox::new(Orientation::Vertical, 8);
-        let search = Entry::new();
-        let list = GtkBox::new(Orientation::Vertical, 8);
-        let scrolled = ScrolledWindow::builder().child(&list).build();
-        content.append(&search);
-        content.append(&scrolled);
+    let alpha = responsive_row();
+    alpha.set_tooltip_text(Some("Alpha Profile"));
+    let beta = responsive_row();
+    beta.set_tooltip_text(Some("Beta Profile"));
+    let empty = Label::new(Some("none"));
+    empty.set_visible(false);
+    list.append(&alpha);
+    list.append(&beta);
+    list.append(&empty);
 
-        let alpha = responsive_row();
-        alpha.set_tooltip_text(Some("Alpha Profile"));
-        let beta = responsive_row();
-        beta.set_tooltip_text(Some("Beta Profile"));
-        let empty = Label::new(Some("none"));
-        empty.set_visible(false);
-        list.append(&alpha);
-        list.append(&beta);
-        list.append(&empty);
+    search.set_text("alpha");
+    apply_profiles_filter(&list);
+    assert!(alpha.is_visible());
+    assert!(!beta.is_visible());
+    assert!(!empty.is_visible());
 
-        search.set_text("alpha");
-        apply_profiles_filter(&list);
-        assert!(alpha.is_visible());
-        assert!(!beta.is_visible());
-        assert!(!empty.is_visible());
+    search.set_text("gamma");
+    apply_profiles_filter(&list);
+    assert!(!alpha.is_visible());
+    assert!(!beta.is_visible());
+    assert!(empty.is_visible());
 
-        search.set_text("gamma");
-        apply_profiles_filter(&list);
-        assert!(!alpha.is_visible());
-        assert!(!beta.is_visible());
-        assert!(empty.is_visible());
-
-        search.set_text("");
-        apply_profiles_filter(&list);
-        assert!(alpha.is_visible());
-        assert!(beta.is_visible());
-        assert!(!empty.is_visible());
-    }
+    search.set_text("");
+    apply_profiles_filter(&list);
+    assert!(alpha.is_visible());
+    assert!(beta.is_visible());
+    assert!(!empty.is_visible());
 }
