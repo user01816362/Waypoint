@@ -1,247 +1,442 @@
 use super::*;
 
-pub(super) fn append_profile_mod_row(
-    rows: &GtkBox,
-    profile: &ActiveProfile,
-    item: &Value,
-    page: &PackagePage,
-) -> Option<CatalogUpdateCandidate> {
-    let package_id = item
-        .get("package_id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let version = item
-        .get("version")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let enabled = item
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let unknown = gettext("Unknown");
-    let source = item.get("source").cloned().unwrap_or(Value::Null);
-    let (source_badge, source_description, local_sha256) =
-        match source.get("kind").and_then(Value::as_str) {
-            Some("local") => {
-                let filename = source
-                    .get("original_filename")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&unknown);
-                let sha256 = source
-                    .get("sha256")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                (
-                    gettext("Local"),
-                    interpolate(
-                        gettext("Local package · {filename}"),
-                        &[("filename", filename)],
-                    ),
-                    sha256,
-                )
-            }
-            Some("catalog") => {
-                let catalog = source
-                    .get("catalog_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&unknown);
-                (
-                    catalog.to_owned(),
-                    interpolate(
-                        gettext("Catalog package · {catalog}"),
-                        &[("catalog", catalog)],
-                    ),
-                    None,
-                )
-            }
-            _ => (unknown.clone(), gettext("Unknown package source"), None),
-        };
-    let dependencies = item
-        .get("dependencies")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| gettext("None"));
-    let pin = item
-        .get("pinned_version")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let ignored = item
-        .get("ignored_version")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let order = item
-        .get("load_order_index")
-        .and_then(Value::as_u64)
-        .map(|value| {
-            interpolate(
-                gettext("Stored order position: {position}"),
-                &[("position", &(value + 1).to_string())],
-            )
-        })
-        .unwrap_or_else(|| gettext("Not in stored load order"));
-    let (update_description, update_candidate) = update_candidate_display(item, profile);
+pub(super) fn render_mod_list(ws: &ModWorkspace) {
+    clear_rows(&ws.rows);
+    ws.rendered_rows.borrow_mut().clear();
 
-    let card = GtkBox::new(Orientation::Vertical, 6);
-    card.add_css_class("card");
-    card.add_css_class("waypoint-card");
+    let mut items = ws.mods.borrow().clone();
+    if items.is_empty() {
+        if ws.active_profile.borrow().is_some() {
+            let empty_card = GtkBox::new(Orientation::Vertical, 8);
+            empty_card.add_css_class("card");
+            empty_card.add_css_class("waypoint-card");
+            let title = Label::builder()
+                .label(gettext("No mods in this preset yet"))
+                .xalign(0.0)
+                .build();
+            title.add_css_class("heading");
+            let hint = Label::builder()
+                .label(gettext(
+                    "Drop a ZIP, DLL, dylib, or SO file here, click Import…, or browse a catalog.",
+                ))
+                .wrap(true)
+                .xalign(0.0)
+                .build();
+            hint.add_css_class("dimmed");
+            empty_card.append(&title);
+            empty_card.append(&hint);
+            ws.rows.append(&empty_card);
+        }
+        ws.search_empty.set_visible(false);
+        return;
+    }
 
-    let top = GtkBox::new(Orientation::Horizontal, 10);
-    top.set_hexpand(true);
+    let sort_mode = ws.sort.selected();
+    items.sort_by(|left, right| match sort_mode {
+        1 => left
+            .package_id
+            .to_lowercase()
+            .cmp(&right.package_id.to_lowercase()),
+        2 => right
+            .enabled
+            .cmp(&left.enabled)
+            .then_with(|| left.package_id.cmp(&right.package_id)),
+        3 => left
+            .update_candidate
+            .is_none()
+            .cmp(&right.update_candidate.is_none())
+            .then_with(|| left.package_id.cmp(&right.package_id)),
+        4 => Reverse(left.conflict_count)
+            .cmp(&Reverse(right.conflict_count))
+            .then_with(|| left.package_id.cmp(&right.package_id)),
+        _ => left
+            .load_order_index
+            .unwrap_or(usize::MAX)
+            .cmp(&right.load_order_index.unwrap_or(usize::MAX))
+            .then_with(|| left.package_id.cmp(&right.package_id)),
+    });
 
-    let enabled_toggle = Switch::new();
-    enabled_toggle.set_active(enabled);
-    enabled_toggle.set_valign(gtk::Align::Center);
-    enabled_toggle.update_property(&[gtk::accessible::Property::Label(&interpolate(
-        gettext("Enable {package_id} in this profile"),
-        &[("package_id", &package_id)],
-    ))]);
-    top.append(&enabled_toggle);
+    let load_order_len = ws.load_order.borrow().len();
+    let health = ws.health.borrow().clone();
+    for item in &items {
+        append_compact_mod_row(ws, item, load_order_len, &health);
+    }
+    ws.apply_search_filter();
+}
 
-    let summary = adw::WrapBox::builder()
-        .orientation(Orientation::Horizontal)
-        .child_spacing(6)
-        .line_spacing(4)
-        .hexpand(true)
-        .valign(gtk::Align::Center)
-        .build();
+fn append_compact_mod_row(
+    ws: &ModWorkspace,
+    item: &ModItemData,
+    load_order_len: usize,
+    health: &HealthSnapshot,
+) {
+    let row = GtkBox::new(Orientation::Horizontal, 8);
+    row.add_css_class("card");
+    row.add_css_class("waypoint-mod-row");
+    row.set_hexpand(true);
+    if ws.inspected_id.borrow().as_deref() == Some(item.package_id.as_str()) {
+        row.add_css_class("waypoint-card-active");
+    }
+
+    // 1. Leading checkbox strictly for multi-select bulk actions
+    let checkbox = CheckButton::new();
+    checkbox.set_valign(gtk::Align::Center);
+    checkbox.set_active(ws.selected_ids.borrow().contains(&item.package_id));
+    let select_label = interpolate(
+        gettext("Select {package_id}"),
+        &[("package_id", &item.package_id)],
+    );
+    checkbox.update_property(&[gtk::accessible::Property::Label(&select_label)]);
+    let ws_for_check = ws.clone();
+    let pkg_for_check = item.package_id.clone();
+    checkbox.connect_toggled(move |check| {
+        let mut selected = ws_for_check.selected_ids.borrow_mut();
+        if check.is_active() {
+            selected.insert(pkg_for_check.clone());
+        } else {
+            selected.remove(&pkg_for_check);
+        }
+        drop(selected);
+        ws_for_check.update_bulk_bar();
+    });
+    row.append(&checkbox);
+
+    // 2. Clickable 2-line center
+    let center_box = GtkBox::new(Orientation::Vertical, 2);
+    center_box.set_hexpand(true);
     let title = Label::builder()
-        .label(&package_id)
-        .wrap(true)
+        .label(&item.package_id)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
         .xalign(0.0)
         .build();
     title.add_css_class("heading");
-    summary.append(&title);
+    center_box.append(&title);
 
-    let version_pill = Label::new(Some(&version));
-    version_pill.add_css_class("waypoint-pill");
-    version_pill.set_valign(gtk::Align::Center);
-    summary.append(&version_pill);
+    let (subtitle_text, subtitle_css) = build_mod_subtitle(item, health);
+    let subtitle = Label::builder()
+        .label(&subtitle_text)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .xalign(0.0)
+        .build();
+    subtitle.add_css_class("caption");
+    subtitle.add_css_class(subtitle_css);
+    center_box.append(&subtitle);
 
-    let source_pill = Label::new(Some(&source_badge));
-    source_pill.add_css_class("waypoint-pill");
-    source_pill.add_css_class("dimmed");
-    source_pill.set_valign(gtk::Align::Center);
-    summary.append(&source_pill);
+    let inspect_trigger = Button::builder()
+        .has_frame(false)
+        .hexpand(true)
+        .child(&center_box)
+        .build();
+    let inspect_accessible = interpolate(
+        gettext("Inspect {package_id}"),
+        &[("package_id", &item.package_id)],
+    );
+    inspect_trigger.update_property(&[gtk::accessible::Property::Label(&inspect_accessible)]);
+    let ws_for_inspect = ws.clone();
+    let pkg_for_inspect = item.package_id.clone();
+    inspect_trigger.connect_clicked(move |_| {
+        ws_for_inspect.inspect_package(&pkg_for_inspect);
+    });
+    row.append(&inspect_trigger);
 
-    if !pin.is_empty() {
-        let pin_pill = Label::new(Some(&interpolate(
-            gettext("Pinned {version}"),
-            &[("version", &pin)],
+    // 3. Tabular Version + Tiny Icon Indicators + Update pill (when outdated)
+    let meta_box = GtkBox::new(Orientation::Horizontal, 6);
+    meta_box.set_valign(gtk::Align::Center);
+
+    let version_label = Label::new(Some(&item.version));
+    version_label.add_css_class("dimmed");
+    version_label.add_css_class("caption");
+    version_label.add_css_class("monospace");
+    meta_box.append(&version_label);
+
+    if !item.pinned_version.is_empty() {
+        let icon = gtk::Image::from_icon_name("view-pin-symbolic");
+        icon.set_pixel_size(14);
+        icon.set_tooltip_text(Some(&interpolate(
+            gettext("Pinned to {version}"),
+            &[("version", &item.pinned_version)],
         )));
-        pin_pill.add_css_class("waypoint-pill");
-        pin_pill.set_valign(gtk::Align::Center);
-        summary.append(&pin_pill);
+        meta_box.append(&icon);
     }
-    if !ignored.is_empty() {
-        let ignore_pill = Label::new(Some(&interpolate(
-            gettext("Ignored {version}"),
-            &[("version", &ignored)],
+    if !item.ignored_version.is_empty() {
+        let icon = gtk::Image::from_icon_name("notifications-disabled-symbolic");
+        icon.set_pixel_size(14);
+        icon.set_tooltip_text(Some(&interpolate(
+            gettext("Ignoring updates for {version}"),
+            &[("version", &item.ignored_version)],
         )));
-        ignore_pill.add_css_class("waypoint-pill");
-        ignore_pill.set_valign(gtk::Align::Center);
-        summary.append(&ignore_pill);
+        meta_box.append(&icon);
     }
-    top.append(&summary);
-
-    if let Some(candidate) = update_candidate.clone() {
+    if item.conflict_count > 0 {
+        let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+        icon.set_pixel_size(14);
+        icon.add_css_class("warning");
+        icon.set_tooltip_text(Some(&interpolate(
+            ngettext(
+                "{count} file conflict",
+                "{count} file conflicts",
+                crate::plural_count(item.conflict_count),
+            ),
+            &[("count", &item.conflict_count.to_string())],
+        )));
+        meta_box.append(&icon);
+    }
+    if let Some(candidate) = item.update_candidate.clone() {
         let update_button = Button::with_label(&gettext("Update"));
         update_button.add_css_class("suggested-action");
+        update_button.add_css_class("pill");
         update_button.set_valign(gtk::Align::Center);
-        let update_accessible_name = interpolate(
+        let update_accessible = interpolate(
             gettext("Update {package_id} from {current} to {candidate}"),
             &[
-                ("package_id", &package_id),
+                ("package_id", &item.package_id),
                 ("current", &candidate.current_version),
                 ("candidate", &candidate.candidate_version),
             ],
         );
-        update_button.update_property(&[gtk::accessible::Property::Label(&update_accessible_name)]);
-        update_button.set_tooltip_text(Some(&update_description));
-        let update_page = page.clone();
+        update_button.update_property(&[gtk::accessible::Property::Label(&update_accessible)]);
+        update_button.set_tooltip_text(Some(&item.update_description));
+        let ws_for_update = ws.clone();
         update_button.connect_clicked(move |_| {
-            update_page.review_updates(vec![candidate.clone()]);
+            ws_for_update.review_updates(vec![candidate.clone()]);
         });
-        top.append(&update_button);
+        meta_box.append(&update_button);
+    }
+    row.append(&meta_box);
+
+    // 4. Trailing Controls: Switch at trailing edge + overflow MenuButton
+    let enabled_state = Rc::new(Cell::new(item.enabled));
+    let enabled_toggle = Switch::new();
+    enabled_toggle.set_active(item.enabled);
+    enabled_toggle.set_valign(gtk::Align::Center);
+    enabled_toggle.update_property(&[gtk::accessible::Property::Label(&interpolate(
+        gettext("Enable {package_id}"),
+        &[("package_id", &item.package_id)],
+    ))]);
+
+    let suppress_toggle = Rc::new(Cell::new(false));
+    let ws_for_enabled = ws.clone();
+    let id_for_enabled = item.package_id.clone();
+    let enabled_for_signal = Rc::clone(&enabled_state);
+    enabled_toggle.connect_state_set(move |switch, requested| {
+        if suppress_toggle.get() {
+            return gtk::glib::Propagation::Proceed;
+        }
+        ws_for_enabled.toggle_enabled(
+            id_for_enabled.clone(),
+            requested,
+            switch.clone(),
+            Rc::clone(&suppress_toggle),
+            Rc::clone(&enabled_for_signal),
+        );
+        gtk::glib::Propagation::Stop
+    });
+    row.append(&enabled_toggle);
+
+    let overflow_menu = build_mod_overflow_menu(ws, item, load_order_len);
+    row.append(&overflow_menu);
+
+    ws.rendered_rows.borrow_mut().push(RenderedRow {
+        widget: row.clone(),
+        package_id: item.package_id.clone(),
+        terms: item.search_terms.clone(),
+        enabled: enabled_state,
+        checkbox,
+    });
+    ws.rows.append(&row);
+}
+
+fn build_mod_subtitle(item: &ModItemData, health: &HealthSnapshot) -> (String, &'static str) {
+    if item.conflict_count > 0 {
+        let peers = item.conflicting_packages.join(", ");
+        let text = if peers.is_empty() {
+            interpolate(
+                ngettext(
+                    "{count} file conflict",
+                    "{count} file conflicts",
+                    crate::plural_count(item.conflict_count),
+                ),
+                &[("count", &item.conflict_count.to_string())],
+            )
+        } else {
+            interpolate(
+                ngettext(
+                    "{count} file conflict with {peers}",
+                    "{count} file conflicts with {peers}",
+                    crate::plural_count(item.conflict_count),
+                ),
+                &[
+                    ("count", &item.conflict_count.to_string()),
+                    ("peers", &peers),
+                ],
+            )
+        };
+        return (text, "error");
     }
 
+    for issue in &health.issues {
+        if issue.package_id.as_deref() != Some(item.package_id.as_str()) {
+            continue;
+        }
+        if issue.code == "missing-dependency" {
+            return (
+                interpolate(
+                    gettext("Missing dependencies: {deps}"),
+                    &[("deps", &issue.related_packages.join(", "))],
+                ),
+                "error",
+            );
+        }
+        if issue.code == "disabled-dependency" {
+            return (
+                interpolate(
+                    gettext("Disabled dependencies: {deps}"),
+                    &[("deps", &issue.related_packages.join(", "))],
+                ),
+                "warning",
+            );
+        }
+    }
+
+    let text = match item.load_order_index {
+        Some(idx) => format!("#{} · {}", idx + 1, item.source_short),
+        None => item.source_short.clone(),
+    };
+    (text, "dimmed")
+}
+
+fn build_mod_overflow_menu(
+    ws: &ModWorkspace,
+    item: &ModItemData,
+    load_order_len: usize,
+) -> gtk::MenuButton {
     let popover = gtk::Popover::new();
     let menu_box = GtkBox::new(Orientation::Vertical, 4);
 
-    let details_button = Button::with_label(&gettext("Package details"));
-    details_button.add_css_class("flat");
-    let popover_for_details = popover.downgrade();
-    let details_package_id = package_id.clone();
-    let details_version = version.clone();
-    let details_source = source_description.clone();
-    let details_sha256 = local_sha256.clone();
-    let details_dependencies = dependencies.clone();
-    let details_order = order.clone();
-    let details_pin = pin.clone();
-    let details_ignored = ignored.clone();
-    let details_update = update_description.clone();
-    details_button.connect_clicked(move |button| {
-        if let Some(popover) = popover_for_details.upgrade() {
+    let inspect_btn = Button::with_label(&gettext("Inspect"));
+    inspect_btn.add_css_class("flat");
+    let popover_for_inspect = popover.downgrade();
+    let ws_for_inspect = ws.clone();
+    let pkg_for_inspect = item.package_id.clone();
+    inspect_btn.connect_clicked(move |_| {
+        if let Some(popover) = popover_for_inspect.upgrade() {
             popover.popdown();
         }
-        let Some(parent) = button.root().and_downcast::<ApplicationWindow>() else {
-            return;
-        };
-        show_mod_details(
-            &parent,
-            &details_package_id,
-            &details_version,
-            &details_source,
-            details_sha256.as_deref(),
-            &details_dependencies,
-            &details_order,
-            &details_pin,
-            &details_ignored,
-            &details_update,
-        );
+        ws_for_inspect.inspect_package(&pkg_for_inspect);
     });
-    menu_box.append(&details_button);
+    menu_box.append(&inspect_btn);
 
-    let pin_button = Button::with_label(&gettext("Pin version…"));
-    pin_button.add_css_class("flat");
-    let popover_for_pin = popover.downgrade();
-    let page_for_pin = page.clone();
-    let id_for_pin = package_id.clone();
-    let initial_pin = if pin.is_empty() {
-        version.clone()
-    } else {
-        pin.clone()
-    };
-    pin_button.connect_clicked(move |button| {
-        if let Some(popover) = popover_for_pin.upgrade() {
+    if let Some(index) = item.load_order_index {
+        let move_up = Button::with_label(&gettext("Move Up"));
+        move_up.add_css_class("flat");
+        move_up.set_sensitive(index > 0);
+        let popover_for_up = popover.downgrade();
+        let ws_for_up = ws.clone();
+        let pkg_for_up = item.package_id.clone();
+        move_up.connect_clicked(move |_| {
+            if let Some(popover) = popover_for_up.upgrade() {
+                popover.popdown();
+            }
+            if index > 0 {
+                ws_for_up.reorder_mod(&pkg_for_up, index - 1);
+            }
+        });
+        menu_box.append(&move_up);
+
+        let move_down = Button::with_label(&gettext("Move Down"));
+        move_down.add_css_class("flat");
+        move_down.set_sensitive(index + 1 < load_order_len);
+        let popover_for_down = popover.downgrade();
+        let ws_for_down = ws.clone();
+        let pkg_for_down = item.package_id.clone();
+        move_down.connect_clicked(move |_| {
+            if let Some(popover) = popover_for_down.upgrade() {
+                popover.popdown();
+            }
+            if index + 1 < load_order_len {
+                ws_for_down.reorder_mod(&pkg_for_down, index + 1);
+            }
+        });
+        menu_box.append(&move_down);
+    }
+
+    append_policy_buttons(ws, item, &menu_box, Some(popover.downgrade()));
+
+    let config_btn = Button::with_label(&gettext("Edit Config"));
+    config_btn.add_css_class("flat");
+    let popover_for_cfg = popover.downgrade();
+    let ws_for_cfg = ws.clone();
+    let pkg_for_cfg = item.package_id.clone();
+    config_btn.connect_clicked(move |_| {
+        if let Some(popover) = popover_for_cfg.upgrade() {
             popover.popdown();
         }
-        let Some(parent) = button.root().and_downcast::<ApplicationWindow>() else {
-            return;
-        };
-        let page = page_for_pin.clone();
+        ws_for_cfg.stack.set_visible_child_name("configuration");
+        ws_for_cfg.open_config.trigger(pkg_for_cfg.clone());
+    });
+    menu_box.append(&config_btn);
+
+    let remove = Button::with_label(&gettext("Remove"));
+    remove.add_css_class("destructive-action");
+    let popover_for_remove = popover.downgrade();
+    let ws_for_remove = ws.clone();
+    let pkg_for_remove = item.package_id.clone();
+    remove.connect_clicked(move |_| {
+        if let Some(popover) = popover_for_remove.upgrade() {
+            popover.popdown();
+        }
+        confirm_single_mod_remove(&ws_for_remove, &pkg_for_remove);
+    });
+    menu_box.append(&remove);
+    popover.set_child(Some(&menu_box));
+
+    let action_menu = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .popover(&popover)
+        .valign(gtk::Align::Center)
+        .build();
+    action_menu.add_css_class("flat");
+    let menu_accessible_name =
+        interpolate(gettext("Actions for {name}"), &[("name", &item.package_id)]);
+    action_menu.update_property(&[gtk::accessible::Property::Label(&menu_accessible_name)]);
+    action_menu.set_tooltip_text(Some(&menu_accessible_name));
+    action_menu
+}
+
+fn append_policy_buttons(
+    ws: &ModWorkspace,
+    item: &ModItemData,
+    container: &GtkBox,
+    popover: Option<gtk::glib::WeakRef<gtk::Popover>>,
+) {
+    let pin_button = Button::with_label(&gettext("Pin…"));
+    pin_button.add_css_class("flat");
+    let ws_for_pin = ws.clone();
+    let id_for_pin = item.package_id.clone();
+    let initial_pin = if item.pinned_version.is_empty() {
+        item.version.clone()
+    } else {
+        item.pinned_version.clone()
+    };
+    let popover_for_pin = popover.clone();
+    pin_button.connect_clicked(move |_| {
+        if let Some(popover) = popover_for_pin.as_ref().and_then(gtk::glib::WeakRef::upgrade) {
+            popover.popdown();
+        }
+        let ws_for_submit = ws_for_pin.clone();
         let id = id_for_pin.clone();
+        let window_for_dialog = ws_for_pin.window.clone();
         ask_version_policy(
-            &parent,
+            &window_for_dialog,
             &gettext("Pin package version"),
             &gettext("Pinned version"),
             &initial_pin,
             &gettext("Save pin"),
             move |version| {
-                let Some(profile) = page.active_profile.borrow().clone() else {
+                let Some(profile) = ws_for_submit.active_profile.borrow().clone() else {
                     return;
                 };
-                page.mutate(
+                ws_for_submit.mutate(
                     json!({
                         "type": "set-profile-mod-pin",
                         "profile_id": profile.id,
@@ -255,26 +450,29 @@ pub(super) fn append_profile_mod_row(
             },
         );
     });
-    menu_box.append(&pin_button);
+    container.append(&pin_button);
 
-    if !pin.is_empty() {
+    if !item.pinned_version.is_empty() {
         let clear_pin = Button::with_label(&gettext("Clear pin"));
         clear_pin.add_css_class("flat");
-        let popover_for_clear_pin = popover.downgrade();
-        let page_for_clear_pin = page.clone();
-        let id_for_clear_pin = package_id.clone();
+        let ws_for_clear = ws.clone();
+        let id_for_clear = item.package_id.clone();
+        let popover_for_clear = popover.clone();
         clear_pin.connect_clicked(move |_| {
-            if let Some(popover) = popover_for_clear_pin.upgrade() {
+            if let Some(popover) = popover_for_clear
+                .as_ref()
+                .and_then(gtk::glib::WeakRef::upgrade)
+            {
                 popover.popdown();
             }
-            let Some(profile) = page_for_clear_pin.active_profile.borrow().clone() else {
+            let Some(profile) = ws_for_clear.active_profile.borrow().clone() else {
                 return;
             };
-            page_for_clear_pin.mutate(
+            ws_for_clear.mutate(
                 json!({
                     "type": "set-profile-mod-pin",
                     "profile_id": profile.id,
-                    "package_id": id_for_clear_pin,
+                    "package_id": id_for_clear,
                     "version": null,
                     "expected_revision": profile.revision
                 }),
@@ -282,41 +480,42 @@ pub(super) fn append_profile_mod_row(
                 gettext("Version pin cleared."),
             );
         });
-        menu_box.append(&clear_pin);
+        container.append(&clear_pin);
     }
 
-    let ignore_button = Button::with_label(&gettext("Ignore version…"));
+    let ignore_button = Button::with_label(&gettext("Ignore…"));
     ignore_button.add_css_class("flat");
-    let popover_for_ignore = popover.downgrade();
-    let page_for_ignore = page.clone();
-    let id_for_ignore = package_id.clone();
-    let initial_ignore = if !ignored.is_empty() {
-        ignored.clone()
-    } else if let Some(candidate) = &update_candidate {
+    let ws_for_ignore = ws.clone();
+    let id_for_ignore = item.package_id.clone();
+    let initial_ignore = if !item.ignored_version.is_empty() {
+        item.ignored_version.clone()
+    } else if let Some(candidate) = &item.update_candidate {
         candidate.candidate_version.clone()
     } else {
-        version.clone()
+        item.version.clone()
     };
-    ignore_button.connect_clicked(move |button| {
-        if let Some(popover) = popover_for_ignore.upgrade() {
+    let popover_for_ignore = popover.clone();
+    ignore_button.connect_clicked(move |_| {
+        if let Some(popover) = popover_for_ignore
+            .as_ref()
+            .and_then(gtk::glib::WeakRef::upgrade)
+        {
             popover.popdown();
         }
-        let Some(parent) = button.root().and_downcast::<ApplicationWindow>() else {
-            return;
-        };
-        let page = page_for_ignore.clone();
+        let ws_for_submit = ws_for_ignore.clone();
         let id = id_for_ignore.clone();
+        let window_for_dialog = ws_for_ignore.window.clone();
         ask_version_policy(
-            &parent,
+            &window_for_dialog,
             &gettext("Ignore package version"),
             &gettext("Ignored version"),
             &initial_ignore,
             &gettext("Save ignore"),
             move |version| {
-                let Some(profile) = page.active_profile.borrow().clone() else {
+                let Some(profile) = ws_for_submit.active_profile.borrow().clone() else {
                     return;
                 };
-                page.mutate(
+                ws_for_submit.mutate(
                     json!({
                         "type": "set-profile-mod-ignore",
                         "profile_id": profile.id,
@@ -330,26 +529,25 @@ pub(super) fn append_profile_mod_row(
             },
         );
     });
-    menu_box.append(&ignore_button);
+    container.append(&ignore_button);
 
-    if !ignored.is_empty() {
+    if !item.ignored_version.is_empty() {
         let clear_ignore = Button::with_label(&gettext("Clear ignore"));
         clear_ignore.add_css_class("flat");
-        let popover_for_clear_ignore = popover.downgrade();
-        let page_for_clear_ignore = page.clone();
-        let id_for_clear_ignore = package_id.clone();
+        let ws_for_clear = ws.clone();
+        let id_for_clear = item.package_id.clone();
         clear_ignore.connect_clicked(move |_| {
-            if let Some(popover) = popover_for_clear_ignore.upgrade() {
+            if let Some(popover) = popover.as_ref().and_then(gtk::glib::WeakRef::upgrade) {
                 popover.popdown();
             }
-            let Some(profile) = page_for_clear_ignore.active_profile.borrow().clone() else {
+            let Some(profile) = ws_for_clear.active_profile.borrow().clone() else {
                 return;
             };
-            page_for_clear_ignore.mutate(
+            ws_for_clear.mutate(
                 json!({
                     "type": "set-profile-mod-ignore",
                     "profile_id": profile.id,
-                    "package_id": id_for_clear_ignore,
+                    "package_id": id_for_clear,
                     "version": null,
                     "expected_revision": profile.revision
                 }),
@@ -357,230 +555,295 @@ pub(super) fn append_profile_mod_row(
                 gettext("Ignored version cleared."),
             );
         });
-        menu_box.append(&clear_ignore);
+        container.append(&clear_ignore);
     }
-
-    let remove = Button::with_label(&gettext("Remove from profile"));
-    remove.add_css_class("destructive-action");
-    let popover_for_remove = popover.downgrade();
-    let page_for_remove = page.clone();
-    let id_for_remove = package_id.clone();
-    remove.connect_clicked(move |button| {
-        if let Some(popover) = popover_for_remove.upgrade() {
-            popover.popdown();
-        }
-        let Some(parent) = button.root().and_downcast::<ApplicationWindow>() else {
-            return;
-        };
-        let Some(profile) = page_for_remove.active_profile.borrow().clone() else {
-            return;
-        };
-        let details = interpolate(
-            gettext("Remove {package_id} from this profile? This removes the profile entry. Waypoint retains local package data so profile history can restore it."),
-            &[("package_id", &id_for_remove)],
-        );
-        let command = json!({
-            "type": "remove-profile-mod",
-            "profile_id": profile.id,
-            "package_id": id_for_remove,
-            "expected_revision": profile.revision,
-            "confirmed": true
-        });
-        let page_for_remove = page_for_remove.clone();
-        confirm_action(
-            &parent,
-            &gettext("Remove package from profile?"),
-            &details,
-            &gettext("Remove package"),
-            move || {
-                page_for_remove.mutate(
-                    command,
-                    gettext("Removing profile package…"),
-                    gettext("Package removed from profile."),
-                );
-            },
-        );
-    });
-    menu_box.append(&remove);
-    popover.set_child(Some(&menu_box));
-
-    let action_menu = gtk::MenuButton::new();
-    action_menu.set_child(Some(&Label::new(Some("⋯"))));
-    action_menu.set_valign(gtk::Align::Center);
-    let menu_accessible_name = interpolate(gettext("Actions for {name}"), &[("name", &package_id)]);
-    action_menu.update_property(&[gtk::accessible::Property::Label(&menu_accessible_name)]);
-    action_menu.set_tooltip_text(Some(&menu_accessible_name));
-    action_menu.set_popover(Some(&popover));
-    top.append(&action_menu);
-
-    card.append(&top);
-
-    if let Some(candidate) = &update_candidate {
-        let update_hint = Label::builder()
-            .label(interpolate(
-                gettext("Update available: {current} → {candidate}"),
-                &[
-                    ("current", &candidate.current_version),
-                    ("candidate", &candidate.candidate_version),
-                ],
-            ))
-            .wrap(true)
-            .xalign(0.0)
-            .build();
-        update_hint.add_css_class("dimmed");
-        card.append(&update_hint);
-    }
-
-    let enabled_state = Rc::new(Cell::new(enabled));
-    let search_terms = format!(
-        "{} {} {}",
-        package_id,
-        version,
-        serde_json::to_string(&source).unwrap_or_default()
-    )
-    .to_lowercase();
-    page.updates.search_rows.borrow_mut().push(SearchableRow {
-        card: card.clone(),
-        terms: search_terms,
-        enabled: Rc::clone(&enabled_state),
-    });
-    rows.append(&card);
-
-    let suppress_toggle = Rc::new(Cell::new(false));
-    let page_for_enabled = page.clone();
-    let id_for_enabled = package_id;
-    enabled_toggle.connect_state_set(move |switch, requested| {
-        if suppress_toggle.get() {
-            return gtk::glib::Propagation::Proceed;
-        }
-        page_for_enabled.toggle_enabled(
-            id_for_enabled.clone(),
-            requested,
-            switch.clone(),
-            Rc::clone(&suppress_toggle),
-            Rc::clone(&enabled_state),
-        );
-        gtk::glib::Propagation::Stop
-    });
-
-    update_candidate
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "GTK modal dialog builder receives individual display fields"
-)]
-fn show_mod_details(
-    parent: &ApplicationWindow,
-    package_id: &str,
-    version: &str,
-    source_description: &str,
-    local_sha256: Option<&str>,
-    dependencies: &str,
-    order: &str,
-    pin: &str,
-    ignored: &str,
-    update_description: &str,
-) {
-    let window = gtk::Window::builder()
-        .title(gettext("Package details"))
-        .transient_for(parent)
-        .modal(true)
-        .default_width(540)
-        .build();
-    let content = GtkBox::new(Orientation::Vertical, 10);
-    content.set_margin_top(20);
-    content.set_margin_bottom(20);
-    content.set_margin_start(20);
-    content.set_margin_end(20);
-
-    let heading = Label::builder()
-        .label(interpolate(
-            gettext("{package_id} · version {version}"),
-            &[("package_id", package_id), ("version", version)],
-        ))
-        .wrap(true)
-        .selectable(true)
-        .xalign(0.0)
-        .build();
-    heading.add_css_class("title-3");
-    content.append(&heading);
-
-    let metadata = Label::builder()
-        .label(interpolate(
-            gettext("{source} · Dependencies: {dependencies} · {order}"),
-            &[
-                ("source", source_description),
-                ("dependencies", dependencies),
-                ("order", order),
-            ],
-        ))
-        .wrap(true)
-        .selectable(true)
-        .xalign(0.0)
-        .build();
-    content.append(&metadata);
-
-    if let Some(sha256) = local_sha256 {
-        let digest_label = Label::builder()
-            .label(interpolate(
-                gettext("SHA-256: {sha256}"),
-                &[("sha256", sha256)],
-            ))
-            .wrap(true)
-            .selectable(true)
-            .xalign(0.0)
-            .build();
-        digest_label.add_css_class("dimmed");
-        content.append(&digest_label);
-    }
-
-    if !pin.is_empty() {
-        let pin_label = Label::builder()
-            .label(interpolate(
-                gettext("Pinned {version}"),
-                &[("version", pin)],
-            ))
-            .wrap(true)
-            .selectable(true)
-            .xalign(0.0)
-            .build();
-        content.append(&pin_label);
-    }
-    if !ignored.is_empty() {
-        let ignored_label = Label::builder()
-            .label(interpolate(
-                gettext("Ignored {version}"),
-                &[("version", ignored)],
-            ))
-            .wrap(true)
-            .selectable(true)
-            .xalign(0.0)
-            .build();
-        content.append(&ignored_label);
-    }
-
-    let update_label = Label::builder()
-        .label(update_description)
-        .wrap(true)
-        .selectable(true)
-        .xalign(0.0)
-        .build();
-    update_label.add_css_class("dimmed");
-    content.append(&update_label);
-
-    let close = Button::with_label(&gettext("Close"));
-    close.set_halign(gtk::Align::End);
-    let weak_window = window.downgrade();
-    close.connect_clicked(move |_| {
-        if let Some(window) = weak_window.upgrade() {
-            window.close();
-        }
+fn confirm_single_mod_remove(ws: &ModWorkspace, package_id: &str) {
+    let Some(profile) = ws.active_profile.borrow().clone() else {
+        return;
+    };
+    let details = interpolate(
+        gettext(
+            "Remove {package_id} from this profile? Stored package data remains available in profile history.",
+        ),
+        &[("package_id", package_id)],
+    );
+    let command = json!({
+        "type": "remove-profile-mod",
+        "profile_id": profile.id,
+        "package_id": package_id,
+        "expected_revision": profile.revision,
+        "confirmed": true
     });
-    content.append(&close);
+    let ws_for_confirm = ws.clone();
+    let window_for_dialog = ws.window.clone();
+    confirm_action(
+        &window_for_dialog,
+        &gettext("Remove package from profile?"),
+        &details,
+        &gettext("Remove"),
+        move || {
+            ws_for_confirm.mutate(
+                command,
+                gettext("Removing profile package…"),
+                gettext("Package removed from profile."),
+            );
+        },
+    );
+}
 
-    window.set_child(Some(&content));
-    window.present();
+pub(super) fn render_inspector(ws: &ModWorkspace, package_id: Option<&str>) {
+    clear_rows(&ws.inspector_box);
+    let Some(package_id) = package_id else {
+        ws.split_view.set_show_sidebar(false);
+        return;
+    };
+    let item = ws
+        .mods
+        .borrow()
+        .iter()
+        .find(|entry| entry.package_id == package_id)
+        .cloned();
+    let Some(item) = item else {
+        ws.split_view.set_show_sidebar(false);
+        return;
+    };
+
+    // Header
+    let header = GtkBox::new(Orientation::Horizontal, 8);
+    let title = Label::builder()
+        .label(&item.package_id)
+        .wrap(true)
+        .selectable(true)
+        .xalign(0.0)
+        .hexpand(true)
+        .build();
+    title.add_css_class("title-3");
+    let close = Button::from_icon_name("window-close-symbolic");
+    close.add_css_class("flat");
+    close.set_valign(gtk::Align::Start);
+    let close_label = gettext("Close inspector");
+    close.set_tooltip_text(Some(&close_label));
+    close.update_property(&[gtk::accessible::Property::Label(&close_label)]);
+    let ws_for_close = ws.clone();
+    close.connect_clicked(move |_| ws_for_close.close_inspector());
+    header.append(&title);
+    header.append(&close);
+    ws.inspector_box.append(&header);
+
+    let version_row = GtkBox::new(Orientation::Horizontal, 6);
+    let version_pill = Label::new(Some(&item.version));
+    version_pill.add_css_class("waypoint-pill");
+    version_pill.add_css_class("monospace");
+    version_row.append(&version_pill);
+    let state_pill = Label::new(Some(&localized_enabled_state(item.enabled)));
+    state_pill.add_css_class("waypoint-pill");
+    state_pill.add_css_class("dimmed");
+    version_row.append(&state_pill);
+    ws.inspector_box.append(&version_row);
+
+    // Load Order with ↑ / ↓ controls
+    let load_order_len = ws.load_order.borrow().len();
+    if let Some(index) = item.load_order_index {
+        let order_section = GtkBox::new(Orientation::Horizontal, 8);
+        let order_label = Label::builder()
+            .label(interpolate(
+                gettext("Load order: #{pos} of {total}"),
+                &[
+                    ("pos", &(index + 1).to_string()),
+                    ("total", &load_order_len.to_string()),
+                ],
+            ))
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        let up_btn = Button::from_icon_name("go-up-symbolic");
+        up_btn.set_sensitive(index > 0);
+        let up_label = gettext("Move up in load order");
+        up_btn.set_tooltip_text(Some(&up_label));
+        up_btn.update_property(&[gtk::accessible::Property::Label(&up_label)]);
+        let ws_for_up = ws.clone();
+        let pkg_for_up = item.package_id.clone();
+        up_btn.connect_clicked(move |_| {
+            if index > 0 {
+                ws_for_up.reorder_mod(&pkg_for_up, index - 1);
+            }
+        });
+        let down_btn = Button::from_icon_name("go-down-symbolic");
+        down_btn.set_sensitive(index + 1 < load_order_len);
+        let down_label = gettext("Move down in load order");
+        down_btn.set_tooltip_text(Some(&down_label));
+        down_btn.update_property(&[gtk::accessible::Property::Label(&down_label)]);
+        let ws_for_down = ws.clone();
+        let pkg_for_down = item.package_id.clone();
+        down_btn.connect_clicked(move |_| {
+            if index + 1 < load_order_len {
+                ws_for_down.reorder_mod(&pkg_for_down, index + 1);
+            }
+        });
+        order_section.append(&order_label);
+        order_section.append(&up_btn);
+        order_section.append(&down_btn);
+        ws.inspector_box.append(&order_section);
+    }
+
+    // Provenance
+    append_inspector_field(
+        &ws.inspector_box,
+        &gettext("Source"),
+        &item.source_description,
+    );
+    if let Some(sha256) = &item.local_sha256 {
+        append_inspector_field(&ws.inspector_box, &gettext("SHA-256"), sha256);
+    }
+    append_inspector_field(
+        &ws.inspector_box,
+        &gettext("Updates"),
+        &item.update_description,
+    );
+    if let Some(candidate) = item.update_candidate.clone() {
+        let update_btn = Button::with_label(&gettext("Update package"));
+        update_btn.add_css_class("suggested-action");
+        let ws_for_update = ws.clone();
+        update_btn.connect_clicked(move |_| {
+            ws_for_update.review_updates(vec![candidate.clone()]);
+        });
+        ws.inspector_box.append(&update_btn);
+    }
+
+    // Dependencies
+    let mods_snapshot = ws.mods.borrow();
+    let deps_text = if item.dependencies.is_empty() {
+        gettext("None")
+    } else {
+        item.dependencies
+            .iter()
+            .map(|dep| {
+                match mods_snapshot.iter().find(|entry| entry.package_id == *dep) {
+                    Some(found) if found.enabled => dep.clone(),
+                    Some(_) => interpolate(gettext("{dep} (disabled)"), &[("dep", dep)]),
+                    None => interpolate(gettext("{dep} (missing)"), &[("dep", dep)]),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    drop(mods_snapshot);
+    append_inspector_field(&ws.inspector_box, &gettext("Dependencies"), &deps_text);
+
+    // File Conflicts
+    let conflicts: Vec<FileConflictData> = ws
+        .file_conflicts
+        .borrow()
+        .iter()
+        .filter(|conflict| conflict.packages.contains(&item.package_id))
+        .cloned()
+        .collect();
+    if !conflicts.is_empty() {
+        let conflicts_heading = Label::builder()
+            .label(interpolate(
+                gettext("File conflicts ({count})"),
+                &[("count", &conflicts.len().to_string())],
+            ))
+            .xalign(0.0)
+            .build();
+        conflicts_heading.add_css_class("heading");
+        conflicts_heading.add_css_class("warning");
+        ws.inspector_box.append(&conflicts_heading);
+
+        for conflict in conflicts.iter().take(20) {
+            let conflict_box = GtkBox::new(Orientation::Vertical, 2);
+            let path_label = Label::builder()
+                .label(&conflict.relative_path)
+                .wrap(true)
+                .selectable(true)
+                .xalign(0.0)
+                .build();
+            path_label.add_css_class("monospace");
+            path_label.add_css_class("caption");
+            let outcome = if conflict.identical_content {
+                gettext("Identical content")
+            } else if conflict.winning_package_id == item.package_id {
+                gettext("Wins (last in load order)")
+            } else {
+                interpolate(
+                    gettext("Overwritten by {winner}"),
+                    &[("winner", &conflict.winning_package_id)],
+                )
+            };
+            let outcome_label = Label::builder()
+                .label(outcome)
+                .wrap(true)
+                .xalign(0.0)
+                .build();
+            outcome_label.add_css_class("caption");
+            if !conflict.identical_content && conflict.winning_package_id != item.package_id {
+                outcome_label.add_css_class("error");
+            } else {
+                outcome_label.add_css_class("dimmed");
+            }
+            conflict_box.append(&path_label);
+            conflict_box.append(&outcome_label);
+            ws.inspector_box.append(&conflict_box);
+        }
+    }
+
+    // Version policy summary + buttons
+    if !item.pinned_version.is_empty() {
+        append_inspector_field(
+            &ws.inspector_box,
+            &gettext("Pinned version"),
+            &item.pinned_version,
+        );
+    }
+    if !item.ignored_version.is_empty() {
+        append_inspector_field(
+            &ws.inspector_box,
+            &gettext("Ignored version"),
+            &item.ignored_version,
+        );
+    }
+    let policy_box = GtkBox::new(Orientation::Vertical, 4);
+    append_policy_buttons(ws, &item, &policy_box, None);
+    ws.inspector_box.append(&policy_box);
+
+    // Actions footer: Edit Config + Remove
+    let footer = crate::responsive_row();
+    let edit_config = Button::with_label(&gettext("Edit Config"));
+    edit_config.add_css_class("suggested-action");
+    let ws_for_cfg = ws.clone();
+    let pkg_for_cfg = item.package_id.clone();
+    edit_config.connect_clicked(move |_| {
+        ws_for_cfg.stack.set_visible_child_name("configuration");
+        ws_for_cfg.open_config.trigger(pkg_for_cfg.clone());
+    });
+    let remove = Button::with_label(&gettext("Remove"));
+    remove.add_css_class("destructive-action");
+    let ws_for_remove = ws.clone();
+    let pkg_for_remove = item.package_id.clone();
+    remove.connect_clicked(move |_| {
+        confirm_single_mod_remove(&ws_for_remove, &pkg_for_remove);
+    });
+    footer.append(&edit_config);
+    footer.append(&remove);
+    ws.inspector_box.append(&footer);
+}
+
+fn append_inspector_field(container: &GtkBox, heading: &str, value: &str) {
+    let section = GtkBox::new(Orientation::Vertical, 2);
+    let label = Label::builder().label(heading).xalign(0.0).build();
+    label.add_css_class("caption");
+    label.add_css_class("dimmed");
+    let content = Label::builder()
+        .label(value)
+        .wrap(true)
+        .selectable(true)
+        .xalign(0.0)
+        .build();
+    section.append(&label);
+    section.append(&content);
+    container.append(&section);
 }
 
 fn ask_version_policy(

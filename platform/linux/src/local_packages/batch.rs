@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn run_catalog_update_batch(
-    page: PackagePage,
+    ws: ModWorkspace,
     profile: ActiveProfile,
     reviewed: Vec<ReviewedCatalogUpdate>,
 ) {
@@ -11,11 +11,11 @@ pub(super) fn run_catalog_update_batch(
         .map(|entry| entry.candidate)
         .collect::<Vec<_>>();
     let revision = profile.revision;
-    run_catalog_update_at(page, profile, candidates, 0, revision, 0);
+    run_catalog_update_at(ws, profile, candidates, 0, revision, 0);
 }
 
 fn run_catalog_update_at(
-    page: PackagePage,
+    ws: ModWorkspace,
     profile: ActiveProfile,
     candidates: Vec<CatalogUpdateCandidate>,
     index: usize,
@@ -24,21 +24,19 @@ fn run_catalog_update_at(
 ) {
     if index >= candidates.len() {
         let message = interpolate(
-            gettext(
-                "Updated {count} catalog packages in profile revision {revision}. Verified artifacts remain in Waypoint’s private package store/profile. No game files were changed.",
-            ),
+            gettext("Updated {count} catalog packages in profile revision {revision}."),
             &[
                 ("count", &completed.to_string()),
                 ("revision", &expected_revision.to_string()),
             ],
         );
-        refresh_after_updates(page, message);
+        refresh_after_updates(ws, message);
         return;
     }
 
     let candidate = candidates[index].clone();
     stage_catalog_update_candidate(
-        page,
+        ws,
         profile,
         candidates,
         index,
@@ -49,7 +47,7 @@ fn run_catalog_update_at(
 }
 
 fn stage_catalog_update_candidate(
-    page: PackagePage,
+    ws: ModWorkspace,
     profile: ActiveProfile,
     candidates: Vec<CatalogUpdateCandidate>,
     index: usize,
@@ -58,9 +56,7 @@ fn stage_catalog_update_candidate(
     candidate: CatalogUpdateCandidate,
 ) {
     let progress = interpolate(
-        gettext(
-            "Staging {package} {version} ({current} of {total}) in Waypoint’s private package store…",
-        ),
+        gettext("Staging {package} {version} ({current} of {total})…"),
         &[
             ("package", &candidate.package_id),
             ("version", &candidate.candidate_version),
@@ -78,13 +74,13 @@ fn stage_catalog_update_candidate(
         "expected_plan_sha256": candidate.plan_sha256.clone(),
         "confirmed": true
     });
-    let page_for_result = page.clone();
+    let ws_for_result = ws.clone();
     let profile_for_result = profile.clone();
     run_request(
-        page.manager.clone(),
+        ws.manager.clone(),
         command,
-        Some(page.refresh.clone()),
-        page.status.clone(),
+        Some(ws.refresh.clone()),
+        ws.status.clone(),
         progress,
         move |result| match result {
             Ok(value)
@@ -100,7 +96,7 @@ fn stage_catalog_update_candidate(
                     .and_then(Value::as_u64)
                     .unwrap_or(expected_revision);
                 run_catalog_update_at(
-                    page_for_result,
+                    ws_for_result,
                     profile_for_result,
                     candidates,
                     index + 1,
@@ -111,7 +107,7 @@ fn stage_catalog_update_candidate(
             Ok(_) => {
                 let detail = gettext("The manager returned an invalid catalog update result.");
                 finish_catalog_update_failure(
-                    page_for_result,
+                    ws_for_result,
                     candidates,
                     completed,
                     &candidate,
@@ -119,7 +115,7 @@ fn stage_catalog_update_candidate(
                 );
             }
             Err(error) => finish_catalog_update_failure(
-                page_for_result,
+                ws_for_result,
                 candidates,
                 completed,
                 &candidate,
@@ -167,7 +163,7 @@ fn valid_catalog_update_result(
 }
 
 fn finish_catalog_update_failure(
-    page: PackagePage,
+    ws: ModWorkspace,
     candidates: Vec<CatalogUpdateCandidate>,
     completed: usize,
     failed: &CatalogUpdateCandidate,
@@ -175,9 +171,7 @@ fn finish_catalog_update_failure(
 ) {
     let message = if completed == 0 {
         interpolate(
-            gettext(
-                "Update {package} {version} did not complete successfully: {detail}. No earlier updates in this batch were confirmed; the refreshed profile shows the current state. Verified artifacts may remain in Waypoint’s private package store. No game files were changed.",
-            ),
+            gettext("Update {package} {version} failed: {detail}."),
             &[
                 ("package", &failed.package_id),
                 ("version", &failed.candidate_version),
@@ -187,7 +181,7 @@ fn finish_catalog_update_failure(
     } else {
         interpolate(
             gettext(
-                "Updated {completed} of {total} catalog packages before {package} {version} failed: {detail}. Successful profile updates remain saved. Verified artifacts stay in Waypoint’s private package store/profile; no game files were changed.",
+                "Updated {completed} of {total} catalog packages before {package} {version} failed: {detail}.",
             ),
             &[
                 ("completed", &completed.to_string()),
@@ -198,20 +192,10 @@ fn finish_catalog_update_failure(
             ],
         )
     };
-    refresh_after_updates(page, message);
+    refresh_after_updates(ws, message);
 }
 
-fn refresh_after_updates(page: PackagePage, message: String) {
-    page.set_operation_busy(false);
-    load_active_profile(
-        &page.manager,
-        &page.active_profile,
-        &page.profile_label,
-        &page.rows,
-        &page.status,
-        &page.import,
-        &page.refresh,
-        &page.updates,
-        Some(message),
-    );
+fn refresh_after_updates(ws: ModWorkspace, message: String) {
+    ws.set_operation_busy(false);
+    load_active_profile(&ws, Some(message));
 }

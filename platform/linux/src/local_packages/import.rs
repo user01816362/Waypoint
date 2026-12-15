@@ -1,46 +1,28 @@
 use super::*;
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "GTK callbacks pass individual widget handles and operation state"
-)]
 pub(super) fn choose_local_package(
+    ws: &ModWorkspace,
     dropped: Option<gtk::gio::File>,
-    parent: &ApplicationWindow,
-    manager: &ManagerClient,
     profile: ActiveProfile,
-    active_profile: &Rc<RefCell<Option<ActiveProfile>>>,
-    profile_label: &Label,
-    rows: &GtkBox,
-    status: &Label,
-    import: &Button,
-    refresh: &Button,
-    updates: &UpdateControls,
 ) {
     let dialog = FileDialog::builder()
         .title(gettext("Choose a local mod"))
         .build();
-    let manager = manager.clone();
-    let active_profile = active_profile.clone();
-    let profile_label = profile_label.clone();
-    let rows = rows.clone();
-    let status = status.clone();
-    let import_button = import.clone();
-    let refresh = refresh.clone();
-    let updates = updates.clone();
-    let dialog_parent = parent.clone();
-    let parent = parent.clone();
+    let ws_for_review = ws.clone();
+    let dialog_parent = ws.window.clone();
     let review = move |result: Result<gtk::gio::File, gtk::glib::Error>| {
         let path = match result {
             Ok(file) => match file.path() {
                 Some(path) => path,
                 None => {
-                    status.set_text(&gettext("The selected package is not a local file."));
+                    ws_for_review
+                        .status
+                        .set_text(&gettext("The selected package is not a local file."));
                     return;
                 }
             },
             Err(error) => {
-                status.set_text(&interpolate(
+                ws_for_review.status.set_text(&interpolate(
                     gettext("Package selection canceled or failed: {detail}"),
                     &[("detail", &error.to_string())],
                 ));
@@ -48,41 +30,33 @@ pub(super) fn choose_local_package(
             }
         };
         let Some(path) = path.to_str().map(str::to_owned) else {
-            status.set_text(&gettext(
+            ws_for_review.status.set_text(&gettext(
                 "The selected package path cannot be represented safely for Waypoint.",
             ));
             return;
         };
+        let ws_for_result = ws_for_review.clone();
+        let profile_for_result = profile.clone();
         run_request(
-            manager.clone(),
-            json!({"type":"review-local-package","archive_path":path}),
-            Some(import_button.clone()),
-            status.clone(),
+            ws_for_review.manager.clone(),
+            json!({"type": "review-local-package", "archive_path": path}),
+            Some(ws_for_review.import.clone()),
+            ws_for_review.status.clone(),
             gettext("Inspecting package archive without installing it…"),
             move |response| match response {
                 Ok(review) => {
                     if !local_package_review_is_valid(&review) {
                         if let Some(review_id) = review.get("review_id").and_then(Value::as_str) {
-                            discard_local_package_review(&manager, review_id);
+                            discard_local_package_review(&ws_for_result.manager, review_id);
                         }
-                        status.set_text(&gettext("Manager returned an invalid package review."));
+                        ws_for_result
+                            .status
+                            .set_text(&gettext("Manager returned an invalid package review."));
                         return;
                     }
-                    show_package_review(
-                        &parent,
-                        &manager,
-                        &profile,
-                        review,
-                        &active_profile,
-                        &profile_label,
-                        &rows,
-                        &status,
-                        &import_button,
-                        &refresh,
-                        &updates,
-                    );
+                    show_package_review(&ws_for_result, &profile_for_result, review);
                 }
-                Err(error) => status.set_text(&interpolate(
+                Err(error) => ws_for_result.status.set_text(&interpolate(
                     gettext("Could not inspect package archive: {detail}"),
                     &[("detail", &error)],
                 )),
@@ -124,26 +98,10 @@ fn local_package_review_is_valid(review: &Value) -> bool {
         })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "GTK callbacks pass individual widget handles and operation state"
-)]
-fn show_package_review(
-    parent: &ApplicationWindow,
-    manager: &ManagerClient,
-    profile: &ActiveProfile,
-    review: Value,
-    active_profile: &Rc<RefCell<Option<ActiveProfile>>>,
-    profile_label: &Label,
-    rows: &GtkBox,
-    status: &Label,
-    import_button: &Button,
-    refresh: &Button,
-    updates: &UpdateControls,
-) {
+fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value) {
     let window = gtk::Window::builder()
         .title(gettext("Review local package"))
-        .transient_for(parent)
+        .transient_for(&ws.window)
         .modal(true)
         .default_width(640)
         .default_height(620)
@@ -177,8 +135,16 @@ fn show_package_review(
         .unwrap_or_default();
     let summary = Label::builder()
         .label(interpolate(
-            gettext("File: {filename}\nArchive size: {archive_bytes} bytes\nExpanded size: {expanded_bytes} bytes\nSHA-256: {sha256}\nEntries: {entry_count}"),
-            &[("filename", filename), ("archive_bytes", &archive_bytes.to_string()), ("expanded_bytes", &expanded_bytes.to_string()), ("sha256", digest), ("entry_count", &entries.len().to_string())],
+            gettext(
+                "File: {filename}\nArchive size: {archive_bytes} bytes\nExpanded size: {expanded_bytes} bytes\nSHA-256: {sha256}\nEntries: {entry_count}",
+            ),
+            &[
+                ("filename", filename),
+                ("archive_bytes", &archive_bytes.to_string()),
+                ("expanded_bytes", &expanded_bytes.to_string()),
+                ("sha256", digest),
+                ("entry_count", &entries.len().to_string()),
+            ],
         ))
         .wrap(true)
         .selectable(true)
@@ -265,7 +231,9 @@ fn show_package_review(
     layout.append(&id);
     layout.append(&version);
     let disabled_note = Label::builder()
-        .label(gettext("The package will be stored with this profile as disabled. It will not be copied into a game folder."))
+        .label(gettext(
+            "The package will be stored with this profile as disabled. No game files are changed.",
+        ))
         .wrap(true)
         .xalign(0.0)
         .build();
@@ -282,7 +250,7 @@ fn show_package_review(
     window.set_child(Some(&layout));
 
     let imported = Rc::new(Cell::new(false));
-    let cancel_manager = manager.clone();
+    let cancel_manager = ws.manager.clone();
     let cancel_review_id = review
         .get("review_id")
         .and_then(Value::as_str)
@@ -313,7 +281,7 @@ fn show_package_review(
     let window_for_cancel = window.clone();
     cancel.connect_clicked(move |_| window_for_cancel.close());
 
-    let manager = manager.clone();
+    let ws_for_add = ws.clone();
     let profile = profile.clone();
     let review_id = review
         .get("review_id")
@@ -324,83 +292,118 @@ fn show_package_review(
     let id_value = id.clone();
     let version_value = version.clone();
     let window_for_add = window.clone();
-    let status = status.clone();
-    let active_profile = active_profile.clone();
-    let profile_label = profile_label.clone();
-    let rows = rows.clone();
-    let import_button = import_button.clone();
-    let refresh = refresh.clone();
-    let updates = updates.clone();
     let imported_for_add = Rc::clone(&imported);
     add.connect_clicked(move |button| {
         let package_id = id_value.text().trim().to_owned();
         let package_version = version_value.text().trim().to_owned();
-        if package_id.is_empty() || package_version.is_empty() { return; }
+        if package_id.is_empty() || package_version.is_empty() {
+            return;
+        }
         button.set_sensitive(false);
         let details = interpolate(
-            gettext("Import {package_id} version {version} into profile {profile}? It will remain disabled."),
-            &[("package_id", &package_id), ("version", &package_version), ("profile", &profile.name)],
+            gettext(
+                "Import {package_id} version {version} into profile {profile}? It will remain disabled.",
+            ),
+            &[
+                ("package_id", &package_id),
+                ("version", &package_version),
+                ("profile", &profile.name),
+            ],
         );
-        let manager_for_confirm = manager.clone();
-        let manager_for_reload = manager.clone();
+        let ws_for_confirm = ws_for_add.clone();
         let profile_for_confirm = profile.clone();
         let review_for_confirm = review_id.clone();
         let package_for_confirm = package_id.clone();
         let version_for_confirm = package_version.clone();
         let expected_for_confirm = expected_sha256.clone();
         let window_for_confirm = window_for_add.clone();
-        let status_for_confirm = status.clone();
-        let active_for_confirm = active_profile.clone();
-        let label_for_confirm = profile_label.clone();
-        let rows_for_confirm = rows.clone();
-        let import_for_confirm = import_button.clone();
-        let refresh_for_confirm = refresh.clone();
-        let updates_for_confirm = updates.clone();
         let imported_for_confirm = Rc::clone(&imported_for_add);
         let add_for_confirm = button.clone();
         let add_for_cancel = button.clone();
-        confirm_action_with_cancel(&window_for_add, &gettext("Confirm local package import"), &details, &gettext("Import package"), move || {
-            let command = json!({"type":"import-local-package","review_id":review_for_confirm,"profile_id":profile_for_confirm.id,"expected_revision":profile_for_confirm.revision,"package_id":package_for_confirm,"version":version_for_confirm,"confirmed":true});
-            run_request(
-                manager_for_confirm,
-                command,
-                Some(add_for_confirm),
-                status_for_confirm.clone(),
-                gettext("Storing local package and updating the profile…"),
-                move |response| match response {
-                    Ok(result)
-                        if result.get("profile_id").and_then(Value::as_str) == Some(profile_for_confirm.id.as_str())
-                            && result.get("package_id").and_then(Value::as_str) == Some(package_for_confirm.as_str())
-                            && result.get("version").and_then(Value::as_str) == Some(version_for_confirm.as_str())
-                            && result.get("revision").and_then(Value::as_u64).is_some()
-                            && result.get("enabled").and_then(Value::as_bool) == Some(false)
-                            && result.get("reused_existing").and_then(Value::as_bool).is_some()
-                            && result.get("cleanup_pending").and_then(Value::as_bool).is_some()
-                            && result.get("source_sha256").and_then(Value::as_str).is_some_and(|actual| actual.eq_ignore_ascii_case(&expected_for_confirm)) =>
-                    {
-                        imported_for_confirm.set(true);
-                        window_for_confirm.close();
-                        let message = if result.get("cleanup_pending").and_then(Value::as_bool) == Some(true) {
-                            gettext("Package stored in the profile as disabled. Temporary cleanup is pending; no game files were changed.")
-                        } else {
-                            gettext("Package stored in the profile as disabled. No game files were changed.")
-                        };
-                        load_active_profile(&manager_for_reload, &active_for_confirm, &label_for_confirm, &rows_for_confirm, &status_for_confirm, &import_for_confirm, &refresh_for_confirm, &updates_for_confirm, Some(message));
-                    }
-                    Ok(_) => {
-                        window_for_confirm.close();
-                        status_for_confirm.set_text(&gettext("Manager returned an invalid package import result. Refresh the profile before continuing."));
-                        load_active_profile(&manager_for_reload, &active_for_confirm, &label_for_confirm, &rows_for_confirm, &status_for_confirm, &import_for_confirm, &refresh_for_confirm, &updates_for_confirm, Some(gettext("Manager returned an invalid package import result. Refresh the profile before continuing.")));
-                    }
-                    Err(error) => {
-                        window_for_confirm.close();
-                        status_for_confirm.set_text(&interpolate(gettext("Package import failed: {detail}. The profile will be refreshed."), &[("detail", &error)]));
-                        let message = interpolate(gettext("Package import failed: {detail}. The profile was refreshed."), &[("detail", &error)]);
-                        load_active_profile(&manager_for_reload, &active_for_confirm, &label_for_confirm, &rows_for_confirm, &status_for_confirm, &import_for_confirm, &refresh_for_confirm, &updates_for_confirm, Some(message));
-                    }
-                },
-            );
-        }, move || add_for_cancel.set_sensitive(true));
+        confirm_action_with_cancel(
+            &window_for_add,
+            &gettext("Confirm local package import"),
+            &details,
+            &gettext("Import package"),
+            move || {
+                let command = json!({
+                    "type": "import-local-package",
+                    "review_id": review_for_confirm,
+                    "profile_id": profile_for_confirm.id,
+                    "expected_revision": profile_for_confirm.revision,
+                    "package_id": package_for_confirm,
+                    "version": version_for_confirm,
+                    "confirmed": true
+                });
+                let ws_for_reload = ws_for_confirm.clone();
+                run_request(
+                    ws_for_confirm.manager.clone(),
+                    command,
+                    Some(add_for_confirm),
+                    ws_for_confirm.status.clone(),
+                    gettext("Storing local package and updating the profile…"),
+                    move |response| match response {
+                        Ok(result)
+                            if result.get("profile_id").and_then(Value::as_str)
+                                == Some(profile_for_confirm.id.as_str())
+                                && result.get("package_id").and_then(Value::as_str)
+                                    == Some(package_for_confirm.as_str())
+                                && result.get("version").and_then(Value::as_str)
+                                    == Some(version_for_confirm.as_str())
+                                && result.get("revision").and_then(Value::as_u64).is_some()
+                                && result.get("enabled").and_then(Value::as_bool) == Some(false)
+                                && result
+                                    .get("reused_existing")
+                                    .and_then(Value::as_bool)
+                                    .is_some()
+                                && result
+                                    .get("cleanup_pending")
+                                    .and_then(Value::as_bool)
+                                    .is_some()
+                                && result
+                                    .get("source_sha256")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|actual| {
+                                        actual.eq_ignore_ascii_case(&expected_for_confirm)
+                                    }) =>
+                        {
+                            imported_for_confirm.set(true);
+                            window_for_confirm.close();
+                            let message = if result
+                                .get("cleanup_pending")
+                                .and_then(Value::as_bool)
+                                == Some(true)
+                            {
+                                gettext(
+                                    "Package stored in the profile as disabled. Temporary cleanup is pending.",
+                                )
+                            } else {
+                                gettext("Package stored in the profile as disabled.")
+                            };
+                            load_active_profile(&ws_for_reload, Some(message));
+                        }
+                        Ok(_) => {
+                            window_for_confirm.close();
+                            load_active_profile(
+                                &ws_for_reload,
+                                Some(gettext(
+                                    "Manager returned an invalid package import result. Profile refreshed.",
+                                )),
+                            );
+                        }
+                        Err(error) => {
+                            window_for_confirm.close();
+                            let message = interpolate(
+                                gettext("Package import failed: {detail}."),
+                                &[("detail", &error)],
+                            );
+                            load_active_profile(&ws_for_reload, Some(message));
+                        }
+                    },
+                );
+            },
+            move || add_for_cancel.set_sensitive(true),
+        );
     });
 
     window.present();

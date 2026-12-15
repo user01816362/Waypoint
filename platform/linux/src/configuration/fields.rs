@@ -94,7 +94,9 @@ pub(super) fn reload_profile_configuration(
                         "Saved JSON reloaded from the current profile revision.",
                     ));
                 } else {
-                    status.set_text(&gettext("The current profile JSON could not be loaded. Your draft is still available."));
+                    status.set_text(&gettext(
+                        "The current profile JSON could not be loaded. Your draft is still available.",
+                    ));
                     if let Some(button) = reset_button.upgrade() {
                         button.set_sensitive(true);
                     }

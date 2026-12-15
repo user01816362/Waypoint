@@ -32,45 +32,71 @@ use gtk::{
 };
 use serde_json::{Value, json};
 
-use super::{ManagerClient, confirm_action, gettext, interpolate, page_content};
+use super::{ManagerClient, confirm_action, gettext, interpolate};
 
 pub(super) fn add_catalogs_page(
     stack: &adw::ViewStack,
     manager: Result<ManagerClient, String>,
     parent: &ApplicationWindow,
     workspace: crate::WorkspaceContext,
+    open_config: crate::OpenConfigAction,
 ) -> Rc<dyn Fn()> {
-    let content = page_content(
-        gettext("Mods"),
-        gettext("Browse package catalogs and review mod information."),
-    );
-    let state = Label::builder()
-        .label(gettext(
-            "Catalogs are added by you. Waypoint does not assume or enable a catalog source.",
-        ))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    state.add_css_class("card");
-    state.add_css_class("waypoint-card");
-    content.append(&state);
+    let content = GtkBox::new(Orientation::Vertical, 10);
+    content.set_margin_top(16);
+    content.set_margin_bottom(16);
+    content.set_margin_start(20);
+    content.set_margin_end(20);
+    content.set_hexpand(true);
+    content.set_vexpand(true);
 
     let pages = gtk::Stack::builder()
         .vhomogeneous(false)
         .hhomogeneous(false)
+        .hexpand(true)
+        .vexpand(true)
         .build();
     let switcher = gtk::StackSwitcher::builder().stack(&pages).build();
-    content.append(&switcher);
+    let top_bar = GtkBox::new(Orientation::Horizontal, 12);
+    top_bar.append(&switcher);
+
+    let sources: Rc<RefCell<Vec<Value>>> = Rc::new(RefCell::new(Vec::new()));
+    let all_sources = [gettext("All catalogs")];
+    let all_sources_refs = all_sources.iter().map(String::as_str).collect::<Vec<_>>();
+    let source_selector = DropDown::from_strings(&all_sources_refs);
+    source_selector
+        .update_property(&[gtk::accessible::Property::Label(&gettext("Catalog source"))]);
+    source_selector.set_visible(false);
+    top_bar.append(&source_selector);
+    content.append(&top_bar);
     content.append(&pages);
+
     let installed = GtkBox::new(Orientation::Vertical, 10);
+    installed.set_hexpand(true);
+    installed.set_vexpand(true);
     let refresh_installed = super::local_packages::add_local_packages_section(
         &installed,
         manager.clone(),
         parent,
         stack,
         workspace,
+        open_config,
     );
     pages.add_titled(&installed, Some("installed"), &gettext("Installed"));
+
+    let selector = source_selector.clone();
+    pages.connect_visible_child_name_notify(move |pages| {
+        selector.set_visible(pages.visible_child_name().as_deref() != Some("installed"));
+    });
+
+    let state = Label::builder()
+        .label(gettext(
+            "Add HTTPS catalog sources you trust. Waypoint never enables third-party catalogs automatically.",
+        ))
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    state.add_css_class("dimmed");
+    state.add_css_class("caption");
 
     let source_group = GtkBox::new(Orientation::Vertical, 10);
     source_group.add_css_class("card");
@@ -81,19 +107,7 @@ pub(super) fn add_catalogs_page(
         .build();
     source_heading.add_css_class("heading");
     source_group.append(&source_heading);
-
-    let sources: Rc<RefCell<Vec<Value>>> = Rc::new(RefCell::new(Vec::new()));
-    let all_sources = [gettext("All catalogs")];
-    let all_sources_refs = all_sources.iter().map(String::as_str).collect::<Vec<_>>();
-    let source_selector = DropDown::from_strings(&all_sources_refs);
-    source_selector
-        .update_property(&[gtk::accessible::Property::Label(&gettext("Catalog source"))]);
-    content.insert_child_after(&source_selector, Some(&switcher));
-    source_selector.set_visible(false);
-    let selector = source_selector.clone();
-    pages.connect_visible_child_name_notify(move |pages| {
-        selector.set_visible(pages.visible_child_name().as_deref() != Some("installed"));
-    });
+    source_group.append(&state);
 
     let source_details = Label::builder()
         .label(gettext("No catalog sources have been added."))
@@ -188,6 +202,7 @@ pub(super) fn add_catalogs_page(
         .wrap(true)
         .xalign(0.0)
         .build();
+    search_status.add_css_class("dimmed");
     search_group.append(&search_status);
 
     let results = GtkBox::new(Orientation::Vertical, 6);
@@ -220,14 +235,27 @@ pub(super) fn add_catalogs_page(
     let search_generation = Rc::new(Cell::new(0_u64));
     let install_state = Label::builder()
         .label(gettext(
-            "Catalog packages can be verified and added to a profile. Waypoint stores them privately; no game files are changed and modded launch remains unavailable.",
+            "Verified catalog packages are stored in Waypoint's private package store.",
         ))
         .wrap(true)
         .xalign(0.0)
         .build();
+    install_state.add_css_class("dimmed");
+    install_state.add_css_class("caption");
     search_group.append(&install_state);
-    pages.add_titled(&search_group, Some("browse"), &gettext("Browse"));
-    pages.add_titled(&source_group, Some("sources"), &gettext("Sources"));
+
+    let browse_scroll = ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&search_group)
+        .build();
+    let sources_scroll = ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&source_group)
+        .build();
+    pages.add_titled(&browse_scroll, Some("browse"), &gettext("Browse"));
+    pages.add_titled(&sources_scroll, Some("sources"), &gettext("Sources"));
 
     if let Ok(manager) = &manager {
         let manager = manager.clone();
@@ -281,25 +309,38 @@ pub(super) fn add_catalogs_page(
             confirm_action(
                 &parent,
                 &gettext("Add this catalog source?"),
-                &gettext("Waypoint will request package metadata from this HTTPS source. Review the source owner and contents before using it."),
+                &gettext(
+                    "Waypoint will request package metadata from this HTTPS source. Review the source owner and contents before using it.",
+                ),
                 &gettext("Add catalog"),
                 move || {
                     let expected_id = id.clone();
                     start_catalog_request(
                         manager,
-                        json!({"type":"add-custom-catalog","id":id,"name":name,"index_url":index_url,"confirmed":true}),
+                        json!({
+                            "type": "add-custom-catalog",
+                            "id": id,
+                            "name": name,
+                            "index_url": index_url,
+                            "confirmed": true
+                        }),
                         Some(button),
                         state.clone(),
                         gettext("Adding catalog source…"),
                         move |response| {
                             let Some(source) = response.get("catalog") else {
-                                state_for_reload.set_text(&gettext("Manager returned an invalid catalog source result."));
+                                state_for_reload.set_text(&gettext(
+                                    "Manager returned an invalid catalog source result.",
+                                ));
                                 return;
                             };
                             if !catalog_summary_is_valid(source)
-                                || source.get("id").and_then(Value::as_str) != Some(expected_id.as_str())
+                                || source.get("id").and_then(Value::as_str)
+                                    != Some(expected_id.as_str())
                             {
-                                state_for_reload.set_text(&gettext("Manager returned an invalid catalog source result."));
+                                state_for_reload.set_text(&gettext(
+                                    "Manager returned an invalid catalog source result.",
+                                ));
                                 return;
                             }
                             id_for_clear.set_text("");
@@ -386,7 +427,7 @@ pub(super) fn add_catalogs_page(
             let expected_id = id.to_owned();
             start_catalog_request(
                 manager.clone(),
-                json!({"type":"set-catalog-enabled","id":id,"enabled":!enabled}),
+                json!({"type": "set-catalog-enabled", "id": id, "enabled": !enabled}),
                 Some(toggle_for_toggle.clone()),
                 state.clone(),
                 gettext("Updating catalog source…"),
@@ -471,7 +512,7 @@ pub(super) fn add_catalogs_page(
             let state_failure = state.clone();
             start_catalog_request_with_failure(
                 manager.clone(),
-                json!({"type":"refresh-catalog","id":id}),
+                json!({"type": "refresh-catalog", "id": id}),
                 Some(refresh.clone()),
                 state.clone(),
                 gettext("Refreshing catalog metadata…"),
@@ -587,7 +628,7 @@ pub(super) fn add_catalogs_page(
                 move || {
                     start_catalog_request(
                         manager.clone(),
-                        json!({"type":"remove-custom-catalog","id":id,"confirmed":true}),
+                        json!({"type": "remove-custom-catalog", "id": id, "confirmed": true}),
                         Some(button),
                         state.clone(),
                         gettext("Removing catalog source…"),
@@ -647,11 +688,11 @@ pub(super) fn add_catalogs_page(
                 _ => "all",
             };
             let command = json!({
-                "type":"search-catalogs",
-                "query":query_for_search.text().to_string(),
-                "source_id":source_id,
-                "game_id":null,
-                "installed_filter":filter
+                "type": "search-catalogs",
+                "query": query_for_search.text().to_string(),
+                "source_id": source_id,
+                "game_id": null,
+                "installed_filter": filter
             });
             let manager = manager_for_search.clone();
             let manager_for_results = manager.clone();
@@ -680,15 +721,23 @@ pub(super) fn add_catalogs_page(
                 move || generation_state.get() == generation,
                 move |response| {
                     let Some(rows) = response.get("results").and_then(Value::as_array) else {
-                        status.set_text(&gettext("Manager returned an invalid catalog search result."));
+                        status.set_text(&gettext(
+                            "Manager returned an invalid catalog search result.",
+                        ));
                         return;
                     };
                     let Some(truncated) = response.get("truncated").and_then(Value::as_bool) else {
-                        status.set_text(&gettext("Manager returned an invalid catalog search result."));
+                        status.set_text(&gettext(
+                            "Manager returned an invalid catalog search result.",
+                        ));
                         return;
                     };
-                    if rows.len() > 200 || rows.iter().any(|row| !catalog_search_result_is_valid(row)) {
-                        status.set_text(&gettext("Manager returned an invalid catalog search result."));
+                    if rows.len() > 200
+                        || rows.iter().any(|row| !catalog_search_result_is_valid(row))
+                    {
+                        status.set_text(&gettext(
+                            "Manager returned an invalid catalog search result.",
+                        ));
                         return;
                     }
                     let rows = rows.clone();
@@ -717,7 +766,13 @@ pub(super) fn add_catalogs_page(
                         );
                     }
                     if results.first_child().is_none() {
-                        let empty = Label::builder().label(gettext("No packages match this search. Refresh a source or change the filters." )).wrap(true).xalign(0.0).build();
+                        let empty = Label::builder()
+                            .label(gettext(
+                                "No packages match this search. Refresh a source or change the filters.",
+                            ))
+                            .wrap(true)
+                            .xalign(0.0)
+                            .build();
                         results.append(&empty);
                     }
                 },
@@ -754,13 +809,8 @@ pub(super) fn add_catalogs_page(
         remove_source.set_sensitive(false);
     }
 
-    let page = ScrolledWindow::builder()
-        .hexpand(true)
-        .vexpand(true)
-        .child(&content)
-        .build();
     stack.add_titled_with_icon(
-        &page,
+        &content,
         Some("mods"),
         &gettext("Mods"),
         "application-x-addon-symbolic",

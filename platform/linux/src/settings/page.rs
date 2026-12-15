@@ -5,50 +5,130 @@ pub(crate) fn add_settings_page(
     manager: Result<ManagerClient, String>,
     window: &ApplicationWindow,
     application: &adw::Application,
-) {
-    let content = page_content(
-        gettext("Settings"),
-        gettext("Choose how Waypoint looks and when it checks for app updates."),
-    );
+    recovery_banner: adw::Banner,
+) -> Rc<dyn Fn()> {
+    let content = GtkBox::new(Orientation::Vertical, 20);
+    content.set_margin_top(24);
+    content.set_margin_bottom(28);
+    content.set_margin_start(24);
+    content.set_margin_end(24);
 
-    let appearance_group = GtkBox::new(Orientation::Vertical, 10);
-    appearance_group.add_css_class("card");
-    appearance_group.add_css_class("waypoint-card");
-
-    let appearance_heading = Label::new(Some(&gettext("Appearance")));
-    appearance_heading.add_css_class("heading");
-    appearance_heading.set_xalign(0.0);
-    appearance_group.append(&appearance_heading);
-
+    let appearance_group = adw::PreferencesGroup::builder()
+        .title(gettext("Appearance"))
+        .build();
     let choices = [gettext("System"), gettext("Light"), gettext("Dark")];
     let choice_labels = choices.iter().map(String::as_str).collect::<Vec<_>>();
     let appearance = DropDown::from_strings(&choice_labels);
     appearance.update_property(&[gtk::accessible::Property::Label(&gettext("Color scheme"))]);
-    appearance.set_hexpand(false);
+    appearance.set_valign(gtk::Align::Center);
     appearance.connect_selected_notify(move |dropdown| {
         apply_appearance(dropdown.selected());
     });
-    let appearance_row = GtkBox::new(Orientation::Horizontal, 16);
-    let appearance_label = Label::new(Some(&gettext("Color scheme")));
-    appearance_label.set_xalign(0.0);
-    appearance_label.set_hexpand(true);
-    appearance_row.append(&appearance_label);
-    appearance_row.append(&appearance);
-    appearance_group.append(&appearance_row);
+    let appearance_row = adw::ActionRow::builder()
+        .title(gettext("Color scheme"))
+        .build();
+    appearance_row.add_suffix(&appearance);
+    appearance_group.add(&appearance_row);
     content.append(&appearance_group);
 
-    let shortcuts_group = GtkBox::new(Orientation::Vertical, 10);
-    shortcuts_group.add_css_class("card");
-    shortcuts_group.add_css_class("waypoint-card");
-    shortcuts_group.set_margin_top(8);
-    let shortcuts_description = Label::builder()
-        .label(gettext(
-            "Choose a number for each section. The shortcut uses Control+Shift; duplicate assignments are blocked.",
-        ))
-        .wrap(true)
-        .xalign(0.0)
+    let update_group = adw::PreferencesGroup::builder()
+        .title(gettext("App updates"))
         .build();
-    shortcuts_group.append(&shortcuts_description);
+    let channels = [gettext("Stable"), gettext("Nightly")];
+    let channel_labels = channels.iter().map(String::as_str).collect::<Vec<_>>();
+    let update_channel = DropDown::from_strings(&channel_labels);
+    update_channel.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "App update channel",
+    ))]);
+    update_channel.set_valign(gtk::Align::Center);
+    let channel_row = adw::ActionRow::builder()
+        .title(gettext("Update channel"))
+        .build();
+    channel_row.add_suffix(&update_channel);
+    update_group.add(&channel_row);
+
+    let startup_switch = Switch::new();
+    startup_switch.set_valign(gtk::Align::Center);
+    startup_switch.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Check for updates on startup",
+    ))]);
+    let startup_row = adw::ActionRow::builder()
+        .title(gettext("Check on startup"))
+        .build();
+    startup_row.add_suffix(&startup_switch);
+    update_group.add(&startup_row);
+
+    let automatic_download_switch = Switch::new();
+    automatic_download_switch.set_valign(gtk::Align::Center);
+    automatic_download_switch.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Stage updates automatically at startup",
+    ))]);
+    let automatic_download_row = adw::ActionRow::builder()
+        .title(gettext("Auto-stage at startup"))
+        .subtitle(gettext(
+            "Downloads and verifies without auto-installing or relaunching",
+        ))
+        .build();
+    automatic_download_row.add_suffix(&automatic_download_switch);
+    update_group.add(&automatic_download_row);
+
+    let check_update = Button::with_label(&gettext("Check"));
+    check_update.set_valign(gtk::Align::Center);
+    check_update.set_tooltip_text(Some(&gettext(
+        "Check the saved release channel for a newer Waypoint package.",
+    )));
+    let stage_update = Button::with_label(&gettext("Stage…"));
+    stage_update.add_css_class("suggested-action");
+    stage_update.set_valign(gtk::Align::Center);
+    stage_update.set_sensitive(false);
+    let release_row = adw::ActionRow::builder()
+        .title(gettext("Release check"))
+        .build();
+    release_row.add_suffix(&check_update);
+    release_row.add_suffix(&stage_update);
+    update_group.add(&release_row);
+
+    let update_status = Label::builder().wrap(true).xalign(0.0).build();
+    update_status.add_css_class("dimmed");
+    update_status.add_css_class("caption");
+    let update_progress = ProgressBar::new();
+    update_progress.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "App update progress",
+    ))]);
+    update_progress.set_visible(false);
+    let update_details = TextView::new();
+    update_details.set_editable(false);
+    update_details.set_cursor_visible(false);
+    update_details.set_wrap_mode(gtk::WrapMode::WordChar);
+    update_details.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "App update release and package details",
+    ))]);
+    let details_scroll = ScrolledWindow::builder()
+        .min_content_height(130)
+        .child(&update_details)
+        .build();
+    details_scroll.set_visible(false);
+    let details = details_scroll.downgrade();
+    update_details.buffer().connect_changed(move |buffer| {
+        if let Some(scroll) = details.upgrade() {
+            scroll.set_visible(buffer.char_count() > 0);
+        }
+    });
+    let update_feedback = GtkBox::new(Orientation::Vertical, 6);
+    update_feedback.set_margin_top(6);
+    update_feedback.append(&update_status);
+    update_feedback.append(&update_progress);
+    update_feedback.append(&details_scroll);
+    update_group.add(&update_feedback);
+    content.append(&update_group);
+
+    let shortcuts_group = adw::PreferencesGroup::builder()
+        .title(gettext("Shortcuts"))
+        .build();
+    let shortcuts_expander = adw::ExpanderRow::builder()
+        .title(gettext("Navigation shortcuts"))
+        .subtitle(gettext("Ctrl+Shift + number for each section"))
+        .build();
 
     let shortcut_labels = [
         gettext("Off"),
@@ -71,27 +151,32 @@ pub(crate) fn add_settings_page(
     let shortcut_modifiers = Rc::new(RefCell::new(BTreeMap::<String, Vec<String>>::new()));
     for (action, _) in NAVIGATION_SHORTCUT_ACTIONS {
         let control = DropDown::from_strings(&shortcut_label_refs);
+        control.set_valign(gtk::Align::Center);
         let title = navigation_shortcut_title(action);
         control.update_property(&[gtk::accessible::Property::Label(&interpolate(
             gettext("{section} navigation shortcut"),
             &[("section", &title)],
         ))]);
-        let row = GtkBox::new(Orientation::Horizontal, 12);
-        let label = Label::new(Some(&title));
-        label.set_xalign(0.0);
-        label.set_hexpand(true);
-        row.append(&label);
-        row.append(&control);
         let hint = Label::new(Some(&shortcut_hint(&[], "")));
         hint.add_css_class("dimmed");
-        hint.set_xalign(1.0);
-        row.append(&hint);
-        shortcuts_group.append(&row);
+        hint.set_valign(gtk::Align::Center);
+        let row = adw::ActionRow::builder()
+            .title(&title)
+            .use_markup(false)
+            .build();
+        row.add_suffix(&hint);
+        row.add_suffix(&control);
+        shortcuts_expander.add_row(&row);
         shortcut_controls.push((action.to_owned(), control));
         shortcut_hint_labels.push((action.to_owned(), hint));
     }
     let shortcut_status = Label::builder().wrap(true).xalign(0.0).build();
-    shortcuts_group.append(&shortcut_status);
+    shortcut_status.add_css_class("error");
+    shortcut_status.set_margin_start(12);
+    shortcut_status.set_margin_end(12);
+    shortcut_status.set_margin_bottom(8);
+    shortcuts_expander.add_row(&shortcut_status);
+
     let shortcut_status_for_controls = shortcut_status.clone();
     for (_, control) in &shortcut_controls {
         let controls_for_change = shortcut_controls.clone();
@@ -108,108 +193,26 @@ pub(crate) fn add_settings_page(
             );
         });
     }
-    let shortcuts = gtk::Expander::new(Some(&gettext("Navigation shortcuts")));
-    shortcuts.set_child(Some(&shortcuts_group));
+    shortcuts_group.add(&shortcuts_expander);
+    content.append(&shortcuts_group);
 
-    let update_group = GtkBox::new(Orientation::Vertical, 10);
-    update_group.add_css_class("card");
-    update_group.add_css_class("waypoint-card");
-    let update_heading = Label::new(Some(&gettext("Waypoint app updates")));
-    update_heading.add_css_class("heading");
-    update_heading.set_xalign(0.0);
-    update_group.append(&update_heading);
-    let channels = [gettext("Stable"), gettext("Nightly")];
-    let channel_labels = channels.iter().map(String::as_str).collect::<Vec<_>>();
-    let update_channel = DropDown::from_strings(&channel_labels);
-    update_channel.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "App update channel",
-    ))]);
-    let channel_row = GtkBox::new(Orientation::Horizontal, 12);
-    let channel_label = Label::new(Some(&gettext("Update channel")));
-    channel_label.set_xalign(0.0);
-    channel_label.set_hexpand(true);
-    channel_row.append(&channel_label);
-    channel_row.append(&update_channel);
-    update_group.append(&channel_row);
-
-    let startup_switch = Switch::new();
-    startup_switch.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Check for app updates on startup",
-    ))]);
-    let startup_row = GtkBox::new(Orientation::Horizontal, 12);
-    let startup_label = Label::new(Some(&gettext("Check for app updates on startup")));
-    startup_label.set_xalign(0.0);
-    startup_label.set_hexpand(true);
-    startup_row.append(&startup_label);
-    startup_row.append(&startup_switch);
-    update_group.append(&startup_row);
-
-    let automatic_download_switch = Switch::new();
-    automatic_download_switch.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Auto-update · Download and verify at startup",
-    ))]);
-    let automatic_download_row = GtkBox::new(Orientation::Horizontal, 12);
-    let automatic_download_label = Label::new(Some(&gettext(
-        "Auto-update · Download and verify at startup",
-    )));
-    automatic_download_label.set_xalign(0.0);
-    automatic_download_label.set_hexpand(true);
-    automatic_download_row.append(&automatic_download_label);
-    automatic_download_row.append(&automatic_download_switch);
-    update_group.append(&automatic_download_row);
-    let automatic_download_note = Label::builder()
-        .label(gettext(
-            "When enabled with startup checks, an update found at startup is staged and verified. Manual downloads still require confirmation; Waypoint does not install or relaunch itself.",
-        ))
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    update_group.append(&automatic_download_note);
-
-    let update_actions = responsive_row();
-    let check_update = Button::with_label(&gettext("Check for updates"));
-    check_update.set_tooltip_text(Some(&gettext(
-        "Check the saved release channel for a newer Waypoint package.",
-    )));
-    let stage_update = Button::with_label(&gettext("Download and stage…"));
-    stage_update.add_css_class("suggested-action");
-    stage_update.set_sensitive(false);
-    update_actions.append(&check_update);
-    update_actions.append(&stage_update);
-    update_group.append(&update_actions);
-
-    let update_status = Label::builder().wrap(true).xalign(0.0).build();
-    let update_progress = ProgressBar::new();
-    update_progress.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "App update progress",
-    ))]);
-    update_progress.set_visible(false);
-    let update_details = TextView::new();
-    update_details.set_editable(false);
-    update_details.set_cursor_visible(false);
-    update_details.set_wrap_mode(gtk::WrapMode::WordChar);
-    update_details.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "App update release and package details",
-    ))]);
-    let details_scroll = ScrolledWindow::builder()
-        .min_content_height(140)
-        .child(&update_details)
-        .build();
-    details_scroll.set_visible(false);
-    let details = details_scroll.downgrade();
-    update_details.buffer().connect_changed(move |buffer| {
-        if let Some(scroll) = details.upgrade() {
-            scroll.set_visible(buffer.char_count() > 0);
-        }
-    });
-    update_group.append(&update_status);
-    update_group.append(&update_progress);
-    update_group.append(&details_scroll);
-    content.append(&update_group);
-    content.append(&shortcuts);
+    let save_bar = GtkBox::new(Orientation::Horizontal, 12);
     let save = Button::with_label(&gettext("Save settings"));
     save.add_css_class("suggested-action");
-    let settings_status = Label::builder().wrap(true).xalign(0.0).build();
+    let settings_status = Label::builder()
+        .wrap(true)
+        .xalign(0.0)
+        .hexpand(true)
+        .build();
+    settings_status.add_css_class("dimmed");
+    save_bar.append(&save);
+    save_bar.append(&settings_status);
+    content.append(&save_bar);
+
+    let (diagnostics_group, open_diagnostics) =
+        build_diagnostics_section(manager.clone(), window, recovery_banner);
+    content.append(&diagnostics_group);
+
     let saved_update_channel = Rc::new(RefCell::new("stable".to_owned()));
     let saved_auto_download = Rc::new(RefCell::new(false));
     let current_update = Rc::new(RefCell::new(None::<Value>));
@@ -422,7 +425,7 @@ pub(crate) fn add_settings_page(
                                     stage_for_completion.set_sensitive(false);
                                     details_for_completion.buffer().set_text("");
                                     update_status_for_completion.set_text(&gettext(
-                                        "Update channel saved. Check again to load releases for this channel.",
+                                        "Update channel saved. Check again to load releases.",
                                     ));
                                 }
                                 status_for_completion.set_text(&gettext("Settings saved."));
@@ -555,9 +558,8 @@ pub(crate) fn add_settings_page(
                                 true,
                             );
                         } else {
-                            update_status_for_load.set_text(&gettext(
-                                "Startup update checks are off. Select Check for updates to check manually.",
-                            ));
+                            update_status_for_load
+                                .set_text(&gettext("Startup update checks are off."));
                         }
                     }
                     Err(error) => {
@@ -582,14 +584,16 @@ pub(crate) fn add_settings_page(
             ));
         }
     }
-    save.set_halign(gtk::Align::Start);
-    save.set_margin_top(8);
-    content.append(&save);
-    content.append(&settings_status);
+
+    let clamp = adw::Clamp::builder()
+        .maximum_size(760)
+        .tightening_threshold(560)
+        .child(&content)
+        .build();
     let settings_page = ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
-        .child(&content)
+        .child(&clamp)
         .build();
     stack.add_titled_with_icon(
         &settings_page,
@@ -597,6 +601,7 @@ pub(crate) fn add_settings_page(
         &gettext("Settings"),
         "preferences-system-symbolic",
     );
+    open_diagnostics
 }
 
 fn refresh_shortcut_hints_and_status(

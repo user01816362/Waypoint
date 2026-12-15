@@ -1,12 +1,12 @@
 use super::*;
 
 pub(super) fn preview_update_review(
-    page: PackagePage,
+    ws: ModWorkspace,
     parent: ApplicationWindow,
     profile: ActiveProfile,
     candidates: Vec<CatalogUpdateCandidate>,
 ) {
-    let page_for_response = page.clone();
+    let ws_for_response = ws.clone();
     let parent_for_response = parent.clone();
     let profile_for_response = profile.clone();
     let candidates_for_response = candidates.clone();
@@ -23,26 +23,24 @@ pub(super) fn preview_update_review(
         })
         .collect::<Vec<_>>();
     run_request(
-        page.manager.clone(),
+        ws.manager.clone(),
         json!({
             "type": "preview-profile-mod-updates",
             "profile_id": profile.id.clone(),
             "expected_revision": profile.revision,
             "updates": updates
         }),
-        Some(page.refresh.clone()),
-        page.status.clone(),
+        Some(ws.refresh.clone()),
+        ws.status.clone(),
         gettext("Resolving the exact package and dependency plan for review…"),
         move |response| {
             let preview = match response {
                 Ok(preview) => preview,
                 Err(error) => {
                     refresh_after_review_check(
-                        page_for_response,
+                        ws_for_response,
                         interpolate(
-                            gettext(
-                                "Could not verify the update review: {detail}. Refresh the profile before continuing.",
-                            ),
+                            gettext("Could not verify the update review: {detail}."),
                             &[("detail", &error)],
                         ),
                     );
@@ -55,7 +53,7 @@ pub(super) fn preview_update_review(
                     != Some(profile_for_response.revision)
             {
                 refresh_after_review_check(
-                    page_for_response,
+                    ws_for_response,
                     gettext(
                         "The profile changed since updates were checked. Review the refreshed list.",
                     ),
@@ -64,19 +62,15 @@ pub(super) fn preview_update_review(
             }
             let Some(preview_rows) = preview.get("updates").and_then(Value::as_array) else {
                 refresh_after_review_check(
-                    page_for_response,
-                    gettext(
-                        "The manager returned an invalid update preview. Refresh the profile before continuing.",
-                    ),
+                    ws_for_response,
+                    gettext("The manager returned an invalid update preview."),
                 );
                 return;
             };
             if preview_rows.len() != candidates_for_response.len() {
                 refresh_after_review_check(
-                    page_for_response,
-                    gettext(
-                        "The manager returned an incomplete update preview. Refresh the profile before continuing.",
-                    ),
+                    ws_for_response,
+                    gettext("The manager returned an incomplete update preview."),
                 );
                 return;
             }
@@ -85,14 +79,14 @@ pub(super) fn preview_update_review(
             for row in preview_rows {
                 let Some(package_id) = row.get("package_id").and_then(Value::as_str) else {
                     refresh_after_review_check(
-                        page_for_response,
+                        ws_for_response,
                         gettext("The manager returned a preview row without a package ID."),
                     );
                     return;
                 };
                 if rows_by_package.insert(package_id.to_owned(), row).is_some() {
                     refresh_after_review_check(
-                        page_for_response,
+                        ws_for_response,
                         gettext("The manager returned duplicate update preview rows."),
                     );
                     return;
@@ -100,7 +94,7 @@ pub(super) fn preview_update_review(
             }
             if rows_by_package.len() != candidates_for_response.len() {
                 refresh_after_review_check(
-                    page_for_response,
+                    ws_for_response,
                     gettext("The manager returned duplicate or missing update preview rows."),
                 );
                 return;
@@ -108,7 +102,7 @@ pub(super) fn preview_update_review(
             for expected in &candidates_for_response {
                 let Some(row) = rows_by_package.get(&expected.package_id) else {
                     refresh_after_review_check(
-                        page_for_response,
+                        ws_for_response,
                         gettext("The manager returned duplicate or missing update preview rows."),
                     );
                     return;
@@ -116,7 +110,7 @@ pub(super) fn preview_update_review(
                 match parse_reviewed_update(expected, row) {
                     Ok(entry) => reviewed.push(entry),
                     Err(error) => {
-                        refresh_after_review_check(page_for_response, error);
+                        refresh_after_review_check(ws_for_response, error);
                         return;
                     }
                 }
@@ -129,7 +123,7 @@ pub(super) fn preview_update_review(
                         entry.candidate.candidate_version.clone(),
                     )) {
                         refresh_after_review_check(
-                            page_for_response,
+                            ws_for_response,
                             gettext(
                                 "An included update is missing from the earlier resolved plan.",
                             ),
@@ -145,17 +139,15 @@ pub(super) fn preview_update_review(
                     );
                 }
             }
-            if !page_for_response.still_targets_active_page(&profile_for_response) {
+            if !ws_for_response.still_targets_active_page(&profile_for_response) {
                 refresh_after_review_check(
-                    page_for_response,
-                    gettext(
-                        "The active profile or page changed while the update was being reviewed. Refresh the profile before continuing.",
-                    ),
+                    ws_for_response,
+                    gettext("The active profile or page changed while reviewing updates."),
                 );
                 return;
             }
             present_update_confirmation(
-                page_for_response,
+                ws_for_response,
                 parent_for_response,
                 profile_for_response,
                 reviewed,
@@ -164,39 +156,27 @@ pub(super) fn preview_update_review(
     );
 }
 
-fn refresh_after_review_check(page: PackagePage, message: String) {
-    page.set_operation_busy(false);
-    load_active_profile(
-        &page.manager,
-        &page.active_profile,
-        &page.profile_label,
-        &page.rows,
-        &page.status,
-        &page.import,
-        &page.refresh,
-        &page.updates,
-        Some(message),
-    );
+fn refresh_after_review_check(ws: ModWorkspace, message: String) {
+    ws.set_operation_busy(false);
+    load_active_profile(&ws, Some(message));
 }
 
 fn present_update_confirmation(
-    page: PackagePage,
+    ws: ModWorkspace,
     parent: ApplicationWindow,
     profile: ActiveProfile,
     reviewed: Vec<ReviewedCatalogUpdate>,
 ) {
     let detail = update_review_detail(&profile, &reviewed);
-    if !page.still_targets_active_page(&profile) {
+    if !ws.still_targets_active_page(&profile) {
         refresh_after_review_check(
-            page,
-            gettext(
-                "The active profile or page changed while the update was being reviewed. Refresh the profile before continuing.",
-            ),
+            ws,
+            gettext("The active profile or page changed while reviewing updates."),
         );
         return;
     }
-    let page_for_confirm = page.clone();
-    let page_for_cancel = page.clone();
+    let ws_for_confirm = ws.clone();
+    let ws_for_cancel = ws.clone();
     let actionable_count = reviewed
         .iter()
         .filter(|entry| !entry.included_in_update_plan)
@@ -218,17 +198,15 @@ fn present_update_confirmation(
         &detail,
         &action_label,
         move || {
-            if !page_for_confirm.still_targets_active_page(&profile) {
+            if !ws_for_confirm.still_targets_active_page(&profile) {
                 refresh_after_review_check(
-                    page_for_confirm,
-                    gettext(
-                        "The active profile or page changed while the update confirmation was open. Review the active profile again.",
-                    ),
+                    ws_for_confirm,
+                    gettext("The active profile or page changed while confirmation was open."),
                 );
                 return;
             }
-            run_catalog_update_batch(page_for_confirm, profile, reviewed)
+            run_catalog_update_batch(ws_for_confirm, profile, reviewed)
         },
-        move || page_for_cancel.set_operation_busy(false),
+        move || ws_for_cancel.set_operation_busy(false),
     );
 }

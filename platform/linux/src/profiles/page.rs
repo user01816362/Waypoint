@@ -8,11 +8,11 @@ pub(crate) fn add_profiles_page(
 ) {
     let content = page_content(
         gettext("Profiles"),
-        gettext(
-            "Profiles keep enabled mods, versions, order, and configuration isolated. Each profile can be assigned to an installation or left unassigned.",
-        ),
+        gettext("Manage isolated mod presets for your games."),
     );
     let status = Label::builder().wrap(true).xalign(0.0).build();
+    status.add_css_class("dimmed");
+    status.add_css_class("caption");
     let list = GtkBox::new(Orientation::Vertical, 8);
     let search = Entry::builder()
         .placeholder_text(gettext("Search profiles"))
@@ -22,13 +22,18 @@ pub(crate) fn add_profiles_page(
     ))]);
     let list_for_search = list.clone();
     search.connect_changed(move |_| apply_profiles_filter(&list_for_search));
-    let create = Button::with_label(&gettext("Create profile"));
+    let create = Button::with_label(&gettext("Create"));
     create.add_css_class("suggested-action");
     create.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Create a new profile",
     ))]);
-    let import = Button::with_label(&gettext("Import profile"));
-    let refresh = Button::with_label(&gettext("Refresh"));
+    let import_code = Button::with_label(&gettext("Import Share Code…"));
+    let import_file = Button::with_label(&gettext("Import File…"));
+    let refresh = Button::from_icon_name("view-refresh-symbolic");
+    refresh.add_css_class("flat");
+    let refresh_label = gettext("Refresh profiles");
+    refresh.set_tooltip_text(Some(&refresh_label));
+    refresh.update_property(&[gtk::accessible::Property::Label(&refresh_label)]);
     let mut manager_for_initial_refresh = None;
 
     match manager {
@@ -71,12 +76,32 @@ pub(crate) fn add_profiles_page(
                     },
                 );
             });
+
+            let manager_for_code = manager.clone();
+            let list_for_code = list.clone();
+            let status_for_code = status.clone();
+            let window_for_code = window.clone();
+            let workspace_for_code = workspace.clone();
+            import_code.connect_clicked(move |_| {
+                if !list_for_code.is_sensitive() {
+                    status_for_code.set_text(&gettext("A profile request is already in progress."));
+                    return;
+                }
+                import_profile_code(
+                    &window_for_code,
+                    &manager_for_code,
+                    &list_for_code,
+                    &status_for_code,
+                    &workspace_for_code,
+                );
+            });
+
             let manager_for_import = manager.clone();
             let list_for_import = list.clone();
             let status_for_import = status.clone();
             let window_for_import = window.clone();
             let workspace_for_import = workspace.clone();
-            import.connect_clicked(move |_| {
+            import_file.connect_clicked(move |_| {
                 if !list_for_import.is_sensitive() {
                     status_for_import
                         .set_text(&gettext("A profile request is already in progress."));
@@ -90,6 +115,7 @@ pub(crate) fn add_profiles_page(
                     &workspace_for_import,
                 );
             });
+
             let manager_for_refresh = manager.clone();
             let list_for_refresh = list.clone();
             let status_for_refresh = status.clone();
@@ -105,6 +131,7 @@ pub(crate) fn add_profiles_page(
                     None,
                 );
             });
+
             let manager_for_nav = manager.clone();
             let list_for_nav = list.clone();
             let status_for_nav = status.clone();
@@ -128,14 +155,16 @@ pub(crate) fn add_profiles_page(
         Err(error) => {
             status.set_text(&error);
             create.set_sensitive(false);
-            import.set_sensitive(false);
+            import_code.set_sensitive(false);
+            import_file.set_sensitive(false);
             refresh.set_sensitive(false);
         }
     }
 
     let actions = responsive_row();
     actions.append(&create);
-    actions.append(&import);
+    actions.append(&import_code);
+    actions.append(&import_file);
     actions.append(&refresh);
     content.append(&actions);
     content.append(&search);
@@ -143,6 +172,7 @@ pub(crate) fn add_profiles_page(
     let profile_list = ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
         .child(&list)
         .build();
     content.append(&profile_list);
@@ -236,455 +266,14 @@ pub(crate) fn refresh_profiles(
                     });
                     status.set_text(&summary);
                     for profile in profiles {
-                        let id = profile
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned();
-                        let name = profile
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| gettext("Unnamed profile"));
-                        let revision = profile
-                            .get("revision")
-                            .and_then(Value::as_u64)
-                            .unwrap_or_default();
-                        let installed_count = profile
-                            .get("installed_package_count")
-                            .and_then(Value::as_u64)
-                            .unwrap_or_default();
-                        let enabled_count = profile
-                            .get("enabled_package_count")
-                            .and_then(Value::as_u64)
-                            .unwrap_or_default();
-                        let is_active = profile
-                            .get("is_active")
-                            .and_then(Value::as_bool)
-                            .unwrap_or_default();
-                        let target = ProfileTargetUi::from_json(profile.get("target"));
-                        let target_display_name =
-                            profile.get("target_display_name").and_then(Value::as_str);
-                        let target_label = target.label(target_display_name);
-                        let active = if is_active {
-                            gettext("active")
-                        } else {
-                            String::new()
-                        };
-                        let row = responsive_row();
-                        let label = Label::builder()
-                            .label(interpolate(
-                                ngettext(
-                                    "{name} {active} · {target} · {enabled} enabled of {installed} mod · revision {revision}",
-                                    "{name} {active} · {target} · {enabled} enabled of {installed} mods · revision {revision}",
-                                    plural_count_u64(installed_count),
-                                ),
-                                &[
-                                    ("name", &name),
-                                    ("active", &active),
-                                    ("target", &target_label),
-                                    ("enabled", &enabled_count.to_string()),
-                                    ("installed", &installed_count.to_string()),
-                                    ("revision", &revision.to_string()),
-                                ],
-                            ))
-                            .xalign(0.0)
-                            .hexpand(true)
-                            .build();
-                        label.set_wrap(true);
-                        if is_active {
-                            row.append(&label);
-                        } else {
-                            let select = Button::builder().has_frame(false).hexpand(true).build();
-                            select.set_child(Some(&label));
-                            let select_accessible_name =
-                                interpolate(gettext("Use profile: {name}"), &[("name", &name)]);
-                            select.update_property(&[gtk::accessible::Property::Label(
-                                &select_accessible_name,
-                            )]);
-                            let manager_for_select = manager.clone();
-                            let list_for_select = list.clone();
-                            let status_for_select = status.clone();
-                            let window_for_select = window.clone();
-                            let workspace_for_select = workspace.clone();
-                            let profile_id_for_select = id.clone();
-                            select.connect_clicked(move |_| {
-                                submit_profile_change(
-                                    &manager_for_select,
-                                    json!({"type": "select-profile", "profile_id": profile_id_for_select}),
-                                    &list_for_select,
-                                    &status_for_select,
-                                    &window_for_select,
-                                    &workspace_for_select,
-                                    gettext("Selecting profile…"),
-                                    None,
-                                );
-                            });
-                            row.append(&select);
-                        }
-
-                        let popover = gtk::Popover::new();
-                        let actions = GtkBox::new(Orientation::Vertical, 4);
-                        let duplicate = Button::with_label(&gettext("Duplicate"));
-                        let assign_scope =
-                            Button::with_label(&gettext("Move to selected installation…"));
-                        let unassign_scope = Button::with_label(&gettext("Move to Unassigned…"));
-                        let rename = Button::with_label(&gettext("Rename"));
-                        let export = Button::with_label(&gettext("Export"));
-                        let history = Button::with_label(&gettext("History"));
-                        let sync = Button::with_label(&gettext("Sync with folder…"));
-                        let delete = Button::with_label(&gettext("Delete"));
-                        let duplicate_accessible_name =
-                            interpolate(gettext("Duplicate profile: {name}"), &[("name", &name)]);
-                        duplicate.update_property(&[gtk::accessible::Property::Label(
-                            &duplicate_accessible_name,
-                        )]);
-                        let assign_scope_accessible_name = interpolate(
-                            gettext("Move profile to the selected installation: {name}"),
-                            &[("name", &name)],
-                        );
-                        assign_scope.update_property(&[gtk::accessible::Property::Label(
-                            &assign_scope_accessible_name,
-                        )]);
-                        let unassign_scope_accessible_name = interpolate(
-                            gettext("Move profile to Unassigned: {name}"),
-                            &[("name", &name)],
-                        );
-                        unassign_scope.update_property(&[gtk::accessible::Property::Label(
-                            &unassign_scope_accessible_name,
-                        )]);
-                        let rename_accessible_name =
-                            interpolate(gettext("Rename profile: {name}"), &[("name", &name)]);
-                        rename.update_property(&[gtk::accessible::Property::Label(
-                            &rename_accessible_name,
-                        )]);
-                        let export_accessible_name =
-                            interpolate(gettext("Export profile: {name}"), &[("name", &name)]);
-                        export.update_property(&[gtk::accessible::Property::Label(
-                            &export_accessible_name,
-                        )]);
-                        let history_accessible_name = interpolate(
-                            gettext("View profile history: {name}"),
-                            &[("name", &name)],
-                        );
-                        history.update_property(&[gtk::accessible::Property::Label(
-                            &history_accessible_name,
-                        )]);
-                        let sync_accessible_name = interpolate(
-                            gettext("Sync profile with folder: {name}"),
-                            &[("name", &name)],
-                        );
-                        sync.update_property(&[gtk::accessible::Property::Label(
-                            &sync_accessible_name,
-                        )]);
-                        let delete_accessible_name =
-                            interpolate(gettext("Delete profile: {name}"), &[("name", &name)]);
-                        delete.update_property(&[gtk::accessible::Property::Label(
-                            &delete_accessible_name,
-                        )]);
-
-                        let profile_id = id.clone();
-                        let profile_name = name.clone();
-                        let manager_for_duplicate = manager.clone();
-                        let list_for_duplicate = list.clone();
-                        let status_for_duplicate = status.clone();
-                        let window_for_duplicate = window.clone();
-                        let workspace_for_duplicate = workspace.clone();
-                        let popover_for_duplicate = popover.downgrade();
-                        duplicate.connect_clicked(move |_| {
-                            if let Some(popover) = popover_for_duplicate.upgrade() {
-                                popover.popdown();
-                            }
-                            let manager = manager_for_duplicate.clone();
-                            let list = list_for_duplicate.clone();
-                            let status = status_for_duplicate.clone();
-                            let window = window_for_duplicate.clone();
-                            let workspace = workspace_for_duplicate.clone();
-                            let source_id = profile_id.clone();
-                            ask_profile_name(
-                                &window_for_duplicate,
-                                &gettext("Duplicate profile"),
-                                &interpolate(gettext("{name} Copy"), &[("name", &profile_name)]),
-                                &gettext("Duplicate"),
-                                move |new_name| {
-                                    submit_profile_change(
-                                        &manager,
-                                        json!({"type": "clone-profile", "source_id": source_id, "name": new_name}),
-                                        &list,
-                                        &status,
-                                        &window,
-                                        &workspace,
-                                        gettext("Duplicating profile…"),
-                                        None,
-                                    );
-                                },
-                            );
-                        });
-
-                        let profile_id = id.clone();
-                        let profile_name = name.clone();
-                        let current_target = target.clone();
-                        let current_target_display_name = target_display_name.map(str::to_owned);
-                        let manager_for_assign = manager.clone();
-                        let list_for_assign = list.clone();
-                        let status_for_assign = status.clone();
-                        let window_for_assign = window.clone();
-                        let workspace_for_assign = workspace.clone();
-                        let popover_for_assign = popover.downgrade();
-                        assign_scope.connect_clicked(move |_| {
-                            if let Some(popover) = popover_for_assign.upgrade() {
-                                popover.popdown();
-                            }
-                            change_profile_scope(
-                                &window_for_assign,
-                                &manager_for_assign,
-                                &profile_id,
-                                &profile_name,
-                                revision,
-                                &current_target,
-                                current_target_display_name.as_deref(),
-                                &list_for_assign,
-                                &status_for_assign,
-                                &workspace_for_assign,
-                            );
-                        });
-
-                        if !matches!(&target, ProfileTargetUi::Unassigned) {
-                            let profile_id = id.clone();
-                            let profile_name = name.clone();
-                            let current_target = target.clone();
-                            let current_target_display_name =
-                                target_display_name.map(str::to_owned);
-                            let manager_for_unassign = manager.clone();
-                            let list_for_unassign = list.clone();
-                            let status_for_unassign = status.clone();
-                            let window_for_unassign = window.clone();
-                            let workspace_for_unassign = workspace.clone();
-                            let popover_for_unassign = popover.downgrade();
-                            unassign_scope.connect_clicked(move |_| {
-                                if let Some(popover) = popover_for_unassign.upgrade() {
-                                    popover.popdown();
-                                }
-                                confirm_profile_scope_change(
-                                    &window_for_unassign,
-                                    &manager_for_unassign,
-                                    &profile_id,
-                                    &profile_name,
-                                    revision,
-                                    &current_target,
-                                    current_target_display_name.as_deref(),
-                                    ProfileTargetUi::Unassigned,
-                                    None,
-                                    &list_for_unassign,
-                                    &status_for_unassign,
-                                    &workspace_for_unassign,
-                                );
-                            });
-                        }
-
-                        let profile_id = id.clone();
-                        let manager_for_rename = manager.clone();
-                        let list_for_rename = list.clone();
-                        let status_for_rename = status.clone();
-                        let window_for_rename = window.clone();
-                        let workspace_for_rename = workspace.clone();
-                        let popover_for_rename = popover.downgrade();
-                        let old_name = name.clone();
-                        rename.connect_clicked(move |_| {
-                            if let Some(popover) = popover_for_rename.upgrade() {
-                                popover.popdown();
-                            }
-                            let manager = manager_for_rename.clone();
-                            let list = list_for_rename.clone();
-                            let status = status_for_rename.clone();
-                            let window = window_for_rename.clone();
-                            let workspace = workspace_for_rename.clone();
-                            let id = profile_id.clone();
-                            ask_profile_name(
-                                &window_for_rename,
-                                &gettext("Rename profile"),
-                                &old_name,
-                                &gettext("Save"),
-                                move |new_name| {
-                                    submit_profile_change(
-                                        &manager,
-                                        json!({"type": "rename-profile", "profile_id": id, "name": new_name, "expected_revision": revision}),
-                                        &list,
-                                        &status,
-                                        &window,
-                                        &workspace,
-                                        gettext("Saving profile name…"),
-                                        None,
-                                    );
-                                },
-                            );
-                        });
-
-                        let profile_id = id.clone();
-                        let profile_name = name.clone();
-                        let export_zip = Button::with_label(&gettext("Export portable ZIP…"));
-                        let bundle_manager = manager.clone();
-                        let bundle_parent = window.clone();
-                        let bundle_status = status.clone();
-                        let bundle_profile = profile_id.clone();
-                        let bundle_popover = popover.downgrade();
-                        export_zip.connect_clicked(move |_| {
-                            if let Some(popover) = bundle_popover.upgrade() {
-                                popover.popdown();
-                            }
-                            choose_bundle_packages(
-                                &bundle_parent,
-                                &bundle_manager,
-                                &bundle_profile,
-                                revision,
-                                &bundle_status,
-                            );
-                        });
-                        let manager_for_export = manager.clone();
-                        let status_for_export = status.clone();
-                        let window_for_export = window.clone();
-                        let popover_for_export = popover.downgrade();
-                        export.connect_clicked(move |_| {
-                            if let Some(popover) = popover_for_export.upgrade() {
-                                popover.popdown();
-                            }
-                            export_profile(
-                                &window_for_export,
-                                &manager_for_export,
-                                &profile_id,
-                                &profile_name,
-                                &status_for_export,
-                            );
-                        });
-
-                        let profile_id = id.clone();
-                        let profile_name = name.clone();
-                        let manager_for_history = manager.clone();
-                        let status_for_history = status.clone();
-                        let window_for_history = window.clone();
-                        let workspace_for_history = workspace.clone();
-                        let list_for_history = list.clone();
-                        let popover_for_history = popover.downgrade();
-                        history.connect_clicked(move |_| {
-                            if let Some(popover) = popover_for_history.upgrade() {
-                                popover.popdown();
-                            }
-                            show_profile_history(
-                                &window_for_history,
-                                &manager_for_history,
-                                &list_for_history,
-                                &profile_id,
-                                &profile_name,
-                                revision,
-                                &status_for_history,
-                                &workspace_for_history,
-                            );
-                        });
-
-                        let profile_id = id.clone();
-                        let manager_for_sync = manager.clone();
-                        let list_for_sync = list.clone();
-                        let status_for_sync = status.clone();
-                        let window_for_sync = window.clone();
-                        let workspace_for_sync = workspace.clone();
-                        let popover_for_sync = popover.downgrade();
-                        let sync_for_callback = sync.clone();
-                        sync.connect_clicked(move |_| {
-                            if let Some(popover) = popover_for_sync.upgrade() {
-                                popover.popdown();
-                            }
-                            choose_profile_sync_folder(
-                                &window_for_sync,
-                                &manager_for_sync,
-                                &profile_id,
-                                &sync_for_callback,
-                                &list_for_sync,
-                                &status_for_sync,
-                                &workspace_for_sync,
-                            );
-                        });
-
-                        let profile_id = id.clone();
-                        let profile_name = name.clone();
-                        let manager_for_delete = manager.clone();
-                        let list_for_delete = list.clone();
-                        let status_for_delete = status.clone();
-                        let window_for_delete = window.clone();
-                        let workspace_for_delete = workspace.clone();
-                        let popover_for_delete = popover.downgrade();
-                        delete.connect_clicked(move |_| {
-                            if let Some(popover) = popover_for_delete.upgrade() {
-                                popover.popdown();
-                            }
-                            let manager = manager_for_delete.clone();
-                            let list = list_for_delete.clone();
-                            let status = status_for_delete.clone();
-                            let window = window_for_delete.clone();
-                            let workspace = workspace_for_delete.clone();
-                            let id = profile_id.clone();
-                            let confirmation_title =
-                                interpolate(gettext("Delete {name}?"), &[("name", &profile_name)]);
-                            confirm_action(
-                                &window_for_delete,
-                                &confirmation_title,
-                                &gettext(
-                                    "This removes the profile from Waypoint. Export it first if you may need it later.",
-                                ),
-                                &gettext("Delete profile"),
-                                move || {
-                                    submit_profile_change(
-                                        &manager,
-                                        json!({"type": "delete-profile", "profile_id": id, "expected_revision": revision, "confirmed": true}),
-                                        &list,
-                                        &status,
-                                        &window,
-                                        &workspace,
-                                        gettext("Deleting profile…"),
-                                        None,
-                                    );
-                                },
-                            );
-                        });
-
-                        actions.append(&duplicate);
-                        actions.append(&assign_scope);
-                        if !matches!(&target, ProfileTargetUi::Unassigned) {
-                            actions.append(&unassign_scope);
-                        }
-                        actions.append(&rename);
-                        actions.append(&export);
-                        actions.append(&export_zip);
-                        actions.append(&history);
-                        actions.append(&sync);
-                        actions.append(&delete);
-                        popover.set_child(Some(&actions));
-                        let action_menu = gtk::MenuButton::new();
-                        action_menu.set_child(Some(&Label::new(Some("⋯"))));
-                        let action_menu_accessible_name =
-                            interpolate(gettext("Actions for {name}"), &[("name", &name)]);
-                        action_menu.update_property(&[gtk::accessible::Property::Label(
-                            &action_menu_accessible_name,
-                        )]);
-                        action_menu.set_tooltip_text(Some(&action_menu_accessible_name));
-                        action_menu.set_popover(Some(&popover));
-                        row.append(&action_menu);
-                        row.set_tooltip_text(Some(&name));
-                        row.add_css_class("card");
-                        row.add_css_class("waypoint-card");
-                        if is_active {
-                            row.add_css_class("waypoint-card-active");
-                        }
-                        row.set_margin_top(3);
-                        row.set_margin_bottom(3);
-                        list.append(&row);
+                        append_profile_card(&manager, &list, &status, &window, &workspace, profile);
                     }
                     let no_results = Label::builder()
-                        .label(gettext(
-                            "No profiles match this search. Clear the search to see all profiles.",
-                        ))
+                        .label(gettext("No profiles match this search."))
                         .xalign(0.0)
                         .wrap(true)
                         .build();
+                    no_results.add_css_class("dimmed");
                     no_results.set_visible(false);
                     list.append(&no_results);
                     apply_profiles_filter(&list);
@@ -693,6 +282,473 @@ pub(crate) fn refresh_profiles(
             }
         },
     );
+}
+
+fn append_profile_card(
+    manager: &ManagerClient,
+    list: &GtkBox,
+    status: &Label,
+    window: &ApplicationWindow,
+    workspace: &WorkspaceContext,
+    profile: &Value,
+) {
+    let id = profile
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let name = profile
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| gettext("Unnamed profile"));
+    let revision = profile
+        .get("revision")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let installed_count = profile
+        .get("installed_package_count")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let enabled_count = profile
+        .get("enabled_package_count")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let is_active = profile
+        .get("is_active")
+        .and_then(Value::as_bool)
+        .unwrap_or_default();
+    let target = ProfileTargetUi::from_json(profile.get("target"));
+    let target_display_name = profile.get("target_display_name").and_then(Value::as_str);
+    let target_label = target.label(target_display_name);
+
+    let row = responsive_row();
+    row.add_css_class("card");
+    row.add_css_class("waypoint-game-card");
+    if is_active {
+        row.add_css_class("waypoint-card-active");
+    }
+    row.set_tooltip_text(Some(&name));
+
+    let info_box = GtkBox::new(Orientation::Vertical, 4);
+    info_box.set_hexpand(true);
+    let header_line = GtkBox::new(Orientation::Horizontal, 8);
+    let name_label = Label::builder()
+        .label(&name)
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
+    name_label.add_css_class("heading");
+    header_line.append(&name_label);
+    if is_active {
+        let active_pill = Label::new(Some(&gettext("Active")));
+        active_pill.add_css_class("waypoint-badge");
+        active_pill.set_valign(gtk::Align::Center);
+        header_line.append(&active_pill);
+    }
+    info_box.append(&header_line);
+
+    let meta_text = interpolate(
+        ngettext(
+            "{target} · {enabled}/{installed} mod · rev {revision}",
+            "{target} · {enabled}/{installed} mods · rev {revision}",
+            plural_count_u64(installed_count),
+        ),
+        &[
+            ("target", &target_label),
+            ("enabled", &enabled_count.to_string()),
+            ("installed", &installed_count.to_string()),
+            ("revision", &revision.to_string()),
+        ],
+    );
+    let meta_label = Label::builder()
+        .label(meta_text)
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    meta_label.add_css_class("dimmed");
+    meta_label.add_css_class("caption");
+    info_box.append(&meta_label);
+    row.append(&info_box);
+
+    let controls = GtkBox::new(Orientation::Horizontal, 6);
+    controls.set_valign(gtk::Align::Center);
+    if !is_active {
+        let use_btn = Button::with_label(&gettext("Use"));
+        use_btn.add_css_class("suggested-action");
+        let select_accessible = interpolate(gettext("Use profile: {name}"), &[("name", &name)]);
+        use_btn.update_property(&[gtk::accessible::Property::Label(&select_accessible)]);
+        let manager_for_select = manager.clone();
+        let list_for_select = list.clone();
+        let status_for_select = status.clone();
+        let window_for_select = window.clone();
+        let workspace_for_select = workspace.clone();
+        let profile_id_for_select = id.clone();
+        use_btn.connect_clicked(move |_| {
+            submit_profile_change(
+                &manager_for_select,
+                json!({"type": "select-profile", "profile_id": profile_id_for_select}),
+                &list_for_select,
+                &status_for_select,
+                &window_for_select,
+                &workspace_for_select,
+                gettext("Selecting profile…"),
+                None,
+            );
+        });
+        controls.append(&use_btn);
+    }
+
+    let copy_code = Button::from_icon_name("edit-copy-symbolic");
+    copy_code.add_css_class("flat");
+    let copy_label = interpolate(gettext("Copy share code for {name}"), &[("name", &name)]);
+    copy_code.set_tooltip_text(Some(&copy_label));
+    copy_code.update_property(&[gtk::accessible::Property::Label(&copy_label)]);
+    let manager_for_copy = manager.clone();
+    let status_for_copy = status.clone();
+    let id_for_copy = id.clone();
+    copy_code.connect_clicked(move |_| {
+        copy_profile_share_code(&manager_for_copy, &id_for_copy, &status_for_copy);
+    });
+    controls.append(&copy_code);
+
+    let popover = gtk::Popover::new();
+    let actions = GtkBox::new(Orientation::Vertical, 4);
+
+    let share_code_item = Button::with_label(&gettext("Copy Share Code"));
+    share_code_item.add_css_class("flat");
+    let manager_for_share = manager.clone();
+    let status_for_share = status.clone();
+    let id_for_share = id.clone();
+    let popover_for_share = popover.downgrade();
+    share_code_item.connect_clicked(move |_| {
+        if let Some(popover) = popover_for_share.upgrade() {
+            popover.popdown();
+        }
+        copy_profile_share_code(&manager_for_share, &id_for_share, &status_for_share);
+    });
+
+    let duplicate = Button::with_label(&gettext("Duplicate"));
+    duplicate.add_css_class("flat");
+    let assign_scope = Button::with_label(&gettext("Move to selected installation…"));
+    assign_scope.add_css_class("flat");
+    let unassign_scope = Button::with_label(&gettext("Move to Unassigned…"));
+    unassign_scope.add_css_class("flat");
+    let rename = Button::with_label(&gettext("Rename"));
+    rename.add_css_class("flat");
+    let export = Button::with_label(&gettext("Export JSON…"));
+    export.add_css_class("flat");
+    let export_zip = Button::with_label(&gettext("Export portable ZIP…"));
+    export_zip.add_css_class("flat");
+    let history = Button::with_label(&gettext("History"));
+    history.add_css_class("flat");
+    let sync = Button::with_label(&gettext("Sync with folder…"));
+    sync.add_css_class("flat");
+    let delete = Button::with_label(&gettext("Delete"));
+    delete.add_css_class("destructive-action");
+
+    {
+        let profile_id = id.clone();
+        let profile_name = name.clone();
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let workspace = workspace.clone();
+        let popover = popover.downgrade();
+        duplicate.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            let manager = manager.clone();
+            let list = list.clone();
+            let status = status.clone();
+            let window_for_submit = window.clone();
+            let workspace = workspace.clone();
+            let source_id = profile_id.clone();
+            ask_profile_name(
+                &window,
+                &gettext("Duplicate profile"),
+                &interpolate(gettext("{name} Copy"), &[("name", &profile_name)]),
+                &gettext("Duplicate"),
+                move |new_name| {
+                    submit_profile_change(
+                        &manager,
+                        json!({"type": "clone-profile", "source_id": source_id, "name": new_name}),
+                        &list,
+                        &status,
+                        &window_for_submit,
+                        &workspace,
+                        gettext("Duplicating profile…"),
+                        None,
+                    );
+                },
+            );
+        });
+    }
+
+    {
+        let profile_id = id.clone();
+        let profile_name = name.clone();
+        let current_target = target.clone();
+        let current_target_display_name = target_display_name.map(str::to_owned);
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let workspace = workspace.clone();
+        let popover = popover.downgrade();
+        assign_scope.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            change_profile_scope(
+                &window,
+                &manager,
+                &profile_id,
+                &profile_name,
+                revision,
+                &current_target,
+                current_target_display_name.as_deref(),
+                &list,
+                &status,
+                &workspace,
+            );
+        });
+    }
+
+    if !matches!(&target, ProfileTargetUi::Unassigned) {
+        let profile_id = id.clone();
+        let profile_name = name.clone();
+        let current_target = target.clone();
+        let current_target_display_name = target_display_name.map(str::to_owned);
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let workspace = workspace.clone();
+        let popover = popover.downgrade();
+        unassign_scope.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            confirm_profile_scope_change(
+                &window,
+                &manager,
+                &profile_id,
+                &profile_name,
+                revision,
+                &current_target,
+                current_target_display_name.as_deref(),
+                ProfileTargetUi::Unassigned,
+                None,
+                &list,
+                &status,
+                &workspace,
+            );
+        });
+    }
+
+    {
+        let profile_id = id.clone();
+        let old_name = name.clone();
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let workspace = workspace.clone();
+        let popover = popover.downgrade();
+        rename.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            let manager = manager.clone();
+            let list = list.clone();
+            let status = status.clone();
+            let window_for_submit = window.clone();
+            let workspace = workspace.clone();
+            let id = profile_id.clone();
+            ask_profile_name(
+                &window,
+                &gettext("Rename profile"),
+                &old_name,
+                &gettext("Save"),
+                move |new_name| {
+                    submit_profile_change(
+                        &manager,
+                        json!({
+                            "type": "rename-profile",
+                            "profile_id": id,
+                            "name": new_name,
+                            "expected_revision": revision
+                        }),
+                        &list,
+                        &status,
+                        &window_for_submit,
+                        &workspace,
+                        gettext("Saving profile name…"),
+                        None,
+                    );
+                },
+            );
+        });
+    }
+
+    {
+        let profile_id = id.clone();
+        let profile_name = name.clone();
+        let manager = manager.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let popover = popover.downgrade();
+        export.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            export_profile(&window, &manager, &profile_id, &profile_name, &status);
+        });
+    }
+
+    {
+        let profile_id = id.clone();
+        let manager = manager.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let popover = popover.downgrade();
+        export_zip.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            choose_bundle_packages(&window, &manager, &profile_id, revision, &status);
+        });
+    }
+
+    {
+        let profile_id = id.clone();
+        let profile_name = name.clone();
+        let manager = manager.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let workspace = workspace.clone();
+        let list = list.clone();
+        let popover = popover.downgrade();
+        history.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            show_profile_history(
+                &window,
+                &manager,
+                &list,
+                &profile_id,
+                &profile_name,
+                revision,
+                &status,
+                &workspace,
+            );
+        });
+    }
+
+    {
+        let profile_id = id.clone();
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let workspace = workspace.clone();
+        let popover = popover.downgrade();
+        let sync_for_callback = sync.clone();
+        sync.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            choose_profile_sync_folder(
+                &window,
+                &manager,
+                &profile_id,
+                &sync_for_callback,
+                &list,
+                &status,
+                &workspace,
+            );
+        });
+    }
+
+    {
+        let profile_id = id;
+        let profile_name = name.clone();
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let window = window.clone();
+        let workspace = workspace.clone();
+        let popover = popover.downgrade();
+        delete.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            let manager = manager.clone();
+            let list = list.clone();
+            let status = status.clone();
+            let window_for_confirm = window.clone();
+            let workspace = workspace.clone();
+            let id = profile_id.clone();
+            let confirmation_title =
+                interpolate(gettext("Delete {name}?"), &[("name", &profile_name)]);
+            confirm_action(
+                &window,
+                &confirmation_title,
+                &gettext("This removes the profile from Waypoint. Export it first if needed."),
+                &gettext("Delete profile"),
+                move || {
+                    submit_profile_change(
+                        &manager,
+                        json!({
+                            "type": "delete-profile",
+                            "profile_id": id,
+                            "expected_revision": revision,
+                            "confirmed": true
+                        }),
+                        &list,
+                        &status,
+                        &window_for_confirm,
+                        &workspace,
+                        gettext("Deleting profile…"),
+                        None,
+                    );
+                },
+            );
+        });
+    }
+
+    actions.append(&share_code_item);
+    actions.append(&duplicate);
+    actions.append(&assign_scope);
+    if !matches!(&target, ProfileTargetUi::Unassigned) {
+        actions.append(&unassign_scope);
+    }
+    actions.append(&rename);
+    actions.append(&export);
+    actions.append(&export_zip);
+    actions.append(&history);
+    actions.append(&sync);
+    actions.append(&delete);
+    popover.set_child(Some(&actions));
+
+    let action_menu = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .popover(&popover)
+        .build();
+    action_menu.add_css_class("flat");
+    let action_menu_accessible_name =
+        interpolate(gettext("Actions for {name}"), &[("name", &name)]);
+    action_menu.update_property(&[gtk::accessible::Property::Label(
+        &action_menu_accessible_name,
+    )]);
+    action_menu.set_tooltip_text(Some(&action_menu_accessible_name));
+    controls.append(&action_menu);
+    row.append(&controls);
+    list.append(&row);
 }
 
 fn find_profiles_search_query(list: &GtkBox) -> String {

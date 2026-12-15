@@ -1,5 +1,164 @@
 use super::*;
 
+pub(crate) fn copy_profile_share_code(manager: &ManagerClient, profile_id: &str, status: &Label) {
+    let feedback = status.clone();
+    library::submit_command(
+        manager,
+        json!({"type": "export-profile-code", "profile_id": profile_id}),
+        status,
+        gettext("Generating share code…"),
+        move |result| match result {
+            Ok(value) => match value.get("code").and_then(Value::as_str) {
+                Some(code) if !code.is_empty() => {
+                    feedback.clipboard().set_text(code);
+                    feedback.set_text(&gettext("Share code copied to clipboard."));
+                }
+                _ => feedback.set_text(&gettext("Manager returned an invalid share code.")),
+            },
+            Err(error) => feedback.set_text(&error),
+        },
+    );
+}
+
+pub(crate) fn import_profile_code(
+    parent: &ApplicationWindow,
+    manager: &ManagerClient,
+    list: &GtkBox,
+    status: &Label,
+    workspace: &WorkspaceContext,
+) {
+    let dialog = gtk::Window::builder()
+        .title(gettext("Import Share Code"))
+        .transient_for(parent)
+        .modal(true)
+        .default_width(480)
+        .build();
+    let body = GtkBox::new(Orientation::Vertical, 12);
+    body.set_margin_top(20);
+    body.set_margin_bottom(20);
+    body.set_margin_start(20);
+    body.set_margin_end(20);
+
+    let prompt = Label::builder()
+        .label(gettext("Paste an offline Waypoint profile share code to preview it."))
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    let entry = Entry::builder()
+        .placeholder_text(gettext("Waypoint share code"))
+        .hexpand(true)
+        .build();
+    entry.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Profile share code",
+    ))]);
+    let error_label = Label::builder().wrap(true).xalign(0.0).build();
+    error_label.add_css_class("error");
+
+    let actions = responsive_row();
+    let cancel = Button::with_label(&gettext("Cancel"));
+    let preview_btn = Button::with_label(&gettext("Preview"));
+    preview_btn.add_css_class("suggested-action");
+    preview_btn.set_sensitive(false);
+    actions.append(&cancel);
+    actions.append(&preview_btn);
+
+    body.append(&prompt);
+    body.append(&entry);
+    body.append(&error_label);
+    body.append(&actions);
+    dialog.set_child(Some(&body));
+
+    let preview_for_changed = preview_btn.clone();
+    entry.connect_changed(move |entry| {
+        preview_for_changed.set_sensitive(!entry.text().trim().is_empty());
+    });
+    let preview_for_activate = preview_btn.clone();
+    entry.connect_activate(move |_| {
+        if preview_for_activate.is_sensitive() {
+            preview_for_activate.emit_clicked();
+        }
+    });
+
+    let dialog_for_cancel = dialog.downgrade();
+    cancel.connect_clicked(move |_| {
+        if let Some(dialog) = dialog_for_cancel.upgrade() {
+            dialog.close();
+        }
+    });
+
+    let manager = manager.clone();
+    let list = list.clone();
+    let status = status.clone();
+    let workspace = workspace.clone();
+    let parent = parent.clone();
+    let entry_for_preview = entry.clone();
+    let dialog_for_preview = dialog.downgrade();
+    preview_btn.connect_clicked(move |button| {
+        let code = entry_for_preview.text().trim().to_owned();
+        if code.is_empty() {
+            return;
+        }
+        button.set_sensitive(false);
+        error_label.set_text("");
+
+        let worker_manager = manager.clone();
+        let worker_code = code.clone();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = sender.send(worker_manager.request(json!({
+                "type": "preview-profile-code",
+                "code": worker_code
+            })));
+        });
+
+        let button = button.downgrade();
+        let error_label = error_label.clone();
+        let dialog_weak = dialog_for_preview.clone();
+        let parent = parent.clone();
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let workspace = workspace.clone();
+        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
+            match receiver.try_recv() {
+                Ok(Ok(preview)) => {
+                    if let Some(dialog) = dialog_weak.upgrade() {
+                        dialog.close();
+                    }
+                    render_share_code_review(
+                        &parent,
+                        &manager,
+                        &list,
+                        &status,
+                        &workspace,
+                        code.clone(),
+                        preview,
+                    );
+                    gtk::glib::ControlFlow::Break
+                }
+                Ok(Err(error)) => {
+                    if let Some(button) = button.upgrade() {
+                        button.set_sensitive(true);
+                    }
+                    error_label.set_text(&error);
+                    gtk::glib::ControlFlow::Break
+                }
+                Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                Err(TryRecvError::Disconnected) => {
+                    if let Some(button) = button.upgrade() {
+                        button.set_sensitive(true);
+                    }
+                    error_label.set_text(&gettext("Share code preview stopped unexpectedly."));
+                    gtk::glib::ControlFlow::Break
+                }
+            }
+        });
+    });
+
+    dialog.present();
+    entry.grab_focus();
+}
+
 pub(crate) fn choose_bundle_packages(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
@@ -13,7 +172,7 @@ pub(crate) fn choose_bundle_packages(
     let feedback = status.clone();
     library::submit_command(
         manager,
-        json!({"type":"export-profile","profile_id":id}),
+        json!({"type": "export-profile", "profile_id": id}),
         status,
         gettext("Preparing profile export…"),
         move |result| {

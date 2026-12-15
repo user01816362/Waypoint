@@ -216,6 +216,7 @@ pub(super) fn parse_installations(response: &Value) -> Result<Vec<InstallationRo
         selected_count += usize::from(is_selected);
         rows.push(InstallationRow {
             id: id.to_owned(),
+            game_id,
             display_name: display_name.to_owned(),
             path: path.to_owned(),
             source: source.to_owned(),

@@ -10,7 +10,7 @@ use installations::parse_single_installation;
 pub(super) use installations::valid_game_id;
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::BTreeSet,
     rc::Rc,
     sync::mpsc::{self, TryRecvError},
@@ -21,14 +21,15 @@ use std::{
 use adw::{ApplicationWindow, ViewStack};
 use gettextrs::{gettext, ngettext};
 use gtk::{
-    AlertDialog, Box as GtkBox, Button, FileDialog, Label, Orientation, ScrolledWindow, gio,
-    prelude::*,
+    AlertDialog, Box as GtkBox, Button, FileDialog, FlowBox, FlowBoxChild, Label, Orientation,
+    ScrolledWindow, gio, prelude::*,
 };
 use serde_json::{Value, json};
 use waypoint_desktop_ffi::ManagerClient;
 
 struct InstallationRow {
     id: String,
+    game_id: Option<String>,
     display_name: String,
     path: String,
     source: String,
@@ -49,31 +50,38 @@ pub(super) fn add_library_page(
     workspace: crate::WorkspaceContext,
     on_open_mods: crate::OpenModsAction,
 ) {
-    let content = GtkBox::new(Orientation::Vertical, 16);
-    content.set_margin_top(28);
-    content.set_margin_bottom(28);
-    content.set_margin_start(32);
-    content.set_margin_end(32);
+    let content = GtkBox::new(Orientation::Vertical, 14);
+    content.set_margin_top(24);
+    content.set_margin_bottom(24);
+    content.set_margin_start(28);
+    content.set_margin_end(28);
 
+    let header_bar = GtkBox::new(Orientation::Horizontal, 12);
     let heading = Label::builder()
         .label(gettext("Library"))
         .xalign(0.0)
+        .hexpand(true)
         .build();
     heading.add_css_class("title-1");
-    content.append(&heading);
-    let actions = super::responsive_row();
-    let discover = Button::with_label(&gettext("Discover installed games"));
-    discover.set_tooltip_text(Some(&gettext(
-        "Read available store and launcher metadata. This does not change game files or verify mod support.",
-    )));
-    let choose_folder = Button::with_label(&gettext("Choose Game Folder"));
-    let refresh = Button::with_label(&gettext("Refresh"));
+    header_bar.append(&heading);
 
+    let actions = GtkBox::new(Orientation::Horizontal, 8);
+    actions.set_valign(gtk::Align::Center);
+    let choose_folder = Button::with_label(&gettext("Add Folder…"));
     choose_folder.add_css_class("suggested-action");
+    let discover = Button::with_label(&gettext("Scan Stores"));
+    discover.set_tooltip_text(Some(&gettext(
+        "Read available store and launcher metadata without modifying game files.",
+    )));
+    let refresh = Button::from_icon_name("view-refresh-symbolic");
+    let refresh_label = gettext("Refresh library");
+    refresh.set_tooltip_text(Some(&refresh_label));
+    refresh.update_property(&[gtk::accessible::Property::Label(&refresh_label)]);
     actions.append(&choose_folder);
     actions.append(&discover);
     actions.append(&refresh);
-    content.append(&actions);
+    header_bar.append(&actions);
+    content.append(&header_bar);
 
     let status = Label::builder()
         .label(gettext("Loading saved game installations…"))
@@ -81,6 +89,7 @@ pub(super) fn add_library_page(
         .xalign(0.0)
         .build();
     status.add_css_class("dimmed");
+    status.add_css_class("caption");
     content.append(&status);
 
     let prompt = gettext("Search games or folders");
@@ -89,15 +98,34 @@ pub(super) fn add_library_page(
         .visible(false)
         .build();
     search.update_property(&[gtk::accessible::Property::Label(prompt.as_str())]);
-    let empty = Label::new(Some(&gettext("No matching games")));
-    empty.set_visible(false);
+    let empty_filter = Label::new(Some(&gettext("No matching games")));
+    empty_filter.add_css_class("dimmed");
+    empty_filter.set_visible(false);
     content.append(&search);
-    content.append(&empty);
+    content.append(&empty_filter);
+
+    let grid = FlowBox::builder()
+        .min_children_per_line(1)
+        .max_children_per_line(3)
+        .homogeneous(true)
+        .selection_mode(gtk::SelectionMode::None)
+        .column_spacing(12)
+        .row_spacing(12)
+        .valign(gtk::Align::Start)
+        .hexpand(true)
+        .build();
+    let empty_state = GtkBox::new(Orientation::Vertical, 12);
+    empty_state.set_visible(false);
+    let scroll_body = GtkBox::new(Orientation::Vertical, 12);
+    scroll_body.append(&empty_state);
+    scroll_body.append(&grid);
+
     let rows = Rc::new(LibraryRows {
         stack: stack.downgrade(),
-        container: GtkBox::new(Orientation::Vertical, 10),
+        grid,
+        empty_state,
         search: search.downgrade(),
-        empty,
+        empty_filter,
         cards: RefCell::default(),
         workspace,
         on_open_mods,
@@ -109,7 +137,7 @@ pub(super) fn add_library_page(
         }
     });
     let scroller = ScrolledWindow::builder()
-        .child(&rows.container)
+        .child(&scroll_body)
         .hexpand(true)
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -140,6 +168,24 @@ pub(super) fn add_library_page(
         );
     });
 
+    let manager_for_nav = manager.clone();
+    let rows_for_nav = rows.clone();
+    let status_for_nav = status.clone();
+    let refresh_for_nav = refresh.clone();
+    stack.connect_visible_child_name_notify(move |stack| {
+        if stack.visible_child_name().as_deref() == Some("library")
+            && refresh_for_nav.is_sensitive()
+        {
+            refresh_installations(
+                &manager_for_nav,
+                &rows_for_nav,
+                &status_for_nav,
+                &refresh_for_nav,
+                None,
+            );
+        }
+    });
+
     let manager_for_discovery = manager.clone();
     let rows_for_discovery = rows.clone();
     let status_for_discovery = status.clone();
@@ -155,7 +201,7 @@ pub(super) fn add_library_page(
             &manager_for_discovery,
             json!({"type": "discover-games"}),
             &status_for_discovery,
-            gettext("Searching available store and launcher records…"),
+            gettext("Scanning installed games…"),
             move |result| {
                 button_for_render.set_sensitive(true);
                 match result {
@@ -167,7 +213,7 @@ pub(super) fn add_library_page(
                             && response
                                 .get("modded_launch_available")
                                 .and_then(Value::as_bool)
-                            == Some(false)
+                                == Some(false)
                             && response
                                 .get("total_installations")
                                 .and_then(Value::as_u64)
@@ -186,8 +232,10 @@ pub(super) fn add_library_page(
                         let message = if warnings == 0 {
                             gettext("Store discovery completed. Game files were not modified.")
                         } else {
-                            gettext("Store discovery completed. Some provider metadata could not be read ({count} warning(s)); other results were kept.")
-                                .replace("{count}", &warnings.to_string())
+                            crate::interpolate(
+                                gettext("Store discovery completed with {count} warning(s)."),
+                                &[("count", &warnings.to_string())],
+                            )
                         };
                         status_for_render.set_text(&message);
                         refresh_installations(
@@ -271,7 +319,7 @@ pub(super) fn add_library_page(
                                 .and_then(Value::as_str)
                                 .unwrap_or(&fallback);
                             let message = format_message(
-                                gettext("Added {detail} to the Waypoint library. Game files were not modified."),
+                                gettext("Added {detail} to the library."),
                                 name,
                             );
                             status_for_render.set_text(&message);
@@ -287,7 +335,9 @@ pub(super) fn add_library_page(
                             button.set_sensitive(true);
                             set_live_status(
                                 &status_for_render,
-                                &gettext("The manager returned an invalid game installation; refresh the library."),
+                                &gettext(
+                                    "The manager returned an invalid game installation; refresh the library.",
+                                ),
                             );
                         }
                         Err(error) => {
@@ -320,43 +370,66 @@ fn refresh_installations(
     completion_status: Option<String>,
 ) {
     refresh_button.set_sensitive(false);
+    set_live_status(status, &gettext("Loading saved game installations…"));
+    let manager_for_worker = manager.clone();
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let installations = manager_for_worker.request(json!({"type": "list-game-installations"}));
+        let profiles = manager_for_worker
+            .request(json!({"type": "list-profiles"}))
+            .ok()
+            .and_then(|value| value.as_array().cloned())
+            .unwrap_or_default();
+        let _ = sender.send((installations, profiles));
+    });
+
     let manager_for_render = manager.clone();
     let rows_for_render = rows.clone();
     let status_for_render = status.clone();
     let button_for_render = refresh_button.clone();
-    submit_command(
-        manager,
-        json!({"type": "list-game-installations"}),
-        status,
-        gettext("Loading saved game installations…"),
-        move |result| {
-            button_for_render.set_sensitive(true);
-            match result {
-                Ok(response) => {
-                    render_installations(
-                        &manager_for_render,
-                        &response,
-                        &rows_for_render,
-                        &status_for_render,
-                        &button_for_render,
-                    );
-                    if let Some(message) = completion_status {
-                        set_live_status(&status_for_render, &message);
+    let mut completion = completion_status;
+    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
+        match receiver.try_recv() {
+            Ok((result, profiles)) => {
+                button_for_render.set_sensitive(true);
+                match result {
+                    Ok(response) => {
+                        render_installations(
+                            &manager_for_render,
+                            &response,
+                            &profiles,
+                            &rows_for_render,
+                            &status_for_render,
+                            &button_for_render,
+                        );
+                        if let Some(message) = completion.take() {
+                            set_live_status(&status_for_render, &message);
+                        }
+                    }
+                    Err(error) => {
+                        clear_installation_rows(&rows_for_render);
+                        set_live_status(
+                            &status_for_render,
+                            &format_message(
+                                gettext("Could not load game installations: {detail}"),
+                                &error,
+                            ),
+                        );
                     }
                 }
-                Err(error) => {
-                    clear_installation_rows(&rows_for_render);
-                    set_live_status(
-                        &status_for_render,
-                        &format_message(
-                            gettext("Could not load game installations: {detail}"),
-                            &error,
-                        ),
-                    );
-                }
+                gtk::glib::ControlFlow::Break
             }
-        },
-    );
+            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(TryRecvError::Disconnected) => {
+                button_for_render.set_sensitive(true);
+                set_live_status(
+                    &status_for_render,
+                    &gettext("The Waypoint manager stopped before returning a result."),
+                );
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 pub(super) fn submit_command(
@@ -402,10 +475,11 @@ pub(super) fn submit_command(
 
 struct LibraryRows {
     stack: gtk::glib::WeakRef<ViewStack>,
-    container: GtkBox,
+    grid: FlowBox,
+    empty_state: GtkBox,
     search: gtk::glib::WeakRef<gtk::Entry>,
-    empty: Label,
-    cards: RefCell<Vec<(GtkBox, String)>>,
+    empty_filter: Label,
+    cards: RefCell<Vec<(FlowBoxChild, String)>>,
     workspace: crate::WorkspaceContext,
     on_open_mods: crate::OpenModsAction,
 }
@@ -426,21 +500,24 @@ impl LibraryRows {
         let cards = self.cards.borrow();
         search.set_visible(!cards.is_empty());
         let mut any = false;
-        for (card, key) in cards.iter() {
+        for (item, key) in cards.iter() {
             let visible = key.contains(&query);
-            card.set_visible(visible);
+            item.set_visible(visible);
             any |= visible;
         }
-        self.empty.set_visible(!cards.is_empty() && !any);
+        self.empty_filter.set_visible(!cards.is_empty() && !any);
     }
 }
 
 fn clear_installation_rows(rows: &Rc<LibraryRows>) {
     rows.cards.borrow_mut().clear();
     rows.filter();
-    while let Some(child) = rows.container.first_child() {
-        rows.container.remove(&child);
+    rows.grid.remove_all();
+    while let Some(child) = rows.empty_state.first_child() {
+        rows.empty_state.remove(&child);
     }
+    rows.empty_state.set_visible(false);
+    rows.grid.set_visible(true);
 }
 
 fn set_live_status(status: &Label, message: &str) {

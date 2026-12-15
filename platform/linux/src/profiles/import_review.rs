@@ -19,8 +19,8 @@ pub(crate) fn show_import_review(
     library::submit_command(
         &manager,
         json!({
-        "type": "preview-profile-import",
-        "archive_json": archive
+            "type": "preview-profile-import",
+            "archive_json": archive
         }),
         &status,
         gettext("Validating profile archive…"),
@@ -31,7 +31,7 @@ pub(crate) fn show_import_review(
                 &list,
                 &status_for_render,
                 &workspace,
-                json!({"type":"commit-profile-import","archive_json":archive_for_render}),
+                json!({"type": "commit-profile-import", "archive_json": archive_for_render}),
                 preview,
             ),
             Err(error) => {
@@ -40,6 +40,250 @@ pub(crate) fn show_import_review(
             }
         },
     );
+}
+
+pub(crate) fn render_share_code_review(
+    parent: &ApplicationWindow,
+    manager: &ManagerClient,
+    list: &GtkBox,
+    status: &Label,
+    workspace: &WorkspaceContext,
+    code: String,
+    preview: Value,
+) {
+    let profile_id = preview
+        .get("profile_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let name = preview
+        .get("name")
+        .or_else(|| preview.get("profile_name"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| gettext("Unnamed profile"));
+    let mod_count = preview
+        .get("mod_count")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let enabled_count = preview
+        .get("enabled_count")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let existing_revision = preview.get("existing_revision").and_then(Value::as_u64);
+    let collision = preview
+        .get("collision")
+        .and_then(Value::as_bool)
+        .unwrap_or(existing_revision.is_some());
+    let target = preview
+        .get("target")
+        .cloned()
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({"kind": "unassigned"}));
+    let source_target = ProfileTargetUi::from_json(preview.get("source_target"));
+    let destination_target = ProfileTargetUi::from_json(Some(&target));
+    let source_scope_name = preview
+        .get("source_target_display_name")
+        .and_then(Value::as_str);
+    let destination_scope_name = preview.get("target_display_name").and_then(Value::as_str);
+    let scope_changed = preview
+        .get("scope_changed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let window = gtk::Window::builder()
+        .title(gettext("Review Share Code"))
+        .transient_for(parent)
+        .modal(true)
+        .default_width(520)
+        .build();
+    let content = GtkBox::new(Orientation::Vertical, 12);
+    content.set_margin_top(20);
+    content.set_margin_bottom(20);
+    content.set_margin_start(20);
+    content.set_margin_end(20);
+
+    let title = Label::builder().label(&name).wrap(true).xalign(0.0).build();
+    title.add_css_class("title-3");
+    content.append(&title);
+
+    let counts = Label::builder()
+        .label(interpolate(
+            ngettext(
+                "{enabled} enabled of {count} mod",
+                "{enabled} enabled of {count} mods",
+                plural_count_u64(mod_count),
+            ),
+            &[
+                ("enabled", &enabled_count.to_string()),
+                ("count", &mod_count.to_string()),
+            ],
+        ))
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    content.append(&counts);
+
+    let target_label = destination_target.label(destination_scope_name);
+    let scope_text = if scope_changed {
+        interpolate(
+            gettext("Source scope: {source} → Destination: {target}"),
+            &[
+                ("source", &source_target.label(source_scope_name)),
+                ("target", &target_label),
+            ],
+        )
+    } else {
+        interpolate(
+            gettext("Destination scope: {target}"),
+            &[("target", &target_label)],
+        )
+    };
+    let scope_label = Label::builder()
+        .label(scope_text)
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    scope_label.add_css_class("dimmed");
+    content.append(&scope_label);
+
+    if collision {
+        let rev_text = existing_revision.unwrap_or_default().to_string();
+        let collision_note = Label::builder()
+            .label(interpolate(
+                gettext(
+                    "Profile ID {id} already exists (rev {revision}). Keep both or replace existing.",
+                ),
+                &[("id", &profile_id), ("revision", &rev_text)],
+            ))
+            .wrap(true)
+            .xalign(0.0)
+            .build();
+        collision_note.add_css_class("warning");
+        content.append(&collision_note);
+    }
+
+    let result_status = Label::builder().wrap(true).xalign(0.0).build();
+    content.append(&result_status);
+
+    let actions = responsive_row();
+    let cancel = Button::with_label(&gettext("Cancel"));
+    actions.append(&cancel);
+    let import_action = Button::with_label(&if collision {
+        gettext("Keep both")
+    } else {
+        gettext("Import")
+    });
+    import_action.add_css_class("suggested-action");
+    actions.append(&import_action);
+    let replace_action = existing_revision.filter(|_| collision).map(|_| {
+        let button = Button::with_label(&gettext("Replace existing"));
+        button.add_css_class("destructive-action");
+        actions.append(&button);
+        button
+    });
+    content.append(&actions);
+    window.set_child(Some(&content));
+
+    let base_command = json!({
+        "type": "commit-profile-code",
+        "code": code
+    });
+
+    {
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let parent = parent.clone();
+        let workspace = workspace.clone();
+        let window_for_import = window.clone();
+        let actions_for_import = actions.clone();
+        let result_status = result_status.clone();
+        let command = base_command.clone();
+        let target = target.clone();
+        import_action.connect_clicked(move |_| {
+            let resolution = if collision {
+                let nonce = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                json!({"type": "keep-both", "new_id": format!("imported-{nonce}")})
+            } else {
+                json!({"type": "use-archive-id"})
+            };
+            commit_profile_import(
+                &parent,
+                &manager,
+                &list,
+                &status,
+                &workspace,
+                &window_for_import,
+                &actions_for_import,
+                &result_status,
+                command.clone(),
+                target.clone(),
+                resolution,
+            );
+        });
+    }
+
+    if let (Some(revision), Some(replace_action)) = (existing_revision, replace_action) {
+        let manager = manager.clone();
+        let list = list.clone();
+        let status = status.clone();
+        let parent = parent.clone();
+        let workspace = workspace.clone();
+        let actions = actions.clone();
+        let result_status = result_status.clone();
+        let command = base_command;
+        let profile_name = name;
+        let window_for_replace = window.clone();
+        replace_action.connect_clicked(move |_| {
+            let manager = manager.clone();
+            let list = list.clone();
+            let status = status.clone();
+            let command = command.clone();
+            let commit_parent = parent.clone();
+            let workspace = workspace.clone();
+            let window_for_confirm = window_for_replace.clone();
+            let actions = actions.clone();
+            let result_status = result_status.clone();
+            let target = target.clone();
+            let revision_text = revision.to_string();
+            let confirmation = interpolate(
+                gettext(
+                    "Replace the existing profile at revision {revision} with this share code?",
+                ),
+                &[("revision", &revision_text)],
+            );
+            confirm_action_with_cancel(
+                &window_for_replace,
+                &interpolate(gettext("Replace {name}?"), &[("name", &profile_name)]),
+                &confirmation,
+                &gettext("Replace existing"),
+                move || {
+                    commit_profile_import(
+                        &commit_parent,
+                        &manager,
+                        &list,
+                        &status,
+                        &workspace,
+                        &window_for_confirm,
+                        &actions,
+                        &result_status,
+                        command,
+                        target,
+                        json!({"type": "replace-existing", "expected_revision": revision}),
+                    );
+                },
+                || {},
+            );
+        });
+    }
+
+    let window_for_cancel = window.clone();
+    cancel.connect_clicked(move |_| window_for_cancel.close());
+    window.present();
 }
 
 pub(crate) fn render_import_review(
@@ -171,7 +415,7 @@ pub(crate) fn render_import_review(
         .and_then(|value| serde_json::to_string_pretty(&value).ok())
         .unwrap_or_else(|| raw.to_owned());
     if let Some(packages) = preview.get("packages") {
-        let contents = json!({"packages":packages,"total_bytes":preview["total_bytes"]});
+        let contents = json!({"packages": packages, "total_bytes": preview["total_bytes"]});
         formatted_archive = format!(
             "{}\n{}\n{}",
             gettext("Only import packages from a source you trust."),
@@ -278,7 +522,9 @@ pub(crate) fn render_import_review(
             let result_status = result_status_for_replace.clone();
             let revision_text = revision.to_string();
             let confirmation = interpolate(
-                gettext("Replace the existing profile at revision {revision} with this inspected archive?"),
+                gettext(
+                    "Replace the existing profile at revision {revision} with this inspected archive?",
+                ),
                 &[("revision", &revision_text)],
             );
             let target_for_replace = target_for_replace.clone();

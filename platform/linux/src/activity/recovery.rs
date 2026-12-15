@@ -1,25 +1,52 @@
 use super::*;
 
+#[derive(Clone)]
+pub(crate) struct RecoveryContext {
+    pub(crate) manager: ManagerClient,
+    pub(crate) rows: GtkBox,
+    pub(crate) status: Label,
+    pub(crate) window: ApplicationWindow,
+    pub(crate) banner: adw::Banner,
+}
+
+impl RecoveryContext {
+    fn set_status(&self, message: &str) {
+        self.status.set_text(message);
+    }
+}
+
+pub(crate) fn update_recovery_banner(banner: &adw::Banner, count: usize) {
+    if count == 0 {
+        banner.set_revealed(false);
+        return;
+    }
+    let title = interpolate(
+        ngettext(
+            "{count} pending package recovery operation",
+            "{count} pending package recovery operations",
+            plural_count(count),
+        ),
+        &[("count", &count.to_string())],
+    );
+    banner.set_title(&title);
+    banner.set_revealed(true);
+}
+
 pub(crate) fn refresh_package_recovery(
-    manager: &ManagerClient,
-    rows: &GtkBox,
-    status: &Label,
-    window: &ApplicationWindow,
+    context: &RecoveryContext,
     completion_status: Option<String>,
 ) {
-    clear_recovery_rows(rows);
-    status.set_text(&gettext("Checking Waypoint's package store…"));
-    let manager = manager.clone();
-    let rows = rows.clone();
-    let status = status.clone();
-    let window = window.clone();
+    clear_recovery_rows(&context.rows);
+    context.set_status(&gettext("Checking package store…"));
+    let ctx = context.clone();
     start_recovery_request(
-        manager.clone(),
+        context.manager.clone(),
         json!({"type": "list-package-recovery"}),
-        status.clone(),
+        context.status.clone(),
         move |operations| {
             let Some(operations) = operations.as_array() else {
-                status.set_text(&gettext("Manager returned an invalid recovery list."));
+                update_recovery_banner(&ctx.banner, 0);
+                ctx.set_status(&gettext("Manager returned an invalid recovery list."));
                 return;
             };
             if operations.iter().any(|operation| {
@@ -29,23 +56,25 @@ pub(crate) fn refresh_package_recovery(
                     .is_none()
                     || operation.get("kind").and_then(Value::as_str).is_none()
             }) {
-                status.set_text(&gettext("Manager returned an invalid recovery list."));
+                update_recovery_banner(&ctx.banner, 0);
+                ctx.set_status(&gettext("Manager returned an invalid recovery list."));
                 return;
             }
+            update_recovery_banner(&ctx.banner, operations.len());
             if operations.is_empty() {
-                rows.append(
-                    &Label::builder()
-                        .label(gettext("No incomplete package-store operations."))
-                        .wrap(true)
-                        .xalign(0.0)
-                        .build(),
-                );
-                status.set_text(
-                    &completion_status.unwrap_or_else(|| gettext("Recovery check complete.")),
-                );
+                let empty = Label::builder()
+                    .label(gettext("No incomplete package-store operations."))
+                    .wrap(true)
+                    .xalign(0.0)
+                    .build();
+                empty.add_css_class("dimmed");
+                ctx.rows.append(&empty);
+                let done_message =
+                    completion_status.unwrap_or_else(|| gettext("No pending recovery."));
+                ctx.status.set_text(&done_message);
                 return;
             }
-            clear_recovery_rows(&rows);
+            clear_recovery_rows(&ctx.rows);
             for operation in operations {
                 let operation_id = operation
                     .get("operation_id")
@@ -65,10 +94,8 @@ pub(crate) fn refresh_package_recovery(
                     &[("kind", &kind_label), ("id", operation_id)],
                 );
                 let row = GtkBox::new(Orientation::Horizontal, 8);
-                row.add_css_class("card");
-                row.add_css_class("waypoint-card");
-                row.set_margin_top(3);
-                row.set_margin_bottom(3);
+                row.set_margin_top(4);
+                row.set_margin_bottom(4);
                 let label = Label::builder()
                     .label(label_text)
                     .hexpand(true)
@@ -76,31 +103,25 @@ pub(crate) fn refresh_package_recovery(
                     .xalign(0.0)
                     .build();
                 let review = Button::with_label(&gettext("Review"));
+                review.set_valign(gtk::Align::Center);
                 review.set_tooltip_text(Some(&gettext(
                     "Inspect owned files and available recovery actions.",
                 )));
-                let manager_for_review = manager.clone();
-                let rows_for_review = rows.clone();
-                let status_for_review = status.clone();
-                let window_for_review = window.clone();
+                let ctx_for_review = ctx.clone();
                 let operation_id = operation_id.to_owned();
                 review.connect_clicked(move |_| {
-                    review_package_recovery(
-                        &manager_for_review,
-                        &window_for_review,
-                        &rows_for_review,
-                        &status_for_review,
-                        &operation_id,
-                    );
+                    review_package_recovery(&ctx_for_review, &operation_id);
                 });
                 row.append(&label);
                 row.append(&review);
-                rows.append(&row);
+                ctx.rows.append(&row);
             }
-            status.set_text(&completion_status.unwrap_or_else(|| {
+            ctx.status.set_text(&completion_status.unwrap_or_else(|| {
                 interpolate(
-                    gettext(
-                        "Found {count} incomplete package-store operation(s). Review before recovery.",
+                    ngettext(
+                        "{count} pending recovery item.",
+                        "{count} pending recovery items.",
+                        plural_count(operations.len()),
                     ),
                     &[("count", &operations.len().to_string())],
                 )
@@ -115,23 +136,14 @@ fn clear_recovery_rows(rows: &GtkBox) {
     }
 }
 
-fn review_package_recovery(
-    manager: &ManagerClient,
-    window: &ApplicationWindow,
-    rows: &GtkBox,
-    status: &Label,
-    operation_id: &str,
-) {
-    status.set_text(&gettext("Verifying the selected recovery operation…"));
-    let manager = manager.clone();
-    let window = window.clone();
-    let rows = rows.clone();
-    let status = status.clone();
+fn review_package_recovery(context: &RecoveryContext, operation_id: &str) {
+    context.set_status(&gettext("Verifying the selected recovery operation…"));
+    let ctx = context.clone();
     let operation_id = operation_id.to_owned();
     start_recovery_request(
-        manager.clone(),
+        context.manager.clone(),
         json!({"type": "preview-package-recovery", "operation_id": operation_id}),
-        status.clone(),
+        context.status.clone(),
         move |preview| {
             let unknown = gettext("Unknown");
             let kind = preview
@@ -245,18 +257,15 @@ fn review_package_recovery(
             } else {
                 gettext("Close")
             };
-            let manager_for_action = manager.clone();
-            let rows_for_action = rows.clone();
-            let status_for_action = status.clone();
-            let window_for_action = window.clone();
             let command_type = if is_uninstall {
                 "restore-package-recovery"
             } else {
                 "discard-package-recovery"
             };
+            let ctx_for_confirm = ctx.clone();
             let operation_id_for_action = operation_id.clone();
             confirm_action(
-                &window,
+                &ctx.window,
                 &gettext("Review package-store recovery"),
                 &detail,
                 &action,
@@ -264,25 +273,22 @@ fn review_package_recovery(
                     if is_uninstall && !can_restore {
                         return;
                     }
-                    status_for_action.set_text(&gettext("Applying the reviewed recovery action…"));
-                    let manager_for_refresh = manager_for_action.clone();
-                    let rows_for_refresh = rows_for_action.clone();
-                    let status_for_refresh = status_for_action.clone();
-                    let window_for_refresh = window_for_action.clone();
+                    ctx_for_confirm
+                        .status
+                        .set_text(&gettext("Applying the reviewed recovery action…"));
+                    let ctx_for_refresh = ctx_for_confirm.clone();
                     start_recovery_request(
-                        manager_for_action,
-                        json!({"type": command_type, "operation_id": operation_id_for_action, "confirmed": true}),
-                        status_for_action.clone(),
+                        ctx_for_confirm.manager.clone(),
+                        json!({
+                            "type": command_type,
+                            "operation_id": operation_id_for_action,
+                            "confirmed": true
+                        }),
+                        ctx_for_confirm.status.clone(),
                         move |_| {
                             let message = gettext("Recovery action completed.");
-                            status_for_refresh.set_text(&message);
-                            refresh_package_recovery(
-                                &manager_for_refresh,
-                                &rows_for_refresh,
-                                &status_for_refresh,
-                                &window_for_refresh,
-                                Some(message),
-                            );
+                            ctx_for_refresh.status.set_text(&message);
+                            refresh_package_recovery(&ctx_for_refresh, Some(message));
                         },
                     );
                 },

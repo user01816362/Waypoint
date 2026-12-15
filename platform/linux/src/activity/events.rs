@@ -45,13 +45,13 @@ fn render_recent_activity(
         return;
     };
     if events.is_empty() {
-        rows.append(
-            &Label::builder()
-                .label(gettext("No activity has been recorded yet."))
-                .wrap(true)
-                .xalign(0.0)
-                .build(),
-        );
+        let empty = Label::builder()
+            .label(gettext("No activity recorded yet."))
+            .wrap(true)
+            .xalign(0.0)
+            .build();
+        empty.add_css_class("dimmed");
+        rows.append(&empty);
         return;
     }
     for event in events {
@@ -75,25 +75,23 @@ fn render_recent_activity(
             .map(activity_level_label)
             .unwrap_or_else(|| gettext("Information"));
 
-        let row = GtkBox::new(Orientation::Vertical, 4);
-        row.add_css_class("card");
-        row.add_css_class("waypoint-card");
+        let row = GtkBox::new(Orientation::Vertical, 2);
         row.set_margin_top(4);
         row.set_margin_bottom(4);
-        row.append(
-            &Label::builder()
-                .label(format!("{timestamp} · {}", activity_title(code)))
-                .wrap(true)
-                .xalign(0.0)
-                .build(),
-        );
-        row.append(
-            &Label::builder()
-                .label(format!("{component} · {level}"))
-                .wrap(true)
-                .xalign(0.0)
-                .build(),
-        );
+        let headline = Label::builder()
+            .label(format!("{timestamp} · {}", activity_title(code)))
+            .wrap(true)
+            .xalign(0.0)
+            .build();
+        let meta = Label::builder()
+            .label(format!("{component} · {level}"))
+            .wrap(true)
+            .xalign(0.0)
+            .build();
+        meta.add_css_class("dimmed");
+        meta.add_css_class("caption");
+        row.append(&headline);
+        row.append(&meta);
         rows.append(&row);
     }
 }

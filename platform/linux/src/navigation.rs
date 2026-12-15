@@ -6,18 +6,23 @@ pub(super) fn register_navigation_actions(
     stack: &ViewStack,
     split_view: &NavigationSplitView,
     navigation_enabled: &Rc<Cell<bool>>,
+    open_diagnostics: &OpenDiagnosticsAction,
 ) {
     for (action_name, page_name) in NAVIGATION_SHORTCUT_ACTIONS {
         let action = gtk::gio::SimpleAction::new(action_name, None);
         let stack = stack.clone();
         let split_view = split_view.clone();
         let navigation_enabled = Rc::clone(navigation_enabled);
+        let open_diagnostics = open_diagnostics.clone();
         action.connect_activate(move |_, _| {
             if !navigation_enabled.get() {
                 return;
             }
             stack.set_visible_child_name(page_name);
             split_view.set_show_content(true);
+            if action_name == "open-activity" {
+                open_diagnostics.trigger();
+            }
         });
         window.add_action(&action);
         application.set_accels_for_action(&format!("win.{action_name}"), &[]);
@@ -63,7 +68,7 @@ pub(super) fn navigation_shortcut_title(action: &str) -> String {
         "open-profiles" => gettext("Profiles"),
         "open-mods" => gettext("Mods"),
         "open-configuration" => gettext("Configuration"),
-        "open-activity" => gettext("Activity"),
+        "open-activity" => gettext("Diagnostics & recovery"),
         "open-settings" => gettext("Settings"),
         _ => action.to_owned(),
     }
@@ -193,6 +198,7 @@ mod tests {
             .unwrap();
         let (window, stack) = build_window(&application);
         assert_eq!(stack.visible_child_name().as_deref(), Some("library"));
+        assert!(stack.child_by_name("activity").is_none());
         for (action, page) in NAVIGATION_SHORTCUT_ACTIONS.iter().rev().copied() {
             window
                 .lookup_action(action)

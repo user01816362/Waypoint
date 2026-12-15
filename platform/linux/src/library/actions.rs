@@ -25,11 +25,7 @@ pub(super) fn confirm_remove_installation(
     let status = status.clone();
     let refresh_button = refresh_button.clone();
     gtk::glib::MainContext::default().spawn_local(async move {
-        let confirmed = dialog
-            .choose_future(Some(&parent))
-            .await
-            .ok()
-            == Some(1);
+        let confirmed = dialog.choose_future(Some(&parent)).await.ok() == Some(1);
         if !confirmed {
             return;
         }
@@ -52,31 +48,32 @@ pub(super) fn confirm_remove_installation(
             move |result| {
                 remove_button_for_result.set_sensitive(true);
                 match result {
-                Ok(response)
-                    if response.get("installation_id").and_then(Value::as_str)
-                        == Some(expected_installation_id.as_str())
-                        && response.get("removed").and_then(Value::as_bool) == Some(true)
-                        && response.get("game_files_modified").and_then(Value::as_bool) == Some(false) =>
-                {
-                    let message = gettext(
-                        "The installation was removed from the library. Game files were not modified.",
-                    );
-                    status_for_result.set_text(&message);
-                    refresh_installations(
-                        &manager_for_render,
-                        &rows_for_render,
-                        &status_for_result,
-                        &button_for_render,
-                        Some(message),
-                    );
-                }
-                Ok(_) => status_for_result.set_text(&gettext(
-                    "The manager returned an unexpected removal result; refresh the library to verify its state.",
-                )),
-                Err(error) => status_for_result.set_text(&format_message(
-                    gettext("Could not remove this library entry: {detail}"),
-                    &error,
-                )),
+                    Ok(response)
+                        if response.get("installation_id").and_then(Value::as_str)
+                            == Some(expected_installation_id.as_str())
+                            && response.get("removed").and_then(Value::as_bool) == Some(true)
+                            && response.get("game_files_modified").and_then(Value::as_bool)
+                                == Some(false) =>
+                    {
+                        let message = gettext(
+                            "The installation was removed from the library. Game files were not modified.",
+                        );
+                        status_for_result.set_text(&message);
+                        refresh_installations(
+                            &manager_for_render,
+                            &rows_for_render,
+                            &status_for_result,
+                            &button_for_render,
+                            Some(message),
+                        );
+                    }
+                    Ok(_) => status_for_result.set_text(&gettext(
+                        "The manager returned an unexpected removal result; refresh the library to verify its state.",
+                    )),
+                    Err(error) => status_for_result.set_text(&format_message(
+                        gettext("Could not remove this library entry: {detail}"),
+                        &error,
+                    )),
                 }
             },
         );

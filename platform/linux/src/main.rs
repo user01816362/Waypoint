@@ -7,7 +7,9 @@ mod settings;
 
 use activity::events::format_activity_timestamp;
 use activity::events::refresh_recent_activity;
-use activity::page::add_activity_page;
+use activity::page::attach_header_downloads;
+use activity::page::build_diagnostics_section;
+use activity::recovery::RecoveryContext;
 use activity::recovery::refresh_package_recovery;
 use dialogs::ask_profile_name;
 use dialogs::build_alert_dialog;
@@ -27,6 +29,7 @@ use navigation::update_navigation_accelerators;
 use profiles::history::show_profile_history;
 use profiles::import_review::read_profile_archive;
 use profiles::import_review::render_import_review;
+use profiles::import_review::render_share_code_review;
 use profiles::import_review::show_import_review;
 use profiles::page::add_profiles_page;
 use profiles::page::refresh_profiles;
@@ -36,8 +39,10 @@ use profiles::scope::confirm_profile_scope_change;
 use profiles::scope::submit_profile_change;
 use profiles::sync::choose_profile_sync_folder;
 use profiles::transfer::choose_bundle_packages;
+use profiles::transfer::copy_profile_share_code;
 use profiles::transfer::export_profile;
 use profiles::transfer::import_profile;
+use profiles::transfer::import_profile_code;
 use settings::page::add_settings_page;
 use settings::staging::confirm_app_update_stage;
 use settings::staging::render_staged_update;
@@ -87,6 +92,12 @@ const APP_CSS: &str = "
 .waypoint-card {
     padding: 16px;
 }
+.waypoint-game-card {
+    padding: 14px;
+}
+.waypoint-mod-row {
+    padding: 8px 12px;
+}
 .waypoint-card-active {
     outline-style: solid;
     outline-width: 2px;
@@ -107,23 +118,29 @@ const APP_CSS: &str = "
     font-size: 0.85em;
     background-color: var(--card-shade-color);
 }
+.waypoint-bulk-bar {
+    padding: 8px 12px;
+    border-radius: 10px;
+    background-color: var(--card-shade-color);
+}
 ";
 const NAVIGATION_SHORTCUT_ACTIONS: [(&str, &str); 6] = [
     ("open-library", "library"),
-    ("open-profiles", "profiles"),
     ("open-mods", "mods"),
+    ("open-profiles", "profiles"),
     ("open-configuration", "configuration"),
-    ("open-activity", "activity"),
+    ("open-activity", "settings"),
     ("open-settings", "settings"),
 ];
 
-type OpenModsCallback = Rc<dyn Fn()>;
+type ActionCallback = Rc<dyn Fn()>;
+type ConfigCallback = Rc<dyn Fn(String)>;
 
 #[derive(Clone, Default)]
-pub(crate) struct OpenModsAction(Rc<RefCell<Option<OpenModsCallback>>>);
+pub(crate) struct OpenModsAction(Rc<RefCell<Option<ActionCallback>>>);
 
 impl OpenModsAction {
-    fn set(&self, action: Rc<dyn Fn()>) {
+    fn set(&self, action: ActionCallback) {
         *self.0.borrow_mut() = Some(action);
     }
 
@@ -134,11 +151,42 @@ impl OpenModsAction {
     }
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct OpenDiagnosticsAction(Rc<RefCell<Option<ActionCallback>>>);
+
+impl OpenDiagnosticsAction {
+    fn set(&self, action: ActionCallback) {
+        *self.0.borrow_mut() = Some(action);
+    }
+
+    pub(crate) fn trigger(&self) {
+        if let Some(action) = self.0.borrow().as_ref() {
+            action();
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct OpenConfigAction(Rc<RefCell<Option<ConfigCallback>>>);
+
+impl OpenConfigAction {
+    fn set(&self, action: ConfigCallback) {
+        *self.0.borrow_mut() = Some(action);
+    }
+
+    pub(crate) fn trigger(&self, package_id: String) {
+        if let Some(action) = self.0.borrow().as_ref() {
+            action(package_id);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct WorkspaceContext {
     title: adw::WindowTitle,
     game: Rc<RefCell<Option<String>>>,
     profile: Rc<RefCell<Option<String>>>,
+    listeners: Rc<RefCell<Vec<ActionCallback>>>,
 }
 
 impl WorkspaceContext {
@@ -147,6 +195,7 @@ impl WorkspaceContext {
             title,
             game: Rc::new(RefCell::new(None)),
             profile: Rc::new(RefCell::new(None)),
+            listeners: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
@@ -157,11 +206,32 @@ impl WorkspaceContext {
     pub(crate) fn set_game(&self, game: Option<String>) {
         *self.game.borrow_mut() = game;
         self.refresh_subtitle();
+        self.notify();
     }
 
     pub(crate) fn set_profile(&self, profile: Option<String>) {
         *self.profile.borrow_mut() = profile;
         self.refresh_subtitle();
+        self.notify();
+    }
+
+    pub(crate) fn game_name(&self) -> Option<String> {
+        self.game.borrow().clone()
+    }
+
+    pub(crate) fn profile_name(&self) -> Option<String> {
+        self.profile.borrow().clone()
+    }
+
+    pub(crate) fn on_change(&self, callback: ActionCallback) {
+        self.listeners.borrow_mut().push(callback);
+    }
+
+    fn notify(&self) {
+        let callbacks = self.listeners.borrow().clone();
+        for callback in callbacks {
+            callback();
+        }
     }
 
     fn refresh_subtitle(&self) {
@@ -267,8 +337,8 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
     let window = ApplicationWindow::builder()
         .application(application)
         .title("Waypoint")
-        .default_width(1180)
-        .default_height(760)
+        .default_width(1220)
+        .default_height(780)
         .build();
 
     let stack = ViewStack::builder().hexpand(true).vexpand(true).build();
@@ -292,6 +362,13 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
     let header_title = adw::WindowTitle::new(&gettext("Library"), "");
     header.set_title_widget(Some(&header_title));
     let workspace = WorkspaceContext::new(header_title);
+
+    let manager = data_directory().and_then(|path| {
+        ManagerClient::open(path)
+            .map(|client| client.localized(errors::message))
+            .map_err(|_| errors::message("manager_busy"))
+    });
+
     let profiles = Button::from_icon_name("avatar-default-symbolic");
     let profiles_label = gettext("Manage profiles");
     profiles.set_tooltip_text(Some(&profiles_label));
@@ -303,7 +380,15 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
         }
     });
     header.pack_end(&profiles);
+    attach_header_downloads(&header, manager.as_ref().ok().cloned());
     content_toolbar.add_top_bar(&header);
+
+    let recovery_banner = adw::Banner::new("");
+    recovery_banner.set_use_markup(false);
+    recovery_banner.set_button_label(Some(&gettext("Review Recovery")));
+    recovery_banner.set_revealed(false);
+    content_toolbar.add_top_bar(&recovery_banner);
+
     content_toolbar.set_content(Some(&stack));
     let content_page = NavigationPage::builder()
         .title(gettext("Library"))
@@ -315,8 +400,8 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
         .sidebar(&sidebar_page)
         .content(&content_page)
         .min_sidebar_width(180.0)
-        .max_sidebar_width(280.0)
-        .sidebar_width_fraction(0.23)
+        .max_sidebar_width(260.0)
+        .sidebar_width_fraction(0.20)
         .build();
     let narrow_layout = Breakpoint::new(
         BreakpointCondition::parse("max-width: 620sp")
@@ -342,13 +427,24 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
     });
     split_view.set_show_content(true);
 
-    let manager = data_directory().and_then(|path| {
-        ManagerClient::open(path)
-            .map(|client| client.localized(errors::message))
-            .map_err(|_| errors::message("manager_busy"))
-    });
     let navigation_enabled = Rc::new(Cell::new(true));
     let open_mods_action = OpenModsAction::default();
+    let open_config_action = OpenConfigAction::default();
+    let open_diagnostics_action = OpenDiagnosticsAction::default();
+
+    let banner_stack = stack.downgrade();
+    let banner_split = split_view.downgrade();
+    let banner_open_diagnostics = open_diagnostics_action.clone();
+    recovery_banner.connect_button_clicked(move |_| {
+        if let Some(stack) = banner_stack.upgrade() {
+            stack.set_visible_child_name("settings");
+        }
+        if let Some(split_view) = banner_split.upgrade() {
+            split_view.set_show_content(true);
+        }
+        banner_open_diagnostics.trigger();
+    });
+
     library::add_library_page(
         &stack,
         manager.clone(),
@@ -356,24 +452,33 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
         workspace.clone(),
         open_mods_action.clone(),
     );
-    add_profiles_page(&stack, manager.clone(), &window, workspace.clone());
-    let open_mods =
-        catalogs::add_catalogs_page(&stack, manager.clone(), &window, workspace.clone());
+    let open_mods = catalogs::add_catalogs_page(
+        &stack,
+        manager.clone(),
+        &window,
+        workspace.clone(),
+        open_config_action.clone(),
+    );
     open_mods_action.set(open_mods);
-    configuration::add_configuration_page(
+    add_profiles_page(&stack, manager.clone(), &window, workspace.clone());
+    let open_config = configuration::add_configuration_page(
         &stack,
         manager.clone(),
         &window,
         Rc::clone(&navigation_enabled),
     );
-    add_activity_page(&stack, manager.clone(), &window);
-    add_settings_page(&stack, manager.clone(), &window, application);
+    open_config_action.set(open_config);
+    let open_diagnostics =
+        add_settings_page(&stack, manager, &window, application, recovery_banner);
+    open_diagnostics_action.set(open_diagnostics);
+
     register_navigation_actions(
         application,
         &window,
         &stack,
         &split_view,
         &navigation_enabled,
+        &open_diagnostics_action,
     );
     stack.set_visible_child_name("library");
     synchronize_navigation_state(&stack, &content_page, &split_view, &workspace);
@@ -393,7 +498,6 @@ fn synchronize_navigation_state(
         Some("profiles") => gettext("Profiles"),
         Some("mods") => gettext("Mods"),
         Some("configuration") => gettext("Configuration"),
-        Some("activity") => gettext("Activity"),
         Some("settings") => gettext("Settings"),
         _ => gettext("Library"),
     };
@@ -533,28 +637,31 @@ fn write_user_file_atomically(path: &std::path::Path, contents: &[u8]) -> std::i
 
 fn page_content(title: impl AsRef<str>, subtitle: impl AsRef<str>) -> GtkBox {
     let content = GtkBox::new(Orientation::Vertical, 16);
-    content.set_margin_top(28);
-    content.set_margin_bottom(28);
-    content.set_margin_start(32);
-    content.set_margin_end(32);
+    content.set_margin_top(24);
+    content.set_margin_bottom(24);
+    content.set_margin_start(28);
+    content.set_margin_end(28);
     let heading = Label::builder().label(title.as_ref()).xalign(0.0).build();
     heading.add_css_class("title-1");
-    let description = Label::builder()
-        .label(subtitle.as_ref())
-        .wrap(true)
-        .xalign(0.0)
-        .build();
-    description.add_css_class("dimmed");
     content.append(&heading);
-    content.append(&description);
+    if !subtitle.as_ref().is_empty() {
+        let description = Label::builder()
+            .label(subtitle.as_ref())
+            .wrap(true)
+            .xalign(0.0)
+            .build();
+        description.add_css_class("dimmed");
+        content.append(&description);
+    }
     content
 }
 
 fn data_directory() -> Result<PathBuf, String> {
-    if let Some(path) = env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
-        if path.is_absolute() {
-            return Ok(path.join("waypoint"));
-        }
+    if let Some(path) = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        return Ok(path.join("waypoint"));
     }
     let home = env::var_os("HOME").map(PathBuf::from).ok_or_else(|| {
         gettext("Cannot locate the user data directory. Set HOME or XDG_DATA_HOME.")
