@@ -140,7 +140,11 @@ while IFS= read -r library_path; do
   fi
   [[ -n "$owner" ]] || fail "could not map an application runtime library to an Ubuntu package: $library_path"
   package="${owner%%:*}"
-  [[ "$package" == "libc6" ]] && continue
+  case "$package" in
+    libc6|libgcc-s1|libstdc++*|libgl1|libgl1-mesa-*|libglx0|libglx-mesa*|libglvnd0|libgles2|libglapi-mesa|libglu1-mesa|libegl*|libvulkan*|libdrm*|libgbm*|libwayland-*|libx11-*|libxcb*|mesa-*)
+      continue
+      ;;
+  esac
   [[ "$package" =~ ^[a-z0-9][a-z0-9.+-]*$ ]] || fail "unexpected runtime package name from dpkg-query: $package"
   printf '%s\n' "$package" >> "$dependency_packages"
 done < <(ldd "$binary" | awk '$2 == "=>" && $3 ~ /^\// { print $3 } $1 ~ /^\// { print $1 }')
@@ -157,13 +161,13 @@ grep -qx 'hicolor-icon-theme' "$dependency_packages" \
 sort -u "$dependency_packages" -o "$dependency_packages"
 
 # Stage runtime files from the same signed Ubuntu packages used for linking.
-# Avoid a second package resolver and keep libc supplied by the host.
+# Avoid a second package resolver and keep host libc, compiler, display, and GPU drivers on the host.
 runtime_files="$temp_dir/runtime-files.txt"
 while IFS= read -r package; do
   dpkg-query -L "$package" > "$temp_dir/package-files.txt" || fail "missing runtime package: $package"
   while IFS= read -r path; do
     case "$path" in
-      /usr/lib/*|/usr/share/glib-2.0/schemas/*|/usr/share/icons/*|/usr/share/gtk-4.0/*|/usr/share/locale/*|/usr/share/doc/*/copyright)
+      /usr/lib/*|/usr/share/glib-2.0/schemas/*|/usr/share/icons/*|/usr/share/gtk-4.0/*|/usr/share/doc/*/copyright)
         if [[ -f "$path" || -L "$path" ]]; then
           printf '%s\n' "${path#/}"
         fi

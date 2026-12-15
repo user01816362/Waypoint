@@ -23,7 +23,7 @@ commit_sha="${WAYPOINT_COMMIT_SHA:-}"
 [[ -n "$output_dir" ]] || fail "WAYPOINT_OUTPUT_DIR is required"
 [[ "$commit_sha" =~ ^[0-9a-fA-F]{40}$ ]] || fail "WAYPOINT_COMMIT_SHA must be a full 40-character commit SHA"
 
-for tool in diskutil ditto plutil python3 swift lipo otool install_name_tool install awk sed; do
+for tool in codesign diskutil ditto plutil python3 swift lipo otool install_name_tool install awk sed; do
   require_command "$tool"
 done
 [[ -x /usr/libexec/PlistBuddy ]] || fail "Apple PlistBuddy is unavailable"
@@ -109,6 +109,7 @@ if [[ -n "$core_reference" ]]; then
   if ! otool -l "$contents/MacOS/Waypoint" | grep -Fq '@executable_path/../Frameworks'; then
     install_name_tool -add_rpath '@executable_path/../Frameworks' "$contents/MacOS/Waypoint"
   fi
+  codesign --force --sign - "$contents/Frameworks/libwaypoint_desktop_ffi.dylib"
 fi
 
 plist="$contents/Info.plist"
@@ -137,6 +138,9 @@ plutil -lint "$plist" >/dev/null
 
 lipo -verify_arch arm64 "$contents/MacOS/Waypoint" >/dev/null 2>&1 \
   || fail "the existing SwiftUI executable is not an arm64 binary"
+
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
 
 final_zip="$output_dir/Waypoint-macos-arm64.zip"
 ditto -c -k --keepParent "$app" "$final_zip"

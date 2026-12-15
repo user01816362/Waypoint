@@ -66,6 +66,7 @@ def load_manifest(require_runtime_support: bool = True) -> dict:
             fail(f"cell {index} references undeclared platform {cell['release_platform']}")
         identity = tuple(cell[field] for field in (
             "release_platform", "game_id", "game_build", "os_version", "cpu", "runtime", "loader",
+            "adapter_version", "graphics_api", "launch_route", "menu_route",
             "execution_environment", "process_namespace",
         ))
         if identity in identities:

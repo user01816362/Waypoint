@@ -459,36 +459,48 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'platform/windows/Package.appxmanifest'
-          [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
-          $identity = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Identity']")
-          if ($null -eq $identity) { throw 'Package.appxmanifest has no Identity element.' }
-          $version = [regex]::Match((Get-Content -LiteralPath 'Cargo.toml' -Raw), '(?ms)^\[workspace\.package\]\s*$(.*?)(?=^\[|\z)')
-          if (-not $version.Success) { throw 'Cargo.toml has no workspace package version.' }
-          $versionMatch = [regex]::Match($version.Groups[1].Value, '(?m)^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"\s*$')
-          if (-not $versionMatch.Success) { throw 'Windows package requires a numeric semantic workspace version.' }
-          $identity.SetAttribute('Publisher', 'OID.2.25.311729368913984317654407730594956997722=1')
-          $identity.SetAttribute('Version', "$($versionMatch.Groups[1].Value).$($versionMatch.Groups[2].Value).$($versionMatch.Groups[3].Value).0")
-          $manifest.Save($manifestPath)
-          $rustLibrary = Join-Path $env:GITHUB_WORKSPACE "target/${{ matrix.target }}/release/waypoint_desktop_ffi.dll"
-          if (-not (Test-Path -LiteralPath $rustLibrary -PathType Leaf)) { throw "Target-matched Rust core library is missing: $rustLibrary" }
-          $packageDirectory = Join-Path $env:GITHUB_WORKSPACE 'dist/windows-msix'
-          if (Test-Path -LiteralPath $packageDirectory) { Remove-Item -LiteralPath $packageDirectory -Recurse -Force }
-          New-Item -ItemType Directory -Path $packageDirectory | Out-Null
-          msbuild platform/windows/WaypointWindows.vcxproj /m /restore `
-            /p:WindowsTargetPlatformVersion=10.0.28000.0 `
-            /p:WindowsTargetPlatformMinVersion=10.0.26300.0 `
-            /p:Configuration=Release /p:Platform=x64 `
-            /p:WindowsPackageType=MSIX /p:AppxPackage=true `
-            /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true `
-            /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxBundle=Never `
-            "/p:AppxPackageDir=$packageDirectory\" `
-            /p:WindowsAppSDKSelfContained=true `
-            "/p:WaypointRustLibrary=$rustLibrary"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $originalManifest = [System.IO.File]::ReadAllBytes($manifestPath)
+          $msbuildExitCode = 0
+          try {
+            [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
+            $identity = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Identity']")
+            if ($null -eq $identity) { throw 'Package.appxmanifest has no Identity element.' }
+            $version = [regex]::Match((Get-Content -LiteralPath 'Cargo.toml' -Raw), '(?ms)^\[workspace\.package\]\s*$(.*?)(?=^\[|\z)')
+            if (-not $version.Success) { throw 'Cargo.toml has no workspace package version.' }
+            $versionMatch = [regex]::Match($version.Groups[1].Value, '(?m)^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"\s*$')
+            if (-not $versionMatch.Success) { throw 'Windows package requires a numeric semantic workspace version.' }
+            $identity.SetAttribute('Publisher', 'OID.2.25.311729368913984317654407730594956997722=1')
+            $identity.SetAttribute('Version', "$($versionMatch.Groups[1].Value).$($versionMatch.Groups[2].Value).$($versionMatch.Groups[3].Value).0")
+            $manifest.Save($manifestPath)
+            $rustLibrary = [IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE "target\${{ matrix.target }}\release\waypoint_desktop_ffi.dll"))
+            if (-not (Test-Path -LiteralPath $rustLibrary -PathType Leaf)) { throw "Target-matched Rust core library is missing: $rustLibrary" }
+            $packageDirectory = [IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE 'dist\windows-msix'))
+            $msixOutDir = [IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE 'dist\windows-msix-build'))
+            $msixIntDir = [IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE 'dist\windows-msix-obj'))
+            foreach ($dir in @($packageDirectory, $msixOutDir, $msixIntDir)) {
+              if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+              New-Item -ItemType Directory -Path $dir | Out-Null
+            }
+            msbuild platform/windows/WaypointWindows.vcxproj /m /restore `
+              /p:WindowsTargetPlatformVersion=10.0.28000.0 `
+              /p:WindowsTargetPlatformMinVersion=10.0.26300.0 `
+              /p:Configuration=Release /p:Platform=x64 `
+              /p:WindowsPackageType=MSIX /p:AppxPackage=true `
+              /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true `
+              /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxBundle=Never `
+              "/p:OutDir=$msixOutDir\" `
+              "/p:IntDir=$msixIntDir\" `
+              "/p:AppxPackageDir=$packageDirectory\" `
+              /p:WindowsAppSDKSelfContained=true `
+              "/p:WaypointRustLibrary=$rustLibrary"
+            $msbuildExitCode = $LASTEXITCODE
+          } finally {
+            [System.IO.File]::WriteAllBytes($manifestPath, $originalManifest)
+          }
+          if ($msbuildExitCode -ne 0) { exit $msbuildExitCode }
           $msixFiles = @(Get-ChildItem -LiteralPath $packageDirectory -Filter '*.msix' -File -Recurse)
           if ($msixFiles.Count -ne 1) { throw "Expected one unsigned MSIX under $packageDirectory; found $($msixFiles.Count)." }
           "WAYPOINT_WINDOWS_MSIX=$($msixFiles[0].FullName)" >> $env:GITHUB_ENV
-          "WAYPOINT_WINDOWS_BUILD_DIR=$(Join-Path $env:GITHUB_WORKSPACE 'platform/windows/x64/Release/WaypointWindows')" >> $env:GITHUB_ENV
       - name: Package unsigned Linux build
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         env:

@@ -31,7 +31,21 @@ try:
     assert set(target_platforms) == set(platforms) and len(target_platforms) == len(set(target_platforms))
     allowed_status = {"source-reviewed", "build-verified", "runtime-verified", "unsupported"}
     allowed_environment = {"native", "proton", "wine"}
-    identity_fields = ("release_platform", "game_id", "game_build", "os_version", "cpu", "runtime", "loader", "execution_environment", "process_namespace")
+    identity_fields = (
+        "release_platform",
+        "game_id",
+        "game_build",
+        "os_version",
+        "cpu",
+        "runtime",
+        "loader",
+        "adapter_version",
+        "graphics_api",
+        "launch_route",
+        "menu_route",
+        "execution_environment",
+        "process_namespace",
+    )
     identities = set()
     required_fields = ("release_platform", "game_id", "game_build", "os_version", "cpu", "runtime", "loader", "adapter_version", "graphics_api", "launch_route", "menu_route", "execution_environment", "process_namespace", "status", "verified_on", "evidence_ref")
     for cell in cells:
