@@ -9,7 +9,17 @@ impl PackageStore {
         let mut operations = Vec::new();
         for entry in fs::read_dir(staging)? {
             let entry = entry?;
-            let metadata = fs::symlink_metadata(entry.path())?;
+            let metadata = match fs::symlink_metadata(entry.path()) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(PackageError::Io(error)),
+            };
+            if !metadata.file_type().is_symlink()
+                && metadata.is_file()
+                && is_benign_os_metadata_file(&entry.file_name())
+            {
+                continue;
+            }
             if metadata.file_type().is_symlink() || !metadata.is_dir() {
                 return Err(PackageError::InvalidStorePath);
             }
@@ -30,10 +40,27 @@ impl PackageStore {
     pub fn pending_operation_summaries(
         &self,
     ) -> Result<Vec<PendingOperationPreview>, PackageError> {
-        self.pending_operations()?
-            .iter()
-            .map(|operation_id| self.preview_pending_operation_internal(operation_id, false))
-            .collect()
+        let mut summaries = Vec::new();
+        for operation_id in self.pending_operations()? {
+            if let Some(summary) = self.pending_operation_summary(&operation_id)? {
+                summaries.push(summary);
+            }
+        }
+        Ok(summaries)
+    }
+
+    /// Return one bounded manifest summary without hashing its tree.
+    /// Returns `Ok(None)` if the staging directory disappeared concurrently.
+    pub fn pending_operation_summary(
+        &self,
+        operation_id: &str,
+    ) -> Result<Option<PendingOperationPreview>, PackageError> {
+        match self.preview_pending_operation_internal(operation_id, false) {
+            Ok(preview) => Ok(Some(preview)),
+            Err(PackageError::Io(error)) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(PackageError::PendingOperationNotFound(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Inspect one abandoned operation without exposing filesystem paths.
@@ -63,6 +90,13 @@ impl PackageStore {
         let manifest = match read_manifest(&manifest_directory) {
             Ok(manifest) => manifest,
             Err(_) => {
+                if fs::symlink_metadata(&operation)
+                    .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+                {
+                    return Err(PackageError::PendingOperationNotFound(
+                        operation_id.to_owned(),
+                    ));
+                }
                 return Ok(PendingOperationPreview {
                     operation_id: operation_id.to_owned(),
                     kind: kind.to_owned(),
@@ -206,4 +240,12 @@ impl PackageStore {
             .join(package_id.as_str())
             .join(version_key(version.as_str()))
     }
+}
+
+fn is_benign_os_metadata_file(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some_and(|name| {
+        name == ".DS_Store"
+            || name.eq_ignore_ascii_case("Thumbs.db")
+            || name.eq_ignore_ascii_case("desktop.ini")
+    })
 }

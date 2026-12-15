@@ -45,7 +45,18 @@ pub(crate) fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
                 result: Some(result),
                 error: None,
             }),
-            Err(message) => encode_operation_error(request_id, message),
+            Err(message) => {
+                let mut state = core.lock_state();
+                let _ = state.diagnostics.record(
+                    LogLevel::Error,
+                    LogComponent::Manager,
+                    "manager_request_failed",
+                    "The manager operation failed.",
+                    Default::default(),
+                );
+                drop(state);
+                encode_operation_error(request_id, message)
+            }
         };
     }
     if let Command::GetCatalogPackage {
@@ -53,13 +64,11 @@ pub(crate) fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
         package_id,
     } = &command
     {
-        let snapshot = match core.state.lock() {
-            Ok(state) => {
-                state
-                    .catalogs
-                    .package_detail_snapshot(catalog_id, package_id, now_unix_seconds())
-            }
-            Err(_) => Err("Waypoint manager state is unavailable".to_owned()),
+        let snapshot = {
+            let state = core.lock_state();
+            state
+                .catalogs
+                .package_detail_snapshot(catalog_id, package_id, now_unix_seconds())
         };
         let result = snapshot.and_then(CatalogPackageDetailSnapshot::finish);
         let response = match result {
@@ -154,56 +163,46 @@ pub(crate) fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
     };
 
     let activity = command.activity_metadata();
-    let response = match core.state.lock() {
-        Ok(mut state) => match state.dispatch(command) {
-            Ok(result) => {
-                if let Some((component, code, message)) = activity {
-                    let _ = state.diagnostics.record(
-                        LogLevel::Info,
-                        component,
-                        code,
-                        message,
-                        Default::default(),
-                    );
-                }
-                Response {
-                    schema_version: ABI_VERSION,
-                    request_id,
-                    success: true,
-                    result: Some(result),
-                    error: None,
-                }
-            }
-            Err(message) => {
+    let mut state = core.lock_state();
+    let response = match state.dispatch(command) {
+        Ok(result) => {
+            if let Some((component, code, message)) = activity {
                 let _ = state.diagnostics.record(
-                    LogLevel::Error,
-                    LogComponent::Manager,
-                    "manager_request_failed",
-                    "The manager operation failed.",
+                    LogLevel::Info,
+                    component,
+                    code,
+                    message,
                     Default::default(),
                 );
-                Response {
-                    schema_version: ABI_VERSION,
-                    request_id,
-                    success: false,
-                    result: None,
-                    error: Some(FfiError {
-                        code: "operation_failed",
-                        message,
-                    }),
-                }
             }
-        },
-        Err(_) => Response {
-            schema_version: ABI_VERSION,
-            request_id,
-            success: false,
-            result: None,
-            error: Some(FfiError {
-                code: "manager_busy",
-                message: "Waypoint manager state is unavailable".to_owned(),
-            }),
-        },
+            Response {
+                schema_version: ABI_VERSION,
+                request_id,
+                success: true,
+                result: Some(result),
+                error: None,
+            }
+        }
+        Err(message) => {
+            let _ = state.diagnostics.record(
+                LogLevel::Error,
+                LogComponent::Manager,
+                "manager_request_failed",
+                "The manager operation failed.",
+                Default::default(),
+            );
+            Response {
+                schema_version: ABI_VERSION,
+                request_id,
+                success: false,
+                result: None,
+                error: Some(FfiError {
+                    code: "operation_failed",
+                    message,
+                }),
+            }
+        }
     };
+    drop(state);
     encode_response(response)
 }

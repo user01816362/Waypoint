@@ -182,3 +182,124 @@ fn unknown_support_never_enables_modded_launch() {
             .contains(&ModdedUnavailableReason::NoExactCompatibilityCell)
     );
 }
+
+#[test]
+fn onboarding_validate_and_advance_enforce_completion_invariants_without_partial_mutation() {
+    let mut skipped = OnboardingRecord {
+        schema_version: ONBOARDING_SCHEMA_VERSION,
+        status: OnboardingStatus::Skipped,
+        step: OnboardingStep::GameSelection,
+        selected_installation_id: None,
+        selected_profile: None,
+        setup_reviewed: false,
+    };
+    assert_eq!(
+        skipped.advance(),
+        Err(ApplicationError::SelectionRequired("installation"))
+    );
+    assert_eq!(skipped.status, OnboardingStatus::Skipped);
+
+    let incomplete = OnboardingRecord {
+        schema_version: ONBOARDING_SCHEMA_VERSION,
+        status: OnboardingStatus::Complete,
+        step: OnboardingStep::Ready,
+        selected_installation_id: Some(installation_id()),
+        selected_profile: None,
+        setup_reviewed: false,
+    };
+    assert_eq!(incomplete.validate(), Err(ApplicationError::InvalidOnboarding));
+
+    let mut complete = OnboardingRecord {
+        selected_profile: Some(profile_id()),
+        setup_reviewed: true,
+        ..incomplete
+    };
+    complete.validate().expect("complete onboarding is valid");
+    assert_eq!(
+        complete.advance(),
+        Err(ApplicationError::OnboardingAlreadyComplete)
+    );
+}
+
+#[test]
+fn launch_lifecycle_supports_running_natural_exit_and_relaunch_after_failure() {
+    let available = CapabilityAvailability {
+        standard: true,
+        modded: true,
+        offline: true,
+        recovery: false,
+        modded_reasons: Vec::new(),
+    };
+    let mut coordinator = LaunchCoordinator::default();
+    coordinator
+        .start(LaunchRoute::Modded, &available)
+        .expect("start modded");
+    let launch = coordinator.active_mut().expect("active launch");
+    launch
+        .transition(LaunchState::StartingLoader)
+        .expect("loader");
+    launch
+        .transition(LaunchState::WaitingForPayload)
+        .expect("wait payload");
+    launch.transition(LaunchState::Ready).expect("ready");
+    launch.transition(LaunchState::Running).expect("running");
+    launch
+        .transition(LaunchState::Exited)
+        .expect("natural process exit from running");
+
+    coordinator
+        .start(LaunchRoute::Standard, &available)
+        .expect("start standard after exit");
+    coordinator
+        .active_mut()
+        .expect("active launch")
+        .transition(LaunchState::Failed)
+        .expect("fail launch");
+    coordinator
+        .start(LaunchRoute::Standard, &available)
+        .expect("relaunch cleanly after failed launch");
+}
+
+#[test]
+fn runtime_handshake_and_in_game_menu_contract_validate_and_round_trip() {
+    let handshake = RuntimeHandshake {
+        schema_version: RUNTIME_HANDSHAKE_SCHEMA_VERSION,
+        adapter_id: "sample-adapter".to_owned(),
+        adapter_version: "0.1.0".to_owned(),
+        game_id: "example-game".to_owned(),
+        game_build: "build-123".to_owned(),
+        payload_version: "0.1.0".to_owned(),
+        graphics_api: "vulkan".to_owned(),
+        menu_route: "vulkan-overlay-v1".to_owned(),
+        process_id: 4242,
+        ready: true,
+    };
+    handshake.validate().expect("valid handshake");
+    let mut invalid = handshake.clone();
+    invalid.process_id = 0;
+    assert_eq!(
+        invalid.validate(),
+        Err(ApplicationError::InvalidRuntimeHandshake)
+    );
+
+    let category = InGameMenuCategory {
+        id: "graphics".to_owned(),
+        title: "Graphics".to_owned(),
+        package_id: Some(PackageId::new("sample-mod").expect("valid package ID")),
+        fields: vec![InGameMenuField {
+            id: "show-hud".to_owned(),
+            label: "Show HUD".to_owned(),
+            description: Some("Toggle the mod HUD overlay.".to_owned()),
+            kind: InGameMenuFieldKind::Toggle,
+            value: serde_json::json!(true),
+            default_value: serde_json::json!(true),
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+            requires_restart: false,
+        }],
+    };
+    let encoded = serde_json::to_vec(&category).expect("encode menu category");
+    let decoded: InGameMenuCategory = serde_json::from_slice(&encoded).expect("decode category");
+    assert_eq!(decoded, category);
+}

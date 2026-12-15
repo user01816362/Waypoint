@@ -15,6 +15,7 @@ use validation::validate_unique_ids;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
+    time::Duration,
 };
 
 use semver::{Version as SemverVersion, VersionReq};
@@ -35,6 +36,8 @@ pub const MAX_CATALOG_PACKAGES: usize = 50_000;
 pub const MAX_CATALOG_ARTIFACT_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_SEARCH_QUERY_BYTES: usize = 256;
 pub const DEFAULT_CACHE_TTL_SECONDS: u64 = 24 * 60 * 60;
+const ARTIFACT_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+const ARTIFACT_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -449,13 +452,18 @@ impl From<NetworkError> for CatalogFetchError {
 /// Network work runs on a manager worker thread; callers should not invoke this
 /// blocking API from a native UI event loop.
 pub struct CatalogFetcher {
-    client: HttpsClient,
+    metadata_client: HttpsClient,
+    download_client: HttpsClient,
 }
 
 impl CatalogFetcher {
     pub fn new() -> Result<Self, CatalogFetchError> {
         Ok(Self {
-            client: HttpsClient::new()?,
+            metadata_client: HttpsClient::new()?,
+            download_client: HttpsClient::with_timeouts(
+                ARTIFACT_CONNECT_TIMEOUT,
+                ARTIFACT_DOWNLOAD_TIMEOUT,
+            )?,
         })
     }
 
@@ -464,7 +472,9 @@ impl CatalogFetcher {
         if !source.enabled {
             return Err(CatalogError::DisabledSource(source.id.clone()).into());
         }
-        let bytes = self.client.get_bounded(&url, MAX_CATALOG_BYTES as u64)?;
+        let bytes = self
+            .metadata_client
+            .get_bounded(&url, MAX_CATALOG_BYTES as u64)?;
         let index = CatalogIndex::from_json(&bytes)?;
         if index.catalog_id != source.id {
             return Err(CatalogError::CatalogMismatch {
@@ -494,7 +504,7 @@ impl CatalogFetcher {
         }
         let url = Url::parse(&artifact.download_url)
             .map_err(|_| CatalogError::InvalidIndex("artifact URL is invalid"))?;
-        self.client
+        self.download_client
             .get_bounded_to(&url, artifact.size_bytes, &[], output)
             .map_err(CatalogFetchError::Artifact)
     }

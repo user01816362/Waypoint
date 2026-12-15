@@ -50,6 +50,31 @@ impl CatalogManager {
         self.insert_source(source)
     }
 
+    /// Update an existing included source's compiled metadata in place (or
+    /// insert it if absent), preserving the user's enabled preference and
+    /// clearing any stale cache when its URL changed.
+    pub fn upsert_included_source(&mut self, source: CatalogSource) -> Result<(), CatalogError> {
+        if source.origin != CatalogOrigin::Included {
+            return Err(CatalogError::InvalidSource(
+                "included-source registration requires included provenance",
+            ));
+        }
+        source.validate()?;
+        if let Some(existing) = self.sources.get_mut(&source.id) {
+            if existing.origin != CatalogOrigin::Included {
+                return Err(CatalogError::SourceAlreadyExists(source.id));
+            }
+            let url_changed = existing.index_url != source.index_url;
+            existing.name = source.name;
+            existing.index_url = source.index_url;
+            if url_changed {
+                self.cache.remove(&source.id);
+            }
+            return Ok(());
+        }
+        self.insert_source(source)
+    }
+
     pub fn add_custom_source(&mut self, source: CatalogSource) -> Result<(), CatalogError> {
         if source.origin != CatalogOrigin::UserAdded {
             return Err(CatalogError::InvalidSource(
@@ -228,9 +253,8 @@ impl CatalogManager {
             return (Vec::new(), false);
         }
         let needle = query.text.trim().to_lowercase();
-        let mut hits = Vec::with_capacity(limit.min(MAX_CATALOG_PACKAGES));
-        let mut truncated = false;
-        'catalogs: for (catalog_id, cached) in &self.cache {
+        let mut hits = Vec::new();
+        for (catalog_id, cached) in &self.cache {
             let Some(source) = self.sources.get(catalog_id) else {
                 continue;
             };
@@ -257,10 +281,6 @@ impl CatalogManager {
                 {
                     continue;
                 }
-                if hits.len() == limit {
-                    truncated = true;
-                    break 'catalogs;
-                }
                 hits.push(PackageSearchHit {
                     catalog: catalog_id,
                     origin: source.origin,
@@ -269,7 +289,15 @@ impl CatalogManager {
                 });
             }
         }
-        hits.sort_by_cached_key(|hit| (hit.package.name.to_lowercase(), hit.package.id.clone()));
+        hits.sort_by_cached_key(|hit| {
+            (
+                hit.package.name.to_lowercase(),
+                hit.package.id.clone(),
+                hit.catalog.clone(),
+            )
+        });
+        let truncated = hits.len() > limit;
+        hits.truncate(limit);
         (hits, truncated)
     }
 

@@ -101,17 +101,18 @@ impl FileProfileStore {
             }
         }
         let directory = self.profile_directory(&record.profile_id)?;
-        let serialized_size = serde_json::to_vec(record)?.len() as u64;
-        ensure_size(serialized_size)?;
-        prune_profile_history(&directory, serialized_size)?;
+        let bytes = serde_json::to_vec_pretty(record)?;
+        ensure_size(bytes.len() as u64)?;
         let filename = revision_filename(record.revision);
-        write_immutable_json(&directory, &filename, record)
+        write_immutable_bytes_strict(&directory, &filename, &bytes)?;
+        let _ = prune_profile_history(&directory, record.revision);
+        Ok(())
     }
 }
 
 fn prune_profile_history(
     directory: &Path,
-    next_revision_bytes: u64,
+    committed_revision: u64,
 ) -> Result<(), ProfileStoreError> {
     let mut revisions = Vec::new();
     for entry in fs::read_dir(directory)? {
@@ -134,18 +135,22 @@ fn prune_profile_history(
 
     let mut retained_count = 0;
     let mut retained_bytes = 0_u64;
-    let max_previous_count = MAX_PROFILE_HISTORY_REVISIONS.saturating_sub(1);
-    let max_previous_bytes = MAX_PROFILE_HISTORY_BYTES.saturating_sub(next_revision_bytes);
-    for (_, file_bytes, path) in revisions {
+    let mut pruned = false;
+    for (revision, file_bytes, path) in revisions {
         let next_total = retained_bytes.checked_add(file_bytes);
-        let keep = retained_count < max_previous_count
-            && next_total.is_some_and(|total| total <= max_previous_bytes);
+        let keep = revision == committed_revision
+            || (retained_count < MAX_PROFILE_HISTORY_REVISIONS
+                && next_total.is_some_and(|total| total <= MAX_PROFILE_HISTORY_BYTES));
         if keep {
             retained_count += 1;
             retained_bytes = next_total.unwrap_or(retained_bytes);
         } else {
             fs::remove_file(path)?;
+            pruned = true;
         }
+    }
+    if pruned {
+        fs_atomic::sync_directory(directory);
     }
     Ok(())
 }
@@ -204,29 +209,18 @@ pub(super) fn write_immutable_json<T: Serialize>(
     filename: &str,
     value: &T,
 ) -> Result<(), ProfileStoreError> {
-    let destination = directory.join(filename);
-    if destination.exists() {
-        return Err(ProfileStoreError::CorruptStore(format!(
-            "immutable record already exists: {}",
-            destination.display()
-        )));
-    }
     let bytes = serde_json::to_vec_pretty(value)?;
     ensure_size(bytes.len() as u64)?;
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temporary = directory.join(format!(".waypoint-{}-{sequence}.tmp", std::process::id()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    let write_result = file.write_all(&bytes).and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(error) = write_result {
-        let _ = fs::remove_file(&temporary);
-        return Err(error.into());
-    }
-    if let Err(error) = fs::hard_link(&temporary, &destination) {
-        let _ = fs::remove_file(&temporary);
+    write_immutable_bytes_strict(directory, filename, &bytes)
+}
+
+pub(super) fn write_immutable_bytes_strict(
+    directory: &Path,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<(), ProfileStoreError> {
+    let destination = directory.join(filename);
+    if let Err(error) = fs_atomic::write_new_immutable(&destination, bytes) {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             return Err(ProfileStoreError::CorruptStore(format!(
                 "immutable record already exists: {}",
@@ -235,7 +229,6 @@ pub(super) fn write_immutable_json<T: Serialize>(
         }
         return Err(error.into());
     }
-    let _ = fs::remove_file(temporary);
     Ok(())
 }
 

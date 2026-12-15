@@ -130,8 +130,12 @@ impl CatalogStore {
                     .get("candidate_version")
                     .and_then(Value::as_str)
                     != Some(request.candidate_version.as_str())
-                || listed_candidate.get("plan_sha256").and_then(Value::as_str)
-                    != Some(request.expected_plan_sha256.as_str())
+                || listed_candidate
+                    .get("plan_sha256")
+                    .and_then(Value::as_str)
+                    .is_none_or(|digest| {
+                        !waypoint_domain::sha256_eq(digest, &request.expected_plan_sha256)
+                    })
             {
                 return Err(format!(
                     "the update candidate for package {} changed; refresh and review it again",

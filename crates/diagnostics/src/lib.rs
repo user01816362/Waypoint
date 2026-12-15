@@ -3,12 +3,13 @@
 use std::{
     collections::{BTreeMap, VecDeque},
     fmt,
-    fs::{self, OpenOptions},
-    io::{self, Write},
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use fs4::FileExt;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -89,7 +90,7 @@ impl RedactionRules {
     fn redact(&self, value: &str) -> String {
         let mut output = value.to_owned();
         for private_value in &self.private_values {
-            output = output.replace(private_value, "<redacted>");
+            output = replace_case_insensitive(&output, private_value, "<redacted>");
         }
         redact_emails(&redact_urls(&output))
     }
@@ -212,71 +213,109 @@ impl DiagnosticLog {
     }
 
     pub fn preview_bundle(&self) -> Result<DiagnosticBundlePreview, DiagnosticError> {
-        let events: Vec<_> = self.events.iter().cloned().collect();
+        let mut events: Vec<_> = self.events.iter().cloned().collect();
         if events.len() > MAX_EVENTS {
-            return Err(DiagnosticError::TooManyEvents);
+            let excess = events.len() - MAX_EVENTS;
+            events.drain(..excess);
         }
-        let bundle = DiagnosticBundle {
-            schema_version: DIAGNOSTIC_SCHEMA_VERSION,
-            created_at_unix_millis: now_unix_millis(),
-            event_count: events.len(),
-            events,
-        };
-        let serialized = serde_json::to_vec_pretty(&bundle)?;
-        if serialized.len() > MAX_BUNDLE_BYTES {
-            return Err(DiagnosticError::BundleTooLarge {
-                actual: serialized.len(),
-                limit: MAX_BUNDLE_BYTES,
-            });
+        let created_at_unix_millis = now_unix_millis();
+        loop {
+            let bundle = DiagnosticBundle {
+                schema_version: DIAGNOSTIC_SCHEMA_VERSION,
+                created_at_unix_millis,
+                event_count: events.len(),
+                events: events.clone(),
+            };
+            let serialized = serde_json::to_vec_pretty(&bundle)?;
+            if serialized.len() <= MAX_BUNDLE_BYTES {
+                return Ok(DiagnosticBundlePreview { bundle, serialized });
+            }
+            if events.is_empty() {
+                return Err(DiagnosticError::BundleTooLarge {
+                    actual: serialized.len(),
+                    limit: MAX_BUNDLE_BYTES,
+                });
+            }
+            let drop_count = (events.len() / 2).max(1);
+            events.drain(..drop_count);
         }
-        Ok(DiagnosticBundlePreview { bundle, serialized })
     }
 
     fn append_event(&self, event: &DiagnosticEvent) -> Result<(), DiagnosticError> {
-        validate_regular_file_if_present(&self.path)?;
-        let bytes = serde_json::to_vec(event)?;
-        if bytes.len() as u64 + 1 > MAX_LOG_BYTES {
-            return Err(DiagnosticError::BundleTooLarge {
-                actual: bytes.len() + 1,
-                limit: MAX_LOG_BYTES as usize,
-            });
-        }
-        if fs::metadata(&self.path)
-            .map(|metadata| metadata.len() + bytes.len() as u64 + 1 > MAX_LOG_BYTES)
-            .unwrap_or(false)
-        {
-            rotate_log(&self.path)?;
-        }
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
-        file.write_all(&bytes)?;
-        file.write_all(b"\n")?;
-        file.sync_data()?;
-        Ok(())
+        let lock = open_log_lock(&self.path)?;
+        FileExt::lock(&lock)?;
+        let result = (|| {
+            validate_regular_file_if_present(&self.path)?;
+            let bytes = serde_json::to_vec(event)?;
+            if bytes.len() as u64 + 1 > MAX_LOG_BYTES {
+                return Err(DiagnosticError::BundleTooLarge {
+                    actual: bytes.len() + 1,
+                    limit: MAX_LOG_BYTES as usize,
+                });
+            }
+            if fs::metadata(&self.path)
+                .map(|metadata| metadata.len() + bytes.len() as u64 + 1 > MAX_LOG_BYTES)
+                .unwrap_or(false)
+            {
+                rotate_log(&self.path)?;
+            }
+            let mut file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.path)?;
+            file.write_all(&bytes)?;
+            file.write_all(b"\n")?;
+            file.sync_data()?;
+            Ok(())
+        })();
+        let _ = FileExt::unlock(&lock);
+        result
     }
 
     fn load_recent(&mut self) -> Result<(), DiagnosticError> {
+        let lock = open_log_lock(&self.path)?;
+        FileExt::lock_shared(&lock)?;
+        let result = self.load_recent_locked();
+        let _ = FileExt::unlock(&lock);
+        result
+    }
+
+    fn load_recent_locked(&mut self) -> Result<(), DiagnosticError> {
         if !self.path.exists() {
             return Ok(());
         }
         validate_regular_file_if_present(&self.path)?;
-        let metadata = fs::metadata(&self.path)?;
+        let file = File::open(&self.path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
+            return Err(DiagnosticError::UnsafeLogPath);
+        }
         if metadata.len() > MAX_LOG_BYTES {
             return Err(DiagnosticError::BundleTooLarge {
                 actual: usize::try_from(metadata.len()).unwrap_or(usize::MAX),
                 limit: MAX_LOG_BYTES as usize,
             });
         }
-        let contents = fs::read(&self.path)?;
+        let mut contents = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
+        file.take(MAX_LOG_BYTES + 1).read_to_end(&mut contents)?;
+        if contents.len() as u64 > MAX_LOG_BYTES {
+            return Err(DiagnosticError::BundleTooLarge {
+                actual: contents.len(),
+                limit: MAX_LOG_BYTES as usize,
+            });
+        }
+        let mut skipped_lines = 0_usize;
         for line in contents.split(|byte| *byte == b'\n') {
             if line.is_empty() {
                 continue;
             }
-            let mut event: DiagnosticEvent = serde_json::from_slice(line)?;
+            let Ok(mut event) = serde_json::from_slice::<DiagnosticEvent>(line) else {
+                skipped_lines += 1;
+                continue;
+            };
             if !valid_code(&event.code) {
-                return Err(DiagnosticError::InvalidCode);
+                skipped_lines += 1;
+                continue;
             }
             event.message = self.rules.redact(&event.message);
             event.fields = std::mem::take(&mut event.fields)
@@ -294,6 +333,20 @@ impl DiagnosticLog {
                 self.events.pop_front();
             }
             self.events.push_back(event);
+        }
+        if skipped_lines > 0 {
+            if self.events.len() == MAX_MEMORY_EVENTS {
+                self.events.pop_front();
+            }
+            self.events.push_back(DiagnosticEvent {
+                timestamp_unix_millis: now_unix_millis(),
+                level: LogLevel::Warning,
+                component: LogComponent::Manager,
+                code: "diagnostic_log_lines_skipped".to_owned(),
+                message: "Skipped malformed diagnostic log entries while loading recent history."
+                    .to_owned(),
+                fields: BTreeMap::from([("skipped_count".to_owned(), skipped_lines.to_string())]),
+            });
         }
         Ok(())
     }
@@ -323,6 +376,21 @@ impl DiagnosticBundlePreview {
     pub fn save_bytes(&self) -> &[u8] {
         &self.serialized
     }
+}
+
+fn open_log_lock(log_path: &Path) -> Result<File, DiagnosticError> {
+    let lock_path = log_path.with_extension("jsonl.lock");
+    validate_regular_file_if_present(&lock_path)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)?;
+    if !lock.metadata()?.is_file() {
+        return Err(DiagnosticError::UnsafeLogPath);
+    }
+    Ok(lock)
 }
 
 fn rotate_log(path: &Path) -> Result<(), DiagnosticError> {
@@ -375,24 +443,102 @@ fn is_sensitive_key(key: &str) -> bool {
     .any(|needle| key.contains(needle))
 }
 
-fn redact_urls(value: &str) -> String {
-    value
-        .split_whitespace()
-        .map(|word| {
-            let (candidate, suffix) = split_trailing_punctuation(word);
-            match Url::parse(candidate) {
-                Ok(mut url) if matches!(url.scheme(), "http" | "https") => {
-                    let _ = url.set_username("");
-                    let _ = url.set_password(None);
-                    url.set_query(None);
-                    url.set_fragment(None);
-                    format!("{url}{suffix}")
-                }
-                _ => word.to_owned(),
+fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_empty() {
+        return haystack.to_owned();
+    }
+    if needle.is_ascii() {
+        let mut output = String::with_capacity(haystack.len());
+        let haystack_bytes = haystack.as_bytes();
+        let needle_bytes = needle.as_bytes();
+        let mut index = 0;
+        while index < haystack.len() {
+            let end = index + needle_bytes.len();
+            if end <= haystack.len()
+                && haystack.is_char_boundary(end)
+                && haystack_bytes[index..end].eq_ignore_ascii_case(needle_bytes)
+            {
+                output.push_str(replacement);
+                index = end;
+            } else if let Some(character) = haystack[index..].chars().next() {
+                output.push(character);
+                index += character.len_utf8();
+            } else {
+                break;
             }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+        }
+        return output;
+    }
+    let needle_lower: Vec<String> = needle
+        .chars()
+        .map(|character| character.to_lowercase().to_string())
+        .collect();
+    let chars: Vec<char> = haystack.chars().collect();
+    let mut output = String::with_capacity(haystack.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let end = index + needle_lower.len();
+        if end <= chars.len()
+            && chars[index..end]
+                .iter()
+                .zip(&needle_lower)
+                .all(|(ch, target)| ch.to_lowercase().to_string() == *target)
+        {
+            output.push_str(replacement);
+            index = end;
+        } else {
+            output.push(chars[index]);
+            index += 1;
+        }
+    }
+    output
+}
+
+fn map_tokens_preserving_whitespace(
+    value: &str,
+    mut transform: impl FnMut(&str) -> String,
+) -> String {
+    let mut output = String::with_capacity(value.len());
+    let mut token_start = None;
+    for (index, character) in value.char_indices() {
+        if character.is_whitespace() {
+            if let Some(start) = token_start.take() {
+                output.push_str(&transform(&value[start..index]));
+            }
+            output.push(character);
+        } else if token_start.is_none() {
+            token_start = Some(index);
+        }
+    }
+    if let Some(start) = token_start {
+        output.push_str(&transform(&value[start..]));
+    }
+    output
+}
+
+fn redact_urls(value: &str) -> String {
+    map_tokens_preserving_whitespace(value, |word| {
+        let (prefix, rest) = split_leading_punctuation(word);
+        let (candidate, suffix) = split_trailing_punctuation(rest);
+        match Url::parse(candidate) {
+            Ok(mut url) if matches!(url.scheme(), "http" | "https") => {
+                let _ = url.set_username("");
+                let _ = url.set_password(None);
+                url.set_query(None);
+                url.set_fragment(None);
+                format!("{prefix}{url}{suffix}")
+            }
+            _ => word.to_owned(),
+        }
+    })
+}
+
+fn split_leading_punctuation(value: &str) -> (&str, &str) {
+    let start = value
+        .char_indices()
+        .find(|(_, character)| !matches!(character, '(' | '[' | '{' | '<' | '"' | '\'' | '`'))
+        .map_or(value.len(), |(index, _)| index);
+    value.split_at(start)
 }
 
 fn split_trailing_punctuation(value: &str) -> (&str, &str) {
@@ -402,7 +548,7 @@ fn split_trailing_punctuation(value: &str) -> (&str, &str) {
         .find(|(_, character)| {
             !matches!(
                 character,
-                '.' | ',' | ';' | ':' | ')' | ']' | '}' | '"' | '\''
+                '.' | ',' | ';' | ':' | ')' | ']' | '}' | '>' | '"' | '\'' | '`'
             )
         })
         .map_or(0, |(index, character)| index + character.len_utf8());
@@ -410,26 +556,33 @@ fn split_trailing_punctuation(value: &str) -> (&str, &str) {
 }
 
 fn redact_emails(value: &str) -> String {
-    value
-        .split_whitespace()
-        .map(|word| {
-            let Some(at) = word.find('@') else {
-                return word.to_owned();
-            };
-            let start = word[..at]
-                .rfind(['<', '(', '[', ',', ';'])
-                .map_or(0, |index| index + 1);
-            let end = word[at + 1..]
-                .find(['>', ')', ']', ',', ';'])
-                .map_or(word.len(), |index| at + 1 + index);
-            if start < at && at + 1 < end && word[start..end].contains('.') {
-                format!("{}<email>{}", &word[..start], &word[end..])
-            } else {
-                word.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    map_tokens_preserving_whitespace(value, |word| {
+        let Some(at) = word.find('@') else {
+            return word.to_owned();
+        };
+        let start = word[..at]
+            .rfind(['<', '(', '[', '{', ',', ';', '"', '\'', '`'])
+            .map_or(0, |index| index + 1);
+        let end = word[at + 1..]
+            .find(['>', ')', ']', '}', ',', ';', '"', '\'', '`'])
+            .map_or(word.len(), |index| at + 1 + index);
+        let local = &word[start..at];
+        let domain = word[at + 1..end].trim_end_matches('.');
+        let effective_end = at + 1 + domain.len();
+        let valid_local = !local.is_empty() && !local.contains(':') && !local.contains('/');
+        let valid_domain = !domain.is_empty()
+            && !domain.starts_with('.')
+            && domain.contains('.')
+            && !domain.contains(':')
+            && domain
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'));
+        if valid_local && valid_domain {
+            format!("{}<email>{}", &word[..start], &word[effective_end..])
+        } else {
+            word.to_owned()
+        }
+    })
 }
 
 fn truncate(mut value: String, max_bytes: usize) -> String {
@@ -546,6 +699,51 @@ mod tests {
         let bundle = String::from_utf8_lossy(preview.save_bytes());
         assert!(!bundle.contains("/private/user"));
         assert!(bundle.contains("<redacted>"));
+        fs::remove_dir_all(root).expect("clean diagnostic data");
+    }
+
+    #[test]
+    fn redaction_preserves_newlines_and_digests_while_handling_quotes_and_case() {
+        let rules = RedactionRules::new(["/Users/Alice".to_owned()]);
+        let input = concat!(
+            "line1 (/users/alice/mods)\n",
+            "line2 (https://mods.example/a?token=1) \"https://mods.example/b?secret=2\"\n",
+            "line3 ubuntu:26.10@sha256:abcdef123456 and \"alice@example.org\"",
+        );
+        let redacted = rules.redact(input);
+        assert!(redacted.contains('\n'));
+        assert!(redacted.contains("(<redacted>/mods)"));
+        assert!(redacted.contains("(https://mods.example/a)"));
+        assert!(redacted.contains("\"https://mods.example/b\""));
+        assert!(!redacted.contains("token=1"));
+        assert!(!redacted.contains("secret=2"));
+        assert!(redacted.contains("ubuntu:26.10@sha256:abcdef123456"));
+        assert!(redacted.contains("\"<email>\""));
+    }
+
+    #[test]
+    fn open_skips_malformed_jsonl_lines_instead_of_failing_startup() {
+        let root = temp_dir();
+        let good = DiagnosticEvent {
+            timestamp_unix_millis: 1,
+            level: LogLevel::Info,
+            component: LogComponent::Manager,
+            code: "manager_started".to_owned(),
+            message: "ok".to_owned(),
+            fields: BTreeMap::new(),
+        };
+        let line = serde_json::to_string(&good).expect("encode event");
+        fs::write(
+            root.join("waypoint.jsonl"),
+            format!("{line}\n{{\"truncated\":\n"),
+        )
+        .expect("write log with corrupt line");
+
+        let log = DiagnosticLog::open(&root, RedactionRules::default())
+            .expect("open log despite corrupt line");
+        let codes: Vec<_> = log.recent(10).map(|event| event.code.as_str()).collect();
+        assert!(codes.contains(&"manager_started"));
+        assert!(codes.contains(&"diagnostic_log_lines_skipped"));
         fs::remove_dir_all(root).expect("clean diagnostic data");
     }
 }

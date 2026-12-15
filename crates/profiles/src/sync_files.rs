@@ -17,24 +17,86 @@ pub(super) fn validate_managed_directory(path: &Path) -> Result<(), ProfileStore
     Ok(())
 }
 
+const STALE_SYNC_LOCK_SECONDS: u64 = 5 * 60;
+const MAX_SYNC_LOCK_BYTES: u64 = 128;
+
 pub(super) fn acquire_sync_lock(path: PathBuf) -> Result<SharedFolderLock, ProfileStoreError> {
-    let file = match OpenOptions::new().write(true).create_new(true).open(&path) {
+    let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            return Err(ProfileStoreError::SyncBusy(path));
+            if !reclaim_stale_sync_lock(&path)? {
+                return Err(ProfileStoreError::SyncBusy(path));
+            }
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => file,
+                Err(retry_error) if retry_error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(ProfileStoreError::SyncBusy(path));
+                }
+                Err(retry_error) => return Err(retry_error.into()),
+            }
         }
         Err(error) => return Err(error.into()),
     };
+    let parent = path.parent().map(Path::to_path_buf);
     let lock = SharedFolderLock(path);
-    let mut file = file;
+    let now_seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let payload = format!("{}:{now_seconds}\n", std::process::id());
     if let Err(error) = file
-        .write_all(std::process::id().to_string().as_bytes())
+        .write_all(payload.as_bytes())
         .and_then(|()| file.sync_all())
     {
         drop(lock);
         return Err(error.into());
     }
+    if let Some(parent) = parent {
+        fs_atomic::sync_directory(&parent);
+    }
     Ok(lock)
+}
+
+fn reclaim_stale_sync_lock(path: &Path) -> Result<bool, ProfileStoreError> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() {
+        return Err(ProfileStoreError::SymlinkRejected(path.to_path_buf()));
+    }
+    if !metadata.is_file() {
+        return Err(ProfileStoreError::UnsafeSyncPath(path.to_path_buf()));
+    }
+    let now_seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let embedded_timestamp = File::open(path).ok().and_then(|file| {
+        let mut bytes = Vec::new();
+        let mut limited = file.take(MAX_SYNC_LOCK_BYTES);
+        limited.read_to_end(&mut bytes).ok()?;
+        let text = std::str::from_utf8(&bytes).ok()?;
+        let (_, ts_part) = text.trim().split_once(':')?;
+        ts_part.parse::<u64>().ok()
+    });
+    let is_stale = match embedded_timestamp {
+        Some(timestamp) => now_seconds.saturating_sub(timestamp) > STALE_SYNC_LOCK_SECONDS,
+        None => metadata
+            .modified()
+            .ok()
+            .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+            .is_some_and(|age| age.as_secs() > STALE_SYNC_LOCK_SECONDS),
+    };
+    if !is_stale {
+        return Ok(false);
+    }
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error.into()),
+    }
 }
 
 pub(super) fn read_shared_archive(

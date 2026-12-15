@@ -88,6 +88,12 @@ impl PackageStore {
         self.stage_archive_with_digest(archive_path.as_ref(), review, package_id, version)
     }
 
+    /// Allocate a fresh staging operation identifier so callers can track an
+    /// in-flight staging directory before it is created on disk.
+    pub fn reserve_operation_id(&self) -> String {
+        new_operation_id()
+    }
+
     /// Stream a catalog package directly into a fresh operation directory, then
     /// verify its declared size and SHA-256 before reviewing and extracting it.
     ///
@@ -107,6 +113,37 @@ impl PackageStore {
         F: FnOnce(&mut dyn Write) -> Result<(), E>,
         E: fmt::Display,
     {
+        let operation_id = self.reserve_operation_id();
+        self.stage_catalog_download_with_id(
+            &operation_id,
+            package_id,
+            version,
+            expected_archive_bytes,
+            expected_sha256,
+            download,
+        )
+    }
+
+    /// Stream a catalog package directly into a caller-reserved staging
+    /// operation directory, then verify its declared size and SHA-256 before
+    /// reviewing and extracting it.
+    pub fn stage_catalog_download_with_id<F, E>(
+        &self,
+        operation_id: &str,
+        package_id: PackageId,
+        version: Version,
+        expected_archive_bytes: u64,
+        expected_sha256: &str,
+        download: F,
+    ) -> Result<StagedPackage, PackageError>
+    where
+        F: FnOnce(&mut dyn Write) -> Result<(), E>,
+        E: fmt::Display,
+    {
+        validate_operation_id(operation_id)?;
+        if operation_id.starts_with("uninstall-") {
+            return Err(PackageError::InvalidOperationId);
+        }
         waypoint_domain::validate_sha256(expected_sha256)?;
         if expected_archive_bytes == 0 {
             return Err(PackageError::InvalidArchive("archive is empty"));
@@ -118,9 +155,8 @@ impl PackageStore {
             });
         }
 
-        let operation_id = new_operation_id();
         let staging_directory = self.root.join(".staging");
-        let operation_directory = staging_directory.join(&operation_id);
+        let operation_directory = staging_directory.join(operation_id);
         fs::create_dir(&operation_directory)?;
         sync_directory(&staging_directory);
 
@@ -158,7 +194,7 @@ impl PackageStore {
                 &review,
                 package_id,
                 version,
-                &operation_id,
+                operation_id,
                 &operation_directory,
             )
         })();
@@ -221,15 +257,20 @@ impl PackageStore {
         operation_directory: &Path,
     ) -> Result<StagedPackage, PackageError> {
         let archive_copy = operation_directory.join("source.zip");
+        let mut archive_output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&archive_copy)?;
         let (archive_bytes, archive_sha256) = copy_and_hash(
             File::open(archive_path)?,
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&archive_copy)?,
+            &mut archive_output,
             MAX_ARCHIVE_BYTES,
         )?;
-        if archive_bytes != review.archive_bytes || archive_sha256 != review.archive_sha256 {
+        archive_output.sync_all()?;
+        drop(archive_output);
+        if archive_bytes != review.archive_bytes
+            || !waypoint_domain::sha256_eq(&archive_sha256, &review.archive_sha256)
+        {
             return Err(PackageError::IntegrityMismatch);
         }
 
@@ -248,6 +289,7 @@ impl PackageStore {
             let payload = operation_directory.join("payload");
             fs::create_dir(&payload)?;
             fs::rename(archive_copy, payload.join(&relative_path))?;
+            sync_directory(&payload);
             return Self::finish_payload(
                 package_id,
                 version,

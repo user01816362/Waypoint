@@ -242,3 +242,40 @@ fn catalog_search_and_detail_return_nested_validated_package_listings() {
     drop(state);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn official_included_catalog_migrates_in_place_when_url_or_name_changes() {
+    let root = test_root("catalog-official-migration");
+    let catalogs_dir = root.join("catalogs");
+    fs::create_dir_all(&catalogs_dir).unwrap();
+    fs::write(
+        catalogs_dir.join("sources.json"),
+        serde_json::to_vec_pretty(&json!({
+            "schema_version": 1,
+            "sources": [{
+                "id": "waypoint-official",
+                "name": "Old Waypoint Name",
+                "index_url": "https://legacy.example.org/catalog.json",
+                "origin": "included",
+                "enabled": false
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let manager = ManagerClient::open(&root).expect("migrate official catalog on open");
+    let listed = manager.request(json!({"type": "list-catalogs"})).unwrap();
+    let sources = listed["catalogs"].as_array().unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0]["id"], "waypoint-official");
+    assert_eq!(sources[0]["name"], "Waypoint");
+    assert_eq!(
+        sources[0]["index_url"],
+        "https://raw.githubusercontent.com/user01816362/Waypoint/main/support/catalog.json"
+    );
+    assert_eq!(sources[0]["enabled"], false);
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}

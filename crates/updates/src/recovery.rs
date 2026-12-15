@@ -1,15 +1,16 @@
 //! Offline access to previously staged releases. Receipts never supply paths.
 
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    cmp::Ordering as CmpOrdering,
+    fs::{self, File},
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
-use waypoint_domain::validate_sha256;
+use waypoint_domain::{fs_atomic::write_atomic, sha256_eq, validate_sha256};
 
 use super::{
     MAX_UPDATE_ASSET_BYTES, StagedUpdate, UpdateError, digest_file, expected_asset_name,
@@ -29,7 +30,7 @@ struct Receipt {
 }
 
 fn valid_tag(tag: &str) -> bool {
-    tag.len() <= 64 && (parse_stable_tag(tag).is_some() || parse_nightly_run(tag).is_some())
+    tag.len() <= 80 && (parse_stable_tag(tag).is_some() || parse_nightly_run(tag).is_some())
 }
 
 pub(super) fn package_path(root: &Path, target: &str, tag: &str) -> Result<PathBuf, UpdateError> {
@@ -62,21 +63,7 @@ pub(super) fn publish_receipt(staged: StagedUpdate) -> Result<StagedUpdate, Upda
     };
     let bytes = serde_json::to_vec(&receipt)?;
     let path = staged.path.with_extension("receipt.json");
-    let temporary = temporary_path(&path);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    let result = (|| {
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, &path)
-    })();
-    if let Err(error) = result {
-        let _ = fs::remove_file(&temporary);
-        return Err(error.into());
-    }
+    write_atomic(&path, &bytes)?;
     Ok(staged)
 }
 
@@ -116,8 +103,26 @@ pub fn staged_update_tags(root: &Path, target: &str) -> Result<Vec<String>, Upda
             tags.push(tag.to_owned());
         }
     }
-    tags.sort_unstable();
+    tags.sort_unstable_by(|left, right| compare_tags_newest_first(left, right));
     Ok(tags)
+}
+
+fn compare_tags_newest_first(left: &str, right: &str) -> CmpOrdering {
+    match (parse_stable_tag(left), parse_stable_tag(right)) {
+        (Some(left_ver), Some(right_ver)) => {
+            right_ver.cmp(&left_ver).then_with(|| right.cmp(left))
+        }
+        (Some(_), None) => CmpOrdering::Less,
+        (None, Some(_)) => CmpOrdering::Greater,
+        (None, None) => match (parse_nightly_run(left), parse_nightly_run(right)) {
+            (Some(left_run), Some(right_run)) => {
+                right_run.cmp(&left_run).then_with(|| right.cmp(left))
+            }
+            (Some(_), None) => CmpOrdering::Less,
+            (None, Some(_)) => CmpOrdering::Greater,
+            (None, None) => right.cmp(left),
+        },
+    }
 }
 
 /// Recheck a retained package offline. This is an integrity check against a
@@ -152,7 +157,7 @@ pub fn recover_staged_update(
     let metadata = fs::symlink_metadata(&path)?;
     if !metadata.is_file()
         || metadata.len() != receipt.size_bytes
-        || digest_file(&path, receipt.size_bytes)? != receipt.sha256
+        || !sha256_eq(&digest_file(&path, receipt.size_bytes)?, &receipt.sha256)
     {
         return Err(UpdateError::IntegrityMismatch);
     }

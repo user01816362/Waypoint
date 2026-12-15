@@ -148,12 +148,19 @@ pub(super) fn canonical_provider_path(path: &Path) -> Result<PathBuf, DiscoveryE
 }
 
 pub(super) fn safe_display_name(name: &str) -> String {
-    name.chars()
+    let filtered: String = name
+        .chars()
         .filter(|character| !character.is_control())
-        .take(256)
-        .collect::<String>()
-        .trim()
-        .to_owned()
+        .collect();
+    let trimmed = filtered.trim();
+    if trimmed.len() <= 256 {
+        return trimmed.to_owned();
+    }
+    let mut end = 256;
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    trimmed[..end].trim_end().to_owned()
 }
 
 pub(super) fn hex_lower(bytes: &[u8]) -> String {

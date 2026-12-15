@@ -191,3 +191,71 @@ fn invalid_staged_symlink_is_quarantined_without_touching_its_target() {
     );
     fs::remove_dir_all(root).expect("remove test staging directory");
 }
+
+#[test]
+fn nightly_updates_accept_full_40_character_commit_shas() {
+    let name = "Waypoint-linux-x86_64.AppImage";
+    let full_sha = "0123456789abcdef0123456789abcdef01234567";
+    let tag = format!("nightly-412-{full_sha}");
+    let body = format!(
+        "[{{\"tag_name\":\"{tag}\",\"body\":\"nightly\",\"prerelease\":true,\"draft\":false,\"published_at\":\"2026-03-02T00:00:00Z\",\"assets\":[{}]}}]",
+        asset(name).replace("/v1.2.0/", &format!("/{tag}/"))
+    );
+    let update = UpdateChecker::select_from_json(
+        body.as_bytes(),
+        UpdateChannel::Nightly,
+        "0.1.0",
+        Some(411),
+        "linux-x86_64",
+    )
+    .expect("select 40-char nightly")
+    .expect("newer 40-char nightly release");
+    assert_eq!(update.tag, tag);
+    assert!(validate_release_tag(&tag, UpdateChannel::Nightly).is_ok());
+}
+
+#[test]
+fn staged_update_tags_sort_numerically_newest_first_and_recover_case_insensitively() {
+    let root = temporary_directory("sort-tags");
+    fs::create_dir_all(&root).expect("create staging directory");
+    let full_sha = "0123456789abcdef0123456789abcdef01234567";
+    let nightly_100 = format!("nightly-100-{full_sha}");
+    let tags = [
+        "nightly-99-abcdef1".to_owned(),
+        nightly_100.clone(),
+        "v1.2.0".to_owned(),
+        "v1.10.0".to_owned(),
+    ];
+    for tag in &tags {
+        let package = root.join(format!("waypoint-update-linux-x86_64-{tag}.AppImage"));
+        let bytes = format!("payload-{tag}").into_bytes();
+        fs::write(&package, &bytes).expect("write staged artifact");
+        let sha256 = digest_file(&package, MAX_UPDATE_ASSET_BYTES)
+            .expect("hash artifact")
+            .to_ascii_uppercase();
+        recovery::publish_receipt(StagedUpdate {
+            tag: tag.clone(),
+            platform_target: "linux-x86_64".to_owned(),
+            path: package,
+            size_bytes: bytes.len() as u64,
+            sha256,
+        })
+        .expect("publish receipt");
+    }
+
+    let listed = staged_update_tags(&root, "linux-x86_64").expect("list staged tags");
+    assert_eq!(
+        listed,
+        vec![
+            "v1.10.0".to_owned(),
+            "v1.2.0".to_owned(),
+            nightly_100.clone(),
+            "nightly-99-abcdef1".to_owned(),
+        ]
+    );
+    let recovered = recover_staged_update(&root, "linux-x86_64", &nightly_100)
+        .expect("recover 40-char nightly with uppercase digest");
+    assert_eq!(recovered.tag, nightly_100);
+
+    fs::remove_dir_all(root).expect("remove test staging directory");
+}

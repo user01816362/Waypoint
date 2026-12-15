@@ -476,3 +476,72 @@ fn interrupted_uninstall_can_restore_the_complete_owned_tree() {
     );
     fs::remove_dir_all(root).expect("clean test data");
 }
+
+#[test]
+fn pending_operations_ignores_benign_os_metadata_files_in_staging() {
+    let root = temp_dir("staging-metadata-files");
+    let store_root = root.join("managed");
+    let store = PackageStore::open(&store_root).expect("open store");
+    fs::write(store_root.join(".staging/.DS_Store"), b"finder").expect("write .DS_Store");
+    fs::write(store_root.join(".staging/Thumbs.db"), b"explorer").expect("write Thumbs.db");
+    fs::write(store_root.join(".staging/desktop.ini"), b"shell").expect("write desktop.ini");
+
+    assert!(
+        store
+            .pending_operations()
+            .expect("ignore OS metadata files")
+            .is_empty()
+    );
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn local_suggestions_normalizes_punctuation_in_names_and_filenames() {
+    let root = temp_dir("punctuation-suggestions");
+    let path = root.join("Cool Mod! (v2).zip");
+    write_zip(&path, &[("mod.json", b"{}")]);
+    let preview = PackageStore::review_archive(&path).expect("review archive");
+    let suggestions = local_suggestions(&path, &preview);
+    assert_eq!(suggestions.package_id, "cool-mod-v2");
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn zip_preflight_rejects_mismatched_central_directory_offset() {
+    let root = temp_dir("zip-offset-mismatch");
+    let path = root.join("decoy.zip");
+    let mut bytes = make_zip(&[("mod.json", b"safe payload")]);
+    // Corrupt EOCD central-directory offset (bytes [len-6..len-2] for comment_len == 0)
+    // so it points to offset 0 instead of the actual central directory.
+    let eocd_start = bytes.len() - 22;
+    assert_eq!(&bytes[eocd_start..eocd_start + 4], &[0x50, 0x4b, 0x05, 0x06]);
+    bytes[eocd_start + 16..eocd_start + 20].copy_from_slice(&0_u32.to_le_bytes());
+    fs::write(&path, &bytes).expect("write tampered zip");
+
+    assert!(matches!(
+        PackageStore::review_archive(&path),
+        Err(PackageError::InvalidArchive(_))
+    ));
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn uninstall_reports_missing_owned_file_as_modified() {
+    let root = temp_dir("missing-owned-file");
+    let archive_path = root.join("mod.zip");
+    write_zip(&archive_path, &[("mod.json", b"original")]);
+    let preview = PackageStore::review_archive(&archive_path).expect("review archive");
+    let store = PackageStore::open(root.join("managed")).expect("open store");
+    let (package_id, version) = identity();
+    let staged = store
+        .stage_archive(&archive_path, &preview, package_id.clone(), version.clone())
+        .expect("stage archive");
+    let committed = store.commit(staged).expect("commit package");
+    fs::remove_file(committed.installed_directory.join("mod.json")).expect("remove owned file");
+
+    assert!(matches!(
+        store.uninstall(&package_id, &version),
+        Err(PackageError::ModifiedOwnedFiles(files)) if files == vec!["mod.json".to_owned()]
+    ));
+    fs::remove_dir_all(root).expect("clean test data");
+}

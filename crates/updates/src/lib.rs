@@ -21,7 +21,7 @@ use semver::Version as SemanticVersion;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use url::Url;
-use waypoint_domain::validate_sha256;
+use waypoint_domain::{fs_atomic::sync_directory, sha256_eq, validate_sha256};
 use waypoint_network::{HttpsClient, NetworkError};
 use waypoint_settings::UpdateChannel;
 
@@ -382,7 +382,7 @@ impl UpdateChecker {
             file.sync_all()?;
             drop(file);
             if downloaded != update.asset.size_bytes
-                || digest_file(&temporary, downloaded)? != update.asset.sha256
+                || !sha256_eq(&digest_file(&temporary, downloaded)?, &update.asset.sha256)
             {
                 return Err(UpdateError::IntegrityMismatch);
             }
@@ -394,6 +394,9 @@ impl UpdateChecker {
                 return Err(cancelled());
             }
             fs::rename(&temporary, &path)?;
+            if let Some(parent) = path.parent() {
+                sync_directory(parent);
+            }
             Ok(())
         })();
         if let Err(error) = result {
@@ -451,7 +454,7 @@ fn reuse_verified_staged(
         UpdateError::Io(_) => UpdateError::StagedFileUnreadable,
         other => other,
     })?;
-    if actual_digest != update.asset.sha256 {
+    if !sha256_eq(&actual_digest, &update.asset.sha256) {
         return Err(UpdateError::IntegrityMismatch);
     }
     #[cfg(unix)]
@@ -550,7 +553,7 @@ fn parse_nightly_run(tag: &str) -> Option<u64> {
     let run = pieces.next()?.parse().ok()?;
     let short_sha = pieces.next()?;
     if pieces.next().is_some()
-        || short_sha.len() != 7
+        || !(7..=40).contains(&short_sha.len())
         || !short_sha.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
         return None;

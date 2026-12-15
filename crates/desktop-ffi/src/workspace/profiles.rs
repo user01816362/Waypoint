@@ -1,7 +1,8 @@
 use super::*;
 
 impl CoreState {
-    pub(crate) fn list_profiles(&self) -> Result<Value, String> {
+    pub(crate) fn list_profiles(&mut self) -> Result<Value, String> {
+        let _ = self.installations.reload();
         let current_target = self.current_profile_target();
         let profiles = self.profiles.list().map_err(|error| error.to_string())?;
         let installation_names = self
@@ -44,7 +45,11 @@ impl CoreState {
         name: String,
         target: Option<ProfileTarget>,
     ) -> Result<Value, String> {
-        let target = target.unwrap_or_else(|| self.current_profile_target());
+        let _ = self.installations.reload();
+        let target = match target {
+            Some(target) => target,
+            None => self.resolved_current_profile_target()?,
+        };
         self.validate_profile_target(&target)?;
         let id = profile_id_from_name(&name, &target, &self.profiles)?;
         let mut profile =
@@ -83,6 +88,14 @@ impl CoreState {
             .clone_profile(&source_id, new_id.clone(), name.trim().to_owned())
             .map_err(|error| error.to_string())?;
         Ok(json!({"profile_id": profile.id, "revision": 1}))
+    }
+
+    pub(crate) fn resolved_current_profile_target(&self) -> Result<ProfileTarget, String> {
+        let target = self.current_profile_target();
+        if target == ProfileTarget::Unassigned && self.installations.selected_id().is_some() {
+            return Err("selected installation is unavailable".to_owned());
+        }
+        Ok(target)
     }
 
     pub(crate) fn current_profile_target(&self) -> ProfileTarget {

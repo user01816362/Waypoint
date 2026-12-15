@@ -78,11 +78,8 @@ impl CoreState {
             }
             Command::ListProfiles => self.list_profiles(),
             Command::OpenMods => {
-                let target = self.current_profile_target();
-                if target == ProfileTarget::Unassigned && self.installations.selected_id().is_some()
-                {
-                    return Err("selected installation is unavailable".to_owned());
-                }
+                let _ = self.installations.reload();
+                let target = self.resolved_current_profile_target()?;
                 if self
                     .profiles
                     .active_profile_for(&target)

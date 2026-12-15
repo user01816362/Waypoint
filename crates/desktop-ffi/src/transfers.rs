@@ -26,7 +26,7 @@ impl Transfers {
         let mut active = self
             .active
             .lock()
-            .map_err(|_| "download tracking unavailable")?;
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if active.values().any(|entry| entry.kind == kind) {
             return Err("a download of this kind is already running".into());
         }
@@ -46,7 +46,7 @@ impl Transfers {
         let mut active = self
             .active
             .lock()
-            .map_err(|_| "download tracking unavailable")?;
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(id) = cancel {
             active
                 .get_mut(&id)
@@ -68,9 +68,11 @@ impl Transfers {
 
 impl Transfer<'_> {
     pub(super) fn advance(&self, bytes: u64) -> bool {
-        let Ok(mut active) = self.owner.active.lock() else {
-            return false;
-        };
+        let mut active = self
+            .owner
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(entry) = active.get_mut(&self.id) else {
             return false;
         };
@@ -80,20 +82,25 @@ impl Transfer<'_> {
 
     // Remove the cancel action atomically with the final cancellation check.
     pub(super) fn finish(&self) -> bool {
-        self.owner
+        let mut active = self
+            .owner
             .active
             .lock()
-            .ok()
-            .and_then(|mut map| map.remove(&self.id))
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active
+            .remove(&self.id)
             .is_some_and(|entry| !entry.cancelled)
     }
 }
 
 impl Drop for Transfer<'_> {
     fn drop(&mut self) {
-        if let Ok(mut active) = self.owner.active.lock() {
-            active.remove(&self.id);
-        }
+        let mut active = self
+            .owner
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.remove(&self.id);
     }
 }
 

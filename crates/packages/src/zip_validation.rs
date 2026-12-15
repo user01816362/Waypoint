@@ -3,6 +3,11 @@ use super::*;
 /// Bound central-directory metadata before constructing ZipArchive, which keeps
 /// the library's in-memory entry index bounded for hostile local archives.
 pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
+    let mut file = File::open(path)?;
+    preflight_archive_file(&mut file)
+}
+
+pub(super) fn preflight_archive_file(file: &mut File) -> Result<(), PackageError> {
     const EOCD_SIGNATURE: u32 = 0x0605_4b50;
     const ZIP64_LOCATOR_SIGNATURE: u32 = 0x0706_4b50;
     const ZIP64_EOCD_SIGNATURE: u32 = 0x0606_4b50;
@@ -13,7 +18,6 @@ pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
     const ZIP64_EOCD_FIXED_BYTES: u64 = 56;
     const MAX_COMMENT_BYTES: u64 = u16::MAX as u64;
 
-    let mut file = File::open(path)?;
     let file_len = file.metadata()?.len();
     if file_len < EOCD_FIXED_BYTES as u64 {
         return Err(PackageError::InvalidArchive("end record is missing"));
@@ -69,7 +73,7 @@ pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
         false
     };
 
-    let (entry_count, directory_size, directory_end) = if has_zip64_locator {
+    let (entry_count, directory_size, directory_start, directory_end) = if has_zip64_locator {
         let locator_absolute = locator_offset.ok_or(PackageError::InvalidArchive(
             "ZIP64 locator position is invalid",
         ))?;
@@ -107,6 +111,8 @@ pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
             .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
         let directory_size = read_u64(&zip64_end[40..48])
             .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
+        let directory_offset = read_u64(&zip64_end[48..56])
+            .ok_or(PackageError::InvalidArchive("bad ZIP64 end record"))?;
         if disk_number != 0 || directory_disk != 0 || entries_on_disk != entry_count {
             return Err(PackageError::InvalidArchive(
                 "multi-volume ZIP64 is unsupported",
@@ -115,12 +121,14 @@ pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
         if (legacy_entry_count != u16::MAX && u64::from(legacy_entry_count) != entry_count)
             || (legacy_directory_size != u32::MAX
                 && u64::from(legacy_directory_size) != directory_size)
+            || (legacy_directory_offset != u32::MAX
+                && u64::from(legacy_directory_offset) != directory_offset)
         {
             return Err(PackageError::InvalidArchive(
                 "ZIP64 and legacy end records disagree",
             ));
         }
-        (entry_count, directory_size, zip64_offset)
+        (entry_count, directory_size, directory_offset, zip64_offset)
     } else {
         if legacy_entry_count == u16::MAX
             || legacy_directory_size == u32::MAX
@@ -131,6 +139,7 @@ pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
         (
             u64::from(legacy_entry_count),
             u64::from(legacy_directory_size),
+            u64::from(legacy_directory_offset),
             eocd_absolute,
         )
     };
@@ -146,12 +155,6 @@ pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
             "central directory exceeds the metadata limit",
         ));
     }
-    let directory_start =
-        directory_end
-            .checked_sub(directory_size)
-            .ok_or(PackageError::InvalidArchive(
-                "central directory bounds are invalid",
-            ))?;
     let directory_limit =
         directory_start
             .checked_add(directory_size)
@@ -182,6 +185,13 @@ pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
         {
             return Err(PackageError::InvalidArchive(
                 "central directory entry is invalid",
+            ));
+        }
+        let local_header_offset = read_u32(&header[42..46])
+            .ok_or(PackageError::InvalidArchive("central directory entry is invalid"))?;
+        if local_header_offset != u32::MAX && u64::from(local_header_offset) >= directory_start {
+            return Err(PackageError::InvalidArchive(
+                "central directory entry points outside archive payload",
             ));
         }
         let name_bytes = u64::from(read_u16(&header[28..30]).unwrap_or_default());

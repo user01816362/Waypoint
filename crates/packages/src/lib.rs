@@ -27,6 +27,7 @@ use ownership::validate_manifest;
 use ownership::verify_package_tree;
 use zip_validation::inspect_open_archive;
 use zip_validation::preflight_archive;
+use zip_validation::preflight_archive_file;
 use zip_validation::validate_archive_path;
 
 mod bundle;
@@ -265,13 +266,16 @@ fn ensure_real_directory(path: &Path) -> Result<(), PackageError> {
 }
 
 fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, PackageError> {
-    let mut file = File::open(path)?;
+    let file = File::open(path)?;
     let size = file.metadata()?.len();
     if size > limit {
         return Err(PackageError::OwnershipManifestInvalid);
     }
-    let mut bytes = Vec::with_capacity(size as usize);
-    file.read_to_end(&mut bytes)?;
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(PackageError::OwnershipManifestInvalid);
+    }
     Ok(bytes)
 }
 

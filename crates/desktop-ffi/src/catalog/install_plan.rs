@@ -358,7 +358,13 @@ impl CatalogStore {
         let (operating_system, architecture) = current_catalog_target()
             .ok_or_else(|| "this Waypoint build has no catalog artifact target".to_owned())?;
         let plan = resolver
-            .resolve_package(catalog_id, package_id, version)
+            .resolve_package_for_target(
+                catalog_id,
+                package_id,
+                version,
+                operating_system,
+                architecture,
+            )
             .map_err(|error| error.to_string())?;
         let planned_ids = plan
             .packages

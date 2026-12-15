@@ -353,21 +353,45 @@ impl InstallationRegistry {
     }
 
     pub fn discover_steam(&mut self) -> Result<Vec<GameInstallation>, DiscoveryError> {
+        self.discover_steam_with_warnings()
+            .map(|(installations, _)| installations)
+    }
+
+    fn discover_steam_with_warnings(
+        &mut self,
+    ) -> Result<(Vec<GameInstallation>, Vec<String>), DiscoveryError> {
         let steam_dirs =
             steamlocate::locate_all().map_err(|error| DiscoveryError::Steam(error.to_string()))?;
         let mut observations = Vec::new();
+        let mut warnings = Vec::new();
         for steam_dir in steam_dirs {
-            let libraries = steam_dir
-                .libraries()
-                .map_err(|error| DiscoveryError::Steam(error.to_string()))?;
+            let libraries = match steam_dir.libraries() {
+                Ok(libraries) => libraries,
+                Err(_) => {
+                    warnings.push("steam_library_list_unreadable".to_owned());
+                    continue;
+                }
+            };
             for library in libraries {
-                let library = library.map_err(|error| DiscoveryError::Steam(error.to_string()))?;
+                let library = match library {
+                    Ok(library) => library,
+                    Err(_) => {
+                        warnings.push("steam_library_unreadable".to_owned());
+                        continue;
+                    }
+                };
                 let library_root = match fs::canonicalize(library.path()) {
                     Ok(path) => path,
                     Err(_) => continue,
                 };
                 for app in library.apps() {
-                    let app = app.map_err(|error| DiscoveryError::Steam(error.to_string()))?;
+                    let app = match app {
+                        Ok(app) => app,
+                        Err(_) => {
+                            warnings.push("steam_app_manifest_unreadable".to_owned());
+                            continue;
+                        }
+                    };
                     if app.app_id == 0 {
                         continue;
                     }
@@ -397,7 +421,8 @@ impl InstallationRegistry {
                 }
             }
         }
-        self.record_provider_observations(observations)
+        let installations = self.record_provider_observations(observations)?;
+        Ok((installations, warnings))
     }
 
     /// Discover installed entries from available local providers. Provider
@@ -405,8 +430,11 @@ impl InstallationRegistry {
     /// suppress observations from another provider.
     pub fn discover_known_providers(&mut self) -> ProviderDiscoveryOutcome {
         let mut outcome = ProviderDiscoveryOutcome::default();
-        match self.discover_steam() {
-            Ok(installations) => outcome.installations.extend(installations),
+        match self.discover_steam_with_warnings() {
+            Ok((installations, warnings)) => {
+                outcome.installations.extend(installations);
+                outcome.warnings.extend(warnings);
+            }
             Err(_) => outcome.warnings.push("steam_scan_failed".to_owned()),
         }
 
@@ -566,11 +594,12 @@ impl InstallationRegistry {
                 ],
                 identity_adapter: None,
             };
-            if let Some(existing) = self.installations.get(&installation.id)
-                && existing.path == installation.path
-                && existing.identity_status == IdentityStatus::GameValidated
-                && existing.identity_adapter.is_some()
-            {
+            let existing = self.installations.get(&installation.id);
+            if let Some(existing) = existing.filter(|existing| {
+                existing.path == installation.path
+                    && existing.identity_status == IdentityStatus::GameValidated
+                    && existing.identity_adapter.is_some()
+            }) {
                 installation.game_id = existing.game_id.clone();
                 installation.identity_status = IdentityStatus::GameValidated;
                 installation.identity_adapter = existing.identity_adapter.clone();
@@ -579,10 +608,20 @@ impl InstallationRegistry {
                     .push(IdentityEvidence::GameAdapterMatch);
             }
             validate_record(&installation)?;
-            if let Some(previous) = discovered.insert(installation.id.clone(), installation.clone())
-                && previous != installation
-            {
-                return Err(DiscoveryError::InvalidProviderObservation);
+            match discovered.entry(installation.id.clone()) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(installation);
+                }
+                std::collections::btree_map::Entry::Occupied(mut slot) => {
+                    let existing = slot.get();
+                    let prefer_new = (existing.provider_build_id.is_none()
+                        && installation.provider_build_id.is_some())
+                        || (existing.provider_build_id == installation.provider_build_id
+                            && installation.display_name.len() > existing.display_name.len());
+                    if prefer_new {
+                        slot.insert(installation);
+                    }
+                }
             }
         }
         let discovered = discovered.into_values().collect::<Vec<_>>();

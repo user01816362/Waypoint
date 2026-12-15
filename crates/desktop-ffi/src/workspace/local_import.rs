@@ -9,16 +9,14 @@ pub(crate) fn dispatch_local_package_review(
         Ok(selection) => selection,
         Err(message) => return encode_operation_error(request_id, message),
     };
-    let (profile_id, revision) = match core.state.lock() {
-        Ok(state) => match state.current_mod_profile() {
+    let (profile_id, revision) = {
+        let state = core.lock_state();
+        match state.current_mod_profile() {
             Ok((profile, revision)) => (profile.id, revision),
-            Err(message) => return encode_operation_error(request_id, message),
-        },
-        Err(_) => {
-            return encode_operation_error(
-                request_id,
-                "Waypoint manager state is unavailable".to_owned(),
-            );
+            Err(message) => {
+                drop(state);
+                return encode_operation_error(request_id, message);
+            }
         }
     };
     let preview = match PackageStore::review_archive(&archive_path) {
@@ -41,44 +39,41 @@ pub(crate) fn dispatch_local_package_review(
             );
         }
     };
-    let result = match core.state.lock() {
-        Ok(mut state) => {
-            state
-                .pending_package_reviews
-                .retain(|_, review| review.expires_at_unix_seconds > now);
-            if state.pending_package_reviews.len() >= MAX_PENDING_PACKAGE_REVIEWS {
-                Err(
-                    "too many package reviews are open; import one or review again later"
-                        .to_owned(),
-                )
-            } else {
-                state.pending_package_reviews.insert(
-                    review_id.clone(),
-                    PendingPackageReview {
-                        profile_id: profile_id.clone(),
-                        revision,
-                        archive_path,
-                        file_name: file_name.clone(),
-                        archive_sha256: preview.archive_sha256.clone(),
-                        archive_bytes: preview.archive_bytes,
-                        uncompressed_bytes: preview.uncompressed_bytes,
-                        expires_at_unix_seconds: now.saturating_add(PACKAGE_REVIEW_TTL_SECONDS),
-                    },
-                );
-                Ok(json!({
-                    "review_id": review_id,
-                    "profile_id": profile_id,
-                    "revision": revision,
-                    "suggestions": suggestions,
-                    "file_name": file_name,
-                    "archive_sha256": preview.archive_sha256,
-                    "archive_bytes": preview.archive_bytes,
-                    "uncompressed_bytes": preview.uncompressed_bytes,
-                    "entries": entries
-                }))
-            }
+    let result = {
+        let mut state = core.lock_state();
+        state
+            .pending_package_reviews
+            .retain(|_, review| review.expires_at_unix_seconds > now);
+        if state.pending_package_reviews.len() >= MAX_PENDING_PACKAGE_REVIEWS {
+            Err(
+                "too many package reviews are open; import one or review again later".to_owned(),
+            )
+        } else {
+            state.pending_package_reviews.insert(
+                review_id.clone(),
+                PendingPackageReview {
+                    profile_id: profile_id.clone(),
+                    revision,
+                    archive_path,
+                    file_name: file_name.clone(),
+                    archive_sha256: preview.archive_sha256.clone(),
+                    archive_bytes: preview.archive_bytes,
+                    uncompressed_bytes: preview.uncompressed_bytes,
+                    expires_at_unix_seconds: now.saturating_add(PACKAGE_REVIEW_TTL_SECONDS),
+                },
+            );
+            Ok(json!({
+                "review_id": review_id,
+                "profile_id": profile_id,
+                "revision": revision,
+                "suggestions": suggestions,
+                "file_name": file_name,
+                "archive_sha256": preview.archive_sha256,
+                "archive_bytes": preview.archive_bytes,
+                "uncompressed_bytes": preview.uncompressed_bytes,
+                "entries": entries
+            }))
         }
-        Err(_) => Err("Waypoint manager state is unavailable".to_owned()),
     };
     match result {
         Ok(result) => encode_response(Response {
@@ -113,27 +108,26 @@ pub(crate) fn dispatch_local_package_import(
         );
     }
 
-    let _import_permit = match core.begin_package_import() {
-        Ok(permit) => permit,
-        Err(message) => return local_package_import_error(core, request_id, message),
-    };
+    let _import_permit = core.begin_package_import();
 
-    let reservation = match core.state.lock() {
-        Ok(mut state) => (|| {
-            let now = now_unix_seconds();
-            state
-                .pending_package_reviews
-                .retain(|_, review| review.expires_at_unix_seconds > now);
-            validate_local_package_profile(&state, &profile_id, expected_revision, &package_id)?;
-            state
-                .pending_package_reviews
-                .remove(&review_id)
-                .filter(|review| review.profile_id == profile_id && review.revision == expected_revision)
-                .ok_or_else(|| {
-                    "local package review expired, was used or belongs to another profile revision; review it again".to_owned()
-                })
-        })(),
-        Err(_) => Err("Waypoint manager state is unavailable".to_owned()),
+    let reservation = {
+        let mut state = core.lock_state();
+        let now = now_unix_seconds();
+        state
+            .pending_package_reviews
+            .retain(|_, review| review.expires_at_unix_seconds > now);
+        validate_local_package_profile(&state, &profile_id, expected_revision, &package_id)
+            .and_then(|_| {
+                state
+                    .pending_package_reviews
+                    .remove(&review_id)
+                    .filter(|review| {
+                        review.profile_id == profile_id && review.revision == expected_revision
+                    })
+                    .ok_or_else(|| {
+                        "local package review expired, was used or belongs to another profile revision; review it again".to_owned()
+                    })
+            })
     };
     let pending = match reservation {
         Ok(pending) => pending,
@@ -148,7 +142,7 @@ pub(crate) fn dispatch_local_package_import(
             return local_package_import_error(core, request_id, error.to_string());
         }
     };
-    if preview.archive_sha256 != pending.archive_sha256
+    if !waypoint_domain::sha256_eq(&preview.archive_sha256, &pending.archive_sha256)
         || preview.archive_bytes != pending.archive_bytes
         || preview.uncompressed_bytes != pending.uncompressed_bytes
     {
@@ -171,11 +165,9 @@ pub(crate) fn dispatch_local_package_import(
         }
     };
 
-    let precommit_check = match core.state.lock() {
-        Ok(state) => {
-            validate_local_package_profile(&state, &profile_id, expected_revision, &package_id)
-        }
-        Err(_) => Err("Waypoint manager state is unavailable".to_owned()),
+    let precommit_check = {
+        let state = core.lock_state();
+        validate_local_package_profile(&state, &profile_id, expected_revision, &package_id)
     };
     if let Err(message) = precommit_check {
         let message = match core.packages.discard_staged(staged) {
@@ -196,78 +188,69 @@ pub(crate) fn dispatch_local_package_import(
         }
     };
 
-    let result = match core.state.lock() {
-        Ok(mut state) => {
-            let profile = validate_local_package_profile(
-                &state,
-                &profile_id,
-                expected_revision,
-                &package_id,
-            );
-            match profile {
-                Err(message) => Err(format!(
-                    "{message}; verified package data remains in Waypoint storage for reuse"
-                )),
-                Ok(mut profile) => {
-                    let upsert_result = profile.upsert_mod(
-                        package_id.clone(),
-                        ModEntry {
-                            version: version.clone(),
-                            enabled: false,
-                            source: PackageSource::Local {
-                                sha256: pending.archive_sha256.clone(),
-                                original_filename: pending.file_name,
-                            },
-                            dependencies: Vec::new(),
-                            pinned_version: None,
-                            ignored_version: None,
+    let result = {
+        let mut state = core.lock_state();
+        let profile =
+            validate_local_package_profile(&state, &profile_id, expected_revision, &package_id);
+        match profile {
+            Err(message) => Err(format!(
+                "{message}; verified package data remains in Waypoint storage for reuse"
+            )),
+            Ok(mut profile) => {
+                let upsert_result = profile.upsert_mod(
+                    package_id.clone(),
+                    ModEntry {
+                        version: version.clone(),
+                        enabled: false,
+                        source: PackageSource::Local {
+                            sha256: pending.archive_sha256.clone(),
+                            original_filename: pending.file_name,
                         },
-                    );
-                    match upsert_result {
-                        Err(error) => Err(format!(
-                            "profile update failed: {error}; verified package data remains in Waypoint storage for reuse"
-                        )),
-                        Ok(()) => match state.profiles.save(profile, expected_revision) {
-                            Ok(revision) => {
-                                let _ = state.diagnostics.record(
-                                    LogLevel::Info,
-                                    LogComponent::Package,
-                                    "local_package_imported",
-                                    "Local package was imported into a profile.",
-                                    Default::default(),
-                                );
-                                Ok(json!({
-                                    "profile_id": profile_id,
-                                    "revision": revision,
-                                    "package_id": package_id,
-                                    "version": version,
-                                    "enabled": false,
-                                    "source_sha256": pending.archive_sha256,
-                                    "reused_existing": reused_existing,
-                                    "cleanup_pending": commit.cleanup_pending
-                                }))
-                            }
-                            Err(error) => {
-                                let _ = state.diagnostics.record(
-                                    LogLevel::Warning,
-                                    LogComponent::Package,
-                                    "local_package_profile_save_failed",
-                                    "Profile save failed after package commit; package data was preserved in Waypoint storage.",
-                                    Default::default(),
-                                );
-                                Err(format!(
-                                    "profile save failed: {error}; verified package data remains in Waypoint storage for reuse"
-                                ))
-                            }
-                        },
-                    }
+                        dependencies: Vec::new(),
+                        pinned_version: None,
+                        ignored_version: None,
+                    },
+                );
+                match upsert_result {
+                    Err(error) => Err(format!(
+                        "profile update failed: {error}; verified package data remains in Waypoint storage for reuse"
+                    )),
+                    Ok(()) => match state.profiles.save(profile, expected_revision) {
+                        Ok(revision) => {
+                            let _ = state.diagnostics.record(
+                                LogLevel::Info,
+                                LogComponent::Package,
+                                "local_package_imported",
+                                "Local package was imported into a profile.",
+                                Default::default(),
+                            );
+                            Ok(json!({
+                                "profile_id": profile_id,
+                                "revision": revision,
+                                "package_id": package_id,
+                                "version": version,
+                                "enabled": false,
+                                "source_sha256": pending.archive_sha256,
+                                "reused_existing": reused_existing,
+                                "cleanup_pending": commit.cleanup_pending
+                            }))
+                        }
+                        Err(error) => {
+                            let _ = state.diagnostics.record(
+                                LogLevel::Warning,
+                                LogComponent::Package,
+                                "local_package_profile_save_failed",
+                                "Profile save failed after package commit; package data was preserved in Waypoint storage.",
+                                Default::default(),
+                            );
+                            Err(format!(
+                                "profile save failed: {error}; verified package data remains in Waypoint storage for reuse"
+                            ))
+                        }
+                    },
                 }
             }
         }
-        Err(_) => Err(
-            "Waypoint manager state is unavailable; verified package data remains in Waypoint storage for reuse"
-                .to_owned(),
-        ),
     };
 
     match result {
@@ -296,14 +279,14 @@ fn validate_local_package_profile(
 }
 
 fn local_package_import_error(core: &CoreHandle, request_id: String, message: String) -> Vec<u8> {
-    if let Ok(mut state) = core.state.lock() {
-        let _ = state.diagnostics.record(
-            LogLevel::Error,
-            LogComponent::Package,
-            "local_package_import_failed",
-            "Local package import failed.",
-            Default::default(),
-        );
-    }
+    let mut state = core.lock_state();
+    let _ = state.diagnostics.record(
+        LogLevel::Error,
+        LogComponent::Package,
+        "local_package_import_failed",
+        "Local package import failed.",
+        Default::default(),
+    );
+    drop(state);
     encode_operation_error(request_id, message)
 }

@@ -44,7 +44,7 @@ mod transfers;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::c_void,
-    fs::{self, OpenOptions},
+    fs,
     io::Write,
     path::{Path, PathBuf},
     ptr, slice,
@@ -103,6 +103,7 @@ struct CoreState {
     settings: SettingsStore,
     diagnostics: DiagnosticLog,
     catalogs: CatalogStore,
+    compatibility: CompatibilityManifest,
     installations: InstallationRegistry,
     pending_package_reviews: BTreeMap<String, PendingPackageReview>,
     onboarding_path: PathBuf,
@@ -192,6 +193,22 @@ pub struct CoreHandle {
     packages: Arc<PackageStore>,
     package_imports: Mutex<()>,
     refreshing_catalogs: Mutex<BTreeSet<CatalogId>>,
+    active_staging: Mutex<BTreeSet<String>>,
+}
+
+struct ActiveStagingGuard<'a> {
+    active_staging: &'a Mutex<BTreeSet<String>>,
+    operation_id: String,
+}
+
+impl Drop for ActiveStagingGuard<'_> {
+    fn drop(&mut self) {
+        let mut active = self
+            .active_staging
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.remove(&self.operation_id);
+    }
 }
 
 struct CatalogRefreshPermit<'a> {
@@ -201,9 +218,11 @@ struct CatalogRefreshPermit<'a> {
 
 impl Drop for CatalogRefreshPermit<'_> {
     fn drop(&mut self) {
-        if let Ok(mut refreshing) = self.refreshing_catalogs.lock() {
-            refreshing.remove(&self.catalog_id);
-        }
+        let mut refreshing = self
+            .refreshing_catalogs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        refreshing.remove(&self.catalog_id);
     }
 }
 
@@ -217,16 +236,34 @@ impl CoreHandle {
             packages,
             package_imports: Mutex::new(()),
             refreshing_catalogs: Mutex::new(BTreeSet::new()),
+            active_staging: Mutex::new(BTreeSet::new()),
         })
     }
 
-    fn begin_package_import(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, CoreState> {
+        match self.state.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                let mut guard = poisoned.into_inner();
+                let _ = guard.diagnostics.record(
+                    LogLevel::Warning,
+                    LogComponent::Manager,
+                    "manager_state_lock_recovered",
+                    "Recovered manager state lock after an unexpected error.",
+                    Default::default(),
+                );
+                guard
+            }
+        }
+    }
+
+    fn begin_package_import(&self) -> std::sync::MutexGuard<'_, ()> {
         // PackageStore is shared outside CoreState so archive I/O and tree
         // verification do not block unrelated manager commands. Serialize its
         // import transactions independently to avoid conflicting commits.
         self.package_imports
             .lock()
-            .map_err(|_| "package import state is unavailable".to_owned())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn begin_catalog_refresh(
@@ -236,7 +273,7 @@ impl CoreHandle {
         let mut refreshing = self
             .refreshing_catalogs
             .lock()
-            .map_err(|_| "catalog refresh state is unavailable".to_owned())?;
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if !refreshing.insert(catalog_id.clone()) {
             return Err("a refresh for this catalog is already running".to_owned());
         }
@@ -244,6 +281,34 @@ impl CoreHandle {
             refreshing_catalogs: &self.refreshing_catalogs,
             catalog_id: catalog_id.clone(),
         })
+    }
+
+    fn register_active_staging(&self, operation_id: String) -> ActiveStagingGuard<'_> {
+        let mut active = self
+            .active_staging
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.insert(operation_id.clone());
+        ActiveStagingGuard {
+            active_staging: &self.active_staging,
+            operation_id,
+        }
+    }
+
+    fn is_active_staging(&self, operation_id: &str) -> bool {
+        let active = self
+            .active_staging
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.contains(operation_id)
+    }
+
+    fn active_staging_snapshot(&self) -> BTreeSet<String> {
+        let active = self
+            .active_staging
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.clone()
     }
 }
 
@@ -444,7 +509,10 @@ fn encode_response(mut response: Response) -> Vec<u8> {
                 }),
             };
             serde_json::to_vec(&fallback).unwrap_or_else(|_| {
-                br#"{"schema_version":6,"request_id":"","success":false,"result":null,"error":{"code":"internal_error","message":"response encoding failed"}}"#.to_vec()
+                format!(
+                    r#"{{"schema_version":{ABI_VERSION},"request_id":"","success":false,"result":null,"error":{{"code":"internal_error","message":"response encoding failed"}}}}"#
+                )
+                .into_bytes()
             })
         }
     }

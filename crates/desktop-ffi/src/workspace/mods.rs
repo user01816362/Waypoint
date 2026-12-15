@@ -110,7 +110,9 @@ impl CoreState {
             .get(&package_id)
             .ok_or("package is not present in the selected profile")?;
         let defaults = self
-            .package_schema(&package_id, &entry.version)?
+            .package_schema(&package_id, &entry.version)
+            .ok()
+            .flatten()
             .map(|schema| schema.defaults())
             .unwrap_or_else(|| json!({}));
         let revision = if profile.mod_config.remove(&package_id).is_some() {
@@ -120,20 +122,19 @@ impl CoreState {
         } else {
             expected_revision
         };
+        let config_json =
+            serde_json::to_string_pretty(&defaults).unwrap_or_else(|_| "{}".to_owned());
         Ok(json!({
             "profile_id": profile_id,
             "revision": revision,
             "package_id": package_id,
-            "config_json": defaults.to_string(),
+            "config_json": config_json,
             "has_config_override": false
         }))
     }
 
     pub(crate) fn current_mod_profile(&self) -> Result<(Profile, u64), String> {
-        let target = self.current_profile_target();
-        if target == ProfileTarget::Unassigned && self.installations.selected_id().is_some() {
-            return Err("selected installation is unavailable".to_owned());
-        }
+        let target = self.resolved_current_profile_target()?;
         self.profiles
             .active_profile_for(&target)
             .map_err(|error| error.to_string())?

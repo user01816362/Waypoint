@@ -15,18 +15,20 @@ impl FileProfileStore {
         let (local_profile, local_revision) = self.get(id)?;
         let local_profile_hash = profile_digest(&local_profile)?;
         let shared = read_shared_archive(&folder, &shared_path, id)?;
-        if let Some(shared) = &shared
-            && shared.archive.profile.target != local_profile.target
-        {
+        let state = read_sync_state(&state_path, id, &folder_key)?;
+        if let Some(shared) = shared.as_ref().filter(|shared| {
+            shared.archive.profile.target != local_profile.target
+                && !(state.is_some() && shared.archive.profile.target == ProfileTarget::Unassigned)
+        }) {
             let local_copy = write_conflict_copy(&folder, id, "local", &local_profile)?;
             let shared_copy = write_conflict_copy(&folder, id, "shared", &shared.archive.profile)?;
+            drop(lock);
             return Ok(FolderSyncOutcome::Conflict {
                 shared_revision: Some(shared.archive.shared_revision),
                 local_copy,
                 shared_copy: Some(shared_copy),
             });
         }
-        let state = read_sync_state(&state_path, id, &folder_key)?;
 
         let Some(shared) = shared else {
             if let Some(state) = state {
@@ -82,7 +84,10 @@ impl FileProfileStore {
         };
 
         let shared_hash = bytes_digest(&shared.bytes);
-        let shared_profile_hash = profile_digest(&shared.archive.profile)?;
+        let mut mapped_shared_profile = shared.archive.profile.clone();
+        mapped_shared_profile.target = local_profile.target.clone();
+        mapped_shared_profile.schema_version = local_profile.schema_version;
+        let mapped_shared_profile_hash = profile_digest(&mapped_shared_profile)?;
         let pending = pending_shared_branches(
             &folder,
             id,
@@ -103,7 +108,7 @@ impl FileProfileStore {
             });
         }
         let Some(state) = state else {
-            if local_profile_hash == shared_profile_hash {
+            if local_profile_hash == mapped_shared_profile_hash {
                 let state = new_folder_sync_state(
                     id,
                     folder_key,
@@ -129,7 +134,7 @@ impl FileProfileStore {
 
         let local_unchanged = local_profile_hash == state.local_profile_sha256;
         let shared_unchanged = shared_hash == state.shared_file_sha256;
-        if local_profile_hash == shared_profile_hash {
+        if local_profile_hash == mapped_shared_profile_hash {
             let state = new_folder_sync_state(
                 id,
                 folder_key,
@@ -156,14 +161,19 @@ impl FileProfileStore {
         }
 
         if local_unchanged && !shared_unchanged {
+            let mut pulled_profile = shared.archive.profile.clone();
+            pulled_profile.target = local_profile.target.clone();
+            pulled_profile.schema_version = PROFILE_SCHEMA_VERSION;
+            pulled_profile.validate()?;
+            let pulled_profile_hash = profile_digest(&pulled_profile)?;
             let next_state = new_folder_sync_state(
                 id,
                 folder_key,
-                shared_profile_hash,
+                pulled_profile_hash,
                 shared_hash,
                 &shared.archive,
             )?;
-            let revision = self.save(shared.archive.profile, local_revision)?;
+            let revision = self.save(pulled_profile, local_revision)?;
             write_sync_state(&state_path, &next_state)?;
             drop(lock);
             return Ok(FolderSyncOutcome::Pulled {
@@ -181,7 +191,14 @@ impl FileProfileStore {
                 .ok_or_else(|| {
                     ProfileStoreError::CorruptStore("shared profile revision overflowed".into())
                 })?;
-            let archive = new_sync_archive(next_shared_revision, local_profile)?;
+            let mut published_profile = local_profile.clone();
+            published_profile.schema_version = PROFILE_SCHEMA_VERSION;
+            if shared.archive.profile.target == ProfileTarget::Unassigned
+                && local_profile.target != ProfileTarget::Unassigned
+            {
+                published_profile.target = ProfileTarget::Unassigned;
+            }
+            let archive = new_sync_archive(next_shared_revision, published_profile)?;
             let archive_bytes = serialize_sync_archive(&archive)?;
             install_shared_archive(&folder, &shared_path, Some(&shared_hash), &archive_bytes)?;
             let next_shared_hash = bytes_digest(&archive_bytes);
@@ -318,7 +335,12 @@ impl FileProfileStore {
                     .ok_or_else(|| {
                         ProfileStoreError::CorruptStore("shared profile revision overflowed".into())
                     })?;
-                let archive = new_sync_archive(next_shared_revision, local_profile)?;
+                let mut shared_published = local_profile.clone();
+                shared_published.schema_version = PROFILE_SCHEMA_VERSION;
+                if shared.archive.profile.target != local_profile.target {
+                    shared_published.target = ProfileTarget::Unassigned;
+                }
+                let archive = new_sync_archive(next_shared_revision, shared_published)?;
                 let archive_bytes = serialize_sync_archive(&archive)?;
                 install_shared_archive(
                     &folder,
@@ -340,13 +362,19 @@ impl FileProfileStore {
                 })
             }
             FolderSyncResolution::UseShared => {
-                let mut shared_profile = shared.archive.profile.clone();
+                let mut local_adopted = shared.archive.profile.clone();
                 // Installation IDs are local to each device. Sync profile
                 // content while retaining the scope already reviewed locally.
-                shared_profile.target = local_profile.target.clone();
-                shared_profile.schema_version = PROFILE_SCHEMA_VERSION;
-                shared_profile.validate()?;
-                let mapped_profile_hash = profile_digest(&shared_profile)?;
+                local_adopted.target = local_profile.target.clone();
+                local_adopted.schema_version = PROFILE_SCHEMA_VERSION;
+                local_adopted.validate()?;
+                let mapped_profile_hash = profile_digest(&local_adopted)?;
+                let mut shared_adopted = local_adopted.clone();
+                if shared.archive.profile.target != local_profile.target {
+                    // Publish a portable target so the originating device does
+                    // not bounce back into a target-mismatch conflict.
+                    shared_adopted.target = ProfileTarget::Unassigned;
+                }
                 let next_shared_revision = shared
                     .archive
                     .shared_revision
@@ -355,17 +383,17 @@ impl FileProfileStore {
                     .ok_or_else(|| {
                         ProfileStoreError::CorruptStore("shared profile revision overflowed".into())
                     })?;
-                let archive = new_sync_archive(next_shared_revision, shared_profile.clone())?;
+                let archive = new_sync_archive(next_shared_revision, shared_adopted)?;
                 let archive_bytes = serialize_sync_archive(&archive)?;
+                if local_profile_hash != mapped_profile_hash {
+                    self.save(local_adopted, local_revision)?;
+                }
                 install_shared_archive(
                     &folder,
                     &shared_path,
                     Some(&bytes_digest(&shared.bytes)),
                     &archive_bytes,
                 )?;
-                if local_profile_hash != shared_profile_hash {
-                    self.save(shared_profile, local_revision)?;
-                }
                 let next_state = new_folder_sync_state(
                     id,
                     folder_key,

@@ -1,6 +1,11 @@
 //! Exact, fail-closed compatibility checks for game/runtime support cells.
 
-use std::{collections::HashSet, fs, path::Path};
+use std::{
+    collections::HashSet,
+    fs::{self, File},
+    io::Read,
+    path::Path,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +32,32 @@ pub struct BuildTarget {
     pub host_target: String,
 }
 
+/// Capability tiers declared for an adapter/cell. All tiers default to false
+/// (fail-closed) unless explicitly recorded alongside runtime evidence.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdapterCapabilities {
+    #[serde(default)]
+    pub identity_verified: bool,
+    #[serde(default)]
+    pub content_deployment: bool,
+    #[serde(default)]
+    pub loader_orchestration: bool,
+    #[serde(default)]
+    pub waypoint_payload_menu: bool,
+}
+
+impl AdapterCapabilities {
+    pub fn is_empty(&self) -> bool {
+        !self.identity_verified
+            && !self.content_deployment
+            && !self.loader_orchestration
+            && !self.waypoint_payload_menu
+    }
+}
+
+pub type CapabilityTiers = AdapterCapabilities;
+
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompatibilityCell {
@@ -46,6 +77,8 @@ pub struct CompatibilityCell {
     pub status: EvidenceStatus,
     pub verified_on: String,
     pub evidence_ref: String,
+    #[serde(default, skip_serializing_if = "AdapterCapabilities::is_empty")]
+    pub capabilities: AdapterCapabilities,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -120,14 +153,35 @@ impl std::error::Error for ManifestError {}
 
 impl CompatibilityManifest {
     pub fn load(path: &Path) -> Result<Self, ManifestError> {
-        let metadata = fs::metadata(path).map_err(ManifestError::Io)?;
+        let metadata = fs::symlink_metadata(path).map_err(ManifestError::Io)?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(ManifestError::Invalid(
+                "compatibility manifest path is not a regular file".into(),
+            ));
+        }
         if metadata.len() > MAX_MANIFEST_BYTES {
             return Err(ManifestError::TooLarge {
                 actual: metadata.len(),
                 limit: MAX_MANIFEST_BYTES,
             });
         }
-        let bytes = fs::read(path).map_err(ManifestError::Io)?;
+        let file = File::open(path).map_err(ManifestError::Io)?;
+        let opened = file.metadata().map_err(ManifestError::Io)?;
+        if !opened.is_file() {
+            return Err(ManifestError::Invalid(
+                "compatibility manifest path is not a regular file".into(),
+            ));
+        }
+        if opened.len() > MAX_MANIFEST_BYTES {
+            return Err(ManifestError::TooLarge {
+                actual: opened.len(),
+                limit: MAX_MANIFEST_BYTES,
+            });
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(opened.len()).unwrap_or(0));
+        file.take(MAX_MANIFEST_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(ManifestError::Io)?;
         if bytes.len() as u64 > MAX_MANIFEST_BYTES {
             return Err(ManifestError::TooLarge {
                 actual: bytes.len() as u64,
@@ -230,6 +284,10 @@ impl CompatibilityManifest {
                 cell.cpu.as_str(),
                 cell.runtime.as_str(),
                 cell.loader.as_str(),
+                cell.adapter_version.as_str(),
+                cell.graphics_api.as_str(),
+                cell.launch_route.as_str(),
+                cell.menu_route.as_str(),
                 cell.execution_environment,
                 cell.process_namespace.as_str(),
             );
@@ -262,7 +320,12 @@ impl CompatibilityManifest {
             [cell] => SupportDecision::Unsupported {
                 reasons: vec![UnsupportedReason::NotRuntimeVerified(cell.status)],
             },
-            [] if self.cells.iter().any(|cell| cell.game_id == target.game_id) => {
+            [] if self.cells.iter().any(|cell| {
+                cell.game_id == target.game_id
+                    && cell.release_platform == target.release_platform
+                    && cell.os_version == target.os_version
+            }) =>
+            {
                 SupportDecision::Unsupported {
                     reasons: vec![UnsupportedReason::EvidenceConflict],
                 }
@@ -416,5 +479,24 @@ mod tests {
         assert!(CompatibilityManifest::from_json(unknown.as_bytes()).is_err());
         let duplicate = MANIFEST.replace("]\n    }", ", {\"release_platform\":\"linux-x86_64\",\"game_id\":\"example-game\",\"game_build\":\"build-123\",\"os_version\":\"linux-test-image\",\"cpu\":\"x86_64\",\"runtime\":\"unity-mono\",\"loader\":\"native-adapter-1\",\"adapter_version\":\"1.0.0\",\"graphics_api\":\"vulkan\",\"launch_route\":\"steam-native\",\"menu_route\":\"vulkan-overlay-v1\",\"execution_environment\":\"native\",\"process_namespace\":\"host\",\"status\":\"runtime-verified\",\"verified_on\":\"2026-12-10\",\"evidence_ref\":\"evidence\"}]\n    }");
         assert!(CompatibilityManifest::from_json(duplicate.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn distinct_graphics_backends_coexist_and_other_platforms_report_no_exact_cell() {
+        let multi_backend = MANIFEST.replace("]\n    }", ", {\"release_platform\":\"linux-x86_64\",\"game_id\":\"example-game\",\"game_build\":\"build-123\",\"os_version\":\"linux-test-image\",\"cpu\":\"x86_64\",\"runtime\":\"unity-mono\",\"loader\":\"native-adapter-1\",\"adapter_version\":\"1.0.0\",\"graphics_api\":\"opengl\",\"launch_route\":\"steam-native\",\"menu_route\":\"opengl-overlay-v1\",\"execution_environment\":\"native\",\"process_namespace\":\"host\",\"status\":\"runtime-verified\",\"verified_on\":\"2026-12-10\",\"evidence_ref\":\"evidence-gl\",\"capabilities\":{\"identity_verified\":true,\"content_deployment\":true}}]\n    }");
+        let manifest = CompatibilityManifest::from_json(multi_backend.as_bytes()).unwrap();
+        assert_eq!(manifest.cells.len(), 2);
+        assert!(manifest.cells[1].capabilities.identity_verified);
+        assert!(manifest.cells[1].capabilities.content_deployment);
+        assert!(!manifest.cells[1].capabilities.waypoint_payload_menu);
+
+        let mut other_platform = target();
+        other_platform.release_platform = "macos-arm64".into();
+        other_platform.os_version = "macos-27".into();
+        assert!(matches!(
+            manifest.check(&other_platform),
+            SupportDecision::Unsupported { reasons }
+                if reasons == vec![UnsupportedReason::NoExactCell]
+        ));
     }
 }

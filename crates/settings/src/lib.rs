@@ -3,20 +3,16 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
-    fs::{self, OpenOptions},
-    io::{self, Write},
+    fs::{self, File},
+    io::{self, Read},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
-
-#[cfg(unix)]
-use std::fs::File;
+use waypoint_domain::fs_atomic;
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 const NAVIGATION_SHORTCUT_ACTIONS: [(&str, &str); 6] = [
     ("open-library", "1"),
     ("open-profiles", "2"),
@@ -225,7 +221,26 @@ impl SettingsStore {
                 limit: MAX_SETTINGS_BYTES,
             }),
             Ok(_) => {
-                let value: serde_json::Value = serde_json::from_slice(&fs::read(&self.file)?)?;
+                let file = File::open(&self.file)?;
+                let opened = file.metadata()?;
+                if !opened.is_file() {
+                    return Err(SettingsError::UnsafePath);
+                }
+                if opened.len() > MAX_SETTINGS_BYTES {
+                    return Err(SettingsError::TooLarge {
+                        actual: opened.len(),
+                        limit: MAX_SETTINGS_BYTES,
+                    });
+                }
+                let mut bytes = Vec::with_capacity(usize::try_from(opened.len()).unwrap_or(0));
+                file.take(MAX_SETTINGS_BYTES + 1).read_to_end(&mut bytes)?;
+                if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+                    return Err(SettingsError::TooLarge {
+                        actual: bytes.len() as u64,
+                        limit: MAX_SETTINGS_BYTES,
+                    });
+                }
+                let value: serde_json::Value = serde_json::from_slice(&bytes)?;
                 let schema_version = value
                     .get("schema_version")
                     .and_then(serde_json::Value::as_u64)
@@ -235,7 +250,8 @@ impl SettingsStore {
                         let previous: UserSettingsV1 = serde_json::from_value(value)?;
                         let settings = UserSettings::from(previous);
                         settings.validate()?;
-                        self.save(&settings)?;
+                        // Best-effort persistence: read-only storage must not block startup.
+                        let _ = self.save(&settings);
                         Ok(settings)
                     }
                     version if version == u64::from(SETTINGS_SCHEMA_VERSION) => {
@@ -267,20 +283,7 @@ impl SettingsStore {
                 limit: MAX_SETTINGS_BYTES,
             });
         }
-        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temporary = self.root.join(format!("settings.{sequence}.tmp"));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-        if let Err(error) = fs::rename(&temporary, &self.file) {
-            let _ = fs::remove_file(&temporary);
-            return Err(SettingsError::Io(error));
-        }
-        sync_directory(&self.root);
+        fs_atomic::write_atomic(&self.file, &bytes)?;
         Ok(())
     }
 }
@@ -377,26 +380,32 @@ fn valid_navigation_key(value: &str) -> bool {
 }
 
 fn valid_locale(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 35
-        && value.split('-').all(|part| {
-            (2..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphabetic())
-        })
-}
-
-#[cfg(unix)]
-fn sync_directory(directory: &Path) {
-    if let Ok(file) = File::open(directory) {
-        let _ = file.sync_all();
+    if value.is_empty() || value.len() > 35 {
+        return false;
     }
+    let mut parts = value.split('-');
+    let Some(language) = parts.next() else {
+        return false;
+    };
+    if !(2..=8).contains(&language.len())
+        || !language.bytes().all(|byte| byte.is_ascii_alphabetic())
+    {
+        return false;
+    }
+    parts.all(|part| {
+        ((2..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphabetic()))
+            || (part.len() == 3 && part.bytes().all(|byte| byte.is_ascii_digit()))
+            || ((4..=8).contains(&part.len())
+                && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+    })
 }
-
-#[cfg(not(unix))]
-fn sync_directory(_directory: &Path) {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
     fn temp_dir() -> PathBuf {
         let path = std::env::temp_dir().join(format!(
@@ -557,5 +566,15 @@ mod tests {
         assert!(migrated.get("reduced_motion").is_none());
 
         fs::remove_dir_all(root).expect("clean temp settings directory");
+    }
+
+    #[test]
+    fn locale_validation_accepts_un_m49_numeric_regions_and_rejects_invalid_tags() {
+        for valid in ["en", "en-US", "es-419", "zh-Hans-CN", "de-DE-1996"] {
+            assert!(valid_locale(valid), "expected {valid} to be valid");
+        }
+        for invalid in ["", "419", "123-US", "es-41", "es-", "-es", "es-419!"] {
+            assert!(!valid_locale(invalid), "expected {invalid} to be invalid");
+        }
     }
 }

@@ -324,3 +324,135 @@ fn folder_sync_detects_and_supersedes_an_uncommitted_future_revision() {
     let archive: FolderSyncArchive = serde_json::from_slice(&fs::read(remote).unwrap()).unwrap();
     assert_eq!(archive.profile.name, "Local choice");
 }
+
+#[test]
+fn two_device_folder_sync_converges_without_target_ping_pong() {
+    let directory = TestDirectory::new();
+    let shared = directory.0.join("shared-two-devices");
+    let device_a = profile_store(&directory.0.join("device-a"));
+    let device_b = profile_store(&directory.0.join("device-b"));
+    fs::create_dir(&shared).expect("create shared folder");
+
+    let id = ProfileId::new("shared-profile").expect("valid ID");
+    let target_a = ProfileTarget::Installation {
+        installation_id: "install-aaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+    };
+    let target_b = ProfileTarget::Installation {
+        installation_id: "install-bbbbbbbbbbbbbbbbbbbbbbbb".to_owned(),
+    };
+    let mut profile_a = profile("shared-profile", "Initial");
+    profile_a.target = target_a.clone();
+    let mut profile_b = profile("shared-profile", "Initial");
+    profile_b.target = target_b.clone();
+    device_a.create(profile_a).expect("create profile on A");
+    device_b.create(profile_b).expect("create profile on B");
+
+    assert_eq!(
+        device_a.sync_to_folder(&id, &shared).expect("A publishes"),
+        FolderSyncOutcome::Published { shared_revision: 1 }
+    );
+    assert!(matches!(
+        device_b
+            .sync_to_folder(&id, &shared)
+            .expect("B reviews initial cross-device scope"),
+        FolderSyncOutcome::Conflict { .. }
+    ));
+    assert_eq!(
+        device_b
+            .resolve_folder_sync(&id, &shared, FolderSyncResolution::UseShared)
+            .expect("B adopts shared content"),
+        FolderSyncOutcome::Published { shared_revision: 2 }
+    );
+    assert_eq!(
+        device_b
+            .sync_to_folder(&id, &shared)
+            .expect("B stays converged"),
+        FolderSyncOutcome::Unchanged { shared_revision: 2 }
+    );
+    // Device A must converge cleanly without bouncing into a target conflict.
+    assert_eq!(
+        device_a
+            .sync_to_folder(&id, &shared)
+            .expect("A converges without ping-pong"),
+        FolderSyncOutcome::Unchanged { shared_revision: 2 }
+    );
+    assert_eq!(device_a.get(&id).expect("A profile").0.target, target_a);
+    assert_eq!(device_b.get(&id).expect("B profile").0.target, target_b);
+
+    // Subsequent edits propagate in both directions while keeping local targets.
+    let (_, rev_a) = device_a.get(&id).expect("read A");
+    device_a.rename(&id, "Edited on A", rev_a).expect("edit A");
+    assert_eq!(
+        device_a
+            .sync_to_folder(&id, &shared)
+            .expect("A publishes edit"),
+        FolderSyncOutcome::Published { shared_revision: 3 }
+    );
+    assert!(matches!(
+        device_b
+            .sync_to_folder(&id, &shared)
+            .expect("B pulls edit from A"),
+        FolderSyncOutcome::Pulled {
+            shared_revision: 3,
+            ..
+        }
+    ));
+    let (loaded_b, rev_b) = device_b.get(&id).expect("read B after pull");
+    assert_eq!(loaded_b.name, "Edited on A");
+    assert_eq!(loaded_b.target, target_b);
+
+    device_b.rename(&id, "Edited on B", rev_b).expect("edit B");
+    assert_eq!(
+        device_b
+            .sync_to_folder(&id, &shared)
+            .expect("B publishes edit"),
+        FolderSyncOutcome::Published { shared_revision: 4 }
+    );
+    assert!(matches!(
+        device_a
+            .sync_to_folder(&id, &shared)
+            .expect("A pulls edit from B"),
+        FolderSyncOutcome::Pulled {
+            shared_revision: 4,
+            ..
+        }
+    ));
+    let (loaded_a, _) = device_a.get(&id).expect("read A after pull");
+    assert_eq!(loaded_a.name, "Edited on B");
+    assert_eq!(loaded_a.target, target_a);
+}
+
+#[test]
+fn stale_sync_lock_is_reclaimed_while_fresh_lock_blocks_concurrent_sync() {
+    let directory = TestDirectory::new();
+    let store = store(&directory);
+    let id = ProfileId::new("main").expect("valid ID");
+    store
+        .create(profile("main", "Main"))
+        .expect("create profile");
+    let selected = directory.0.join("selected");
+    let sync_dir = selected.join("waypoint-sync");
+    fs::create_dir_all(&sync_dir).expect("create sync folder");
+    let lock_path = sync_dir.join(".waypoint-profile-main.lock");
+
+    // Fresh lock (current timestamp) must return SyncBusy.
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_secs();
+    fs::write(&lock_path, format!("99999:{now_secs}\n")).expect("write fresh lock");
+    assert!(matches!(
+        store.sync_to_folder(&id, &selected),
+        Err(ProfileStoreError::SyncBusy(_))
+    ));
+
+    // Stale lock (> 5 minutes old) must be reclaimed automatically.
+    let stale_secs = now_secs.saturating_sub(600);
+    fs::write(&lock_path, format!("99999:{stale_secs}\n")).expect("write stale lock");
+    assert_eq!(
+        store
+            .sync_to_folder(&id, &selected)
+            .expect("reclaim stale lock and publish"),
+        FolderSyncOutcome::Published { shared_revision: 1 }
+    );
+}

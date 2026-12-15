@@ -301,3 +301,162 @@ fn profile_rejects_unsafe_asset_paths_and_invalid_hashes() {
     });
     assert!(profile.validate().is_err());
 }
+
+#[test]
+fn profile_upsert_reorders_load_order_when_updating_mod_with_new_dependency() {
+    let mut profile =
+        Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily").expect("valid profile");
+    let unrelated_id = package_id("unrelated");
+    let mod_a = package_id("mod-a");
+    let mod_b = package_id("mod-b");
+
+    profile
+        .upsert_mod(unrelated_id.clone(), entry(true))
+        .expect("upsert unrelated");
+    profile
+        .upsert_mod(mod_a.clone(), entry(true))
+        .expect("upsert existing enabled mod A");
+    profile
+        .upsert_mod(mod_b.clone(), entry(true))
+        .expect("upsert newly added dependency B");
+    assert_eq!(
+        profile.load_order,
+        vec![unrelated_id.clone(), mod_a.clone(), mod_b.clone()]
+    );
+
+    let mut updated_a = entry(true);
+    updated_a.version = Version::new("2.0.0").expect("valid version");
+    updated_a.dependencies.push(mod_b.clone());
+    profile
+        .upsert_mod(mod_a.clone(), updated_a)
+        .expect("updating A to depend on B reorders load order cleanly");
+
+    assert_eq!(profile.load_order, vec![unrelated_id, mod_b, mod_a]);
+    profile.validate().expect("reordered profile is valid");
+}
+
+#[test]
+fn profile_upsert_rejects_dependency_cycles_and_validate_catches_bad_order() {
+    let mut profile =
+        Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily").expect("valid profile");
+    let mod_a = package_id("mod-a");
+    let mod_b = package_id("mod-b");
+    profile
+        .upsert_mod(mod_a.clone(), entry(true))
+        .expect("upsert A");
+    let mut b_entry = entry(true);
+    b_entry.dependencies.push(mod_a.clone());
+    profile
+        .upsert_mod(mod_b.clone(), b_entry)
+        .expect("upsert B depending on A");
+
+    let mut cyclic_a = entry(true);
+    cyclic_a.dependencies.push(mod_b.clone());
+    let before = profile.clone();
+    assert_eq!(
+        profile.upsert_mod(mod_a.clone(), cyclic_a),
+        Err(DomainError::DependencyOrder)
+    );
+    assert_eq!(profile, before);
+
+    profile.load_order = vec![mod_b, mod_a];
+    assert_eq!(profile.validate(), Err(DomainError::DependencyOrder));
+}
+
+#[test]
+fn profile_name_and_version_validation_reject_control_chars_and_dot_segments() {
+    assert_eq!(
+        validate_profile_name("Daily\n"),
+        Err(DomainError::InvalidProfileName)
+    );
+    assert_eq!(
+        validate_profile_name("\tDaily"),
+        Err(DomainError::InvalidProfileName)
+    );
+    assert_eq!(
+        validate_profile_name("Daily\r\n"),
+        Err(DomainError::InvalidProfileName)
+    );
+    assert_eq!(
+        validate_profile_name(&format!("{}a", " ".repeat(80))),
+        Err(DomainError::InvalidProfileName)
+    );
+    assert!(validate_profile_name("Daily").is_ok());
+
+    assert_eq!(Version::new("."), Err(DomainError::InvalidVersion));
+    assert_eq!(Version::new(".."), Err(DomainError::InvalidVersion));
+    assert!(Version::new("1.0.0").is_ok());
+}
+
+#[test]
+fn fs_atomic_helpers_write_publish_read_bounded_and_compare_sha256() {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "waypoint-domain-fs-atomic-{}-{unique}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&root).expect("create temp root");
+
+    let target = root.join("config.json");
+    fs_atomic::write_atomic(&target, b"{\"v\":1}").expect("atomic write initial");
+    assert_eq!(
+        fs_atomic::read_bounded_regular_file(&target, 64).expect("read bounded"),
+        b"{\"v\":1}"
+    );
+    fs_atomic::write_atomic(&target, b"{\"v\":2}").expect("atomic overwrite");
+    assert_eq!(
+        fs_atomic::read_bounded_regular_file(&target, 64).expect("read overwritten"),
+        b"{\"v\":2}"
+    );
+    assert_eq!(
+        fs_atomic::read_bounded_regular_file(&target, 3)
+            .expect_err("reject oversized file")
+            .kind(),
+        std::io::ErrorKind::InvalidData
+    );
+
+    let immutable = root.join("rev-1.json");
+    fs_atomic::write_new_immutable(&immutable, b"immutable-1").expect("write immutable");
+    assert_eq!(
+        fs_atomic::write_new_immutable(&immutable, b"immutable-2")
+            .expect_err("reject overwrite of immutable file")
+            .kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(
+        fs_atomic::read_bounded_regular_file(&immutable, 64).expect("read immutable"),
+        b"immutable-1"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let link = root.join("link.json");
+        symlink(&target, &link).expect("create symlink");
+        assert_eq!(
+            fs_atomic::read_bounded_regular_file(&link, 64)
+                .expect_err("reject symlink read")
+                .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            fs_atomic::write_atomic(&link, b"nope")
+                .expect_err("reject symlink write")
+                .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+    }
+
+    let lower = "ab".repeat(32);
+    let upper = "AB".repeat(32);
+    assert!(sha256_eq(&lower, &upper));
+    assert!(!sha256_eq(&lower, &"cd".repeat(32)));
+    assert!(!sha256_eq("short", "short"));
+
+    std::fs::remove_dir_all(root).expect("clean temp root");
+}

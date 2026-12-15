@@ -169,6 +169,7 @@ fn limited_search_stops_at_the_requested_hit_cap_and_reports_more_results() {
 
     assert_eq!(hits.len(), 1);
     assert!(truncated);
+    assert_eq!(hits[0].package.id, id("another-mod"));
 }
 
 #[test]

@@ -6,7 +6,9 @@ use semver::{Version as SemanticVersion, VersionReq};
 use serde::Serialize;
 use waypoint_domain::{CatalogId, PackageId, Version};
 
-use crate::{CatalogError, CatalogIndex, PackageDependency};
+use crate::{
+    CatalogError, CatalogIndex, PackageDependency, TargetArchitecture, TargetOperatingSystem,
+};
 
 const MAX_PLAN_PACKAGES: usize = 256;
 const MAX_SEARCH_STATES: usize = 4_096;
@@ -97,6 +99,16 @@ struct SnapshotRelease {
     semantic_version: SemanticVersion,
     dependencies: Vec<PackageDependency>,
     conflicts: Vec<PackageId>,
+    artifact_targets: Vec<(TargetOperatingSystem, TargetArchitecture)>,
+}
+
+impl SnapshotRelease {
+    fn supports_target(
+        &self,
+        target: Option<(TargetOperatingSystem, TargetArchitecture)>,
+    ) -> bool {
+        target.is_none_or(|pair| self.artifact_targets.contains(&pair))
+    }
 }
 
 /// Compact, owned catalog metadata used to resolve plans after releasing the
@@ -172,6 +184,11 @@ impl ResolutionSnapshot {
                             semantic_version,
                             dependencies: release.dependencies.clone(),
                             conflicts: release.conflicts.clone(),
+                            artifact_targets: release
+                                .artifacts
+                                .iter()
+                                .map(|artifact| (artifact.operating_system, artifact.architecture))
+                                .collect(),
                         });
                 }
             }
@@ -184,6 +201,34 @@ impl ResolutionSnapshot {
         root_catalog_id: &CatalogId,
         root_package_id: &PackageId,
         root_version: &Version,
+    ) -> Result<ResolutionPlan, ResolutionError> {
+        self.resolve_package_internal(root_catalog_id, root_package_id, root_version, None)
+    }
+
+    /// Resolve a release closure while requiring every planned dependency
+    /// release to publish an artifact for `(operating_system, architecture)`.
+    pub fn resolve_package_for_target(
+        &self,
+        root_catalog_id: &CatalogId,
+        root_package_id: &PackageId,
+        root_version: &Version,
+        operating_system: TargetOperatingSystem,
+        architecture: TargetArchitecture,
+    ) -> Result<ResolutionPlan, ResolutionError> {
+        self.resolve_package_internal(
+            root_catalog_id,
+            root_package_id,
+            root_version,
+            Some((operating_system, architecture)),
+        )
+    }
+
+    fn resolve_package_internal(
+        &self,
+        root_catalog_id: &CatalogId,
+        root_package_id: &PackageId,
+        root_version: &Version,
+        target: Option<(TargetOperatingSystem, TargetArchitecture)>,
     ) -> Result<ResolutionPlan, ResolutionError> {
         if !self.enabled_catalogs.contains(root_catalog_id) {
             return Err(ResolutionError::RootCatalogUnavailable);
@@ -204,6 +249,11 @@ impl ResolutionSnapshot {
                 candidate.catalog_id == *root_catalog_id && candidate.version == *root_version
             })
             .ok_or(ResolutionError::RootVersionNotFound)?;
+        if !root_candidate.supports_target(target) {
+            return Err(ResolutionError::NoCompatibleRelease(
+                root_package_id.clone(),
+            ));
+        }
 
         let mut state = SearchState::default();
         state
@@ -211,7 +261,7 @@ impl ResolutionSnapshot {
             .insert(root_package_id.clone(), root_candidate);
         add_requirements(&mut state, root_package_id, root_candidate)?;
         let mut visited_states = 0;
-        let state = solve(&self.candidates, state, &mut visited_states)?;
+        let state = solve(&self.candidates, state, &mut visited_states, target)?;
         let order = dependency_order(&state.selected)?;
         let packages = order
             .into_iter()
@@ -289,6 +339,7 @@ fn solve<'a>(
     candidates: &'a BTreeMap<PackageId, Vec<SnapshotRelease>>,
     mut state: SearchState<'a>,
     visited_states: &mut usize,
+    target: Option<(TargetOperatingSystem, TargetArchitecture)>,
 ) -> Result<SearchState<'a>, ResolutionError> {
     *visited_states = (*visited_states).saturating_add(1);
     if *visited_states > MAX_SEARCH_STATES || state.selected.len() > MAX_PLAN_PACKAGES {
@@ -307,8 +358,9 @@ fn solve<'a>(
         if requirements_match(
             state.requirements.get(&package_id),
             &selected.semantic_version,
-        ) {
-            return solve(candidates, state, visited_states);
+        ) && selected.supports_target(target)
+        {
+            return solve(candidates, state, visited_states, target);
         }
         return Err(ResolutionError::NoCompatibleRelease(package_id));
     }
@@ -318,7 +370,10 @@ fn solve<'a>(
         .ok_or_else(|| ResolutionError::MissingDependency(package_id.clone()))?;
     let requirements = state.requirements.get(&package_id);
     let mut compatible = package_candidates.iter().collect::<Vec<_>>();
-    compatible.retain(|candidate| requirements_match(requirements, &candidate.semantic_version));
+    compatible.retain(|candidate| {
+        requirements_match(requirements, &candidate.semantic_version)
+            && candidate.supports_target(target)
+    });
     if compatible.is_empty() {
         return Err(ResolutionError::NoCompatibleRelease(package_id));
     }
@@ -359,7 +414,7 @@ fn solve<'a>(
             last_error = Some(ResolutionError::NoCompatibleRelease(dependency_id));
             continue;
         }
-        match solve(candidates, branch, visited_states) {
+        match solve(candidates, branch, visited_states, target) {
             Ok(solution) => return Ok(solution),
             Err(error) => last_error = Some(error),
         }
@@ -653,5 +708,43 @@ mod tests {
         assert_eq!(plan.packages[0].package_id, package_id("library"));
         assert_eq!(plan.packages[0].version.as_str(), "1.0.0");
         assert_eq!(plan.packages[1].package_id, package_id("root-mod"));
+    }
+
+    #[test]
+    fn target_aware_resolution_selects_release_with_matching_platform_artifact() {
+        let mut lib_v2_windows_only = release("2.0.0", Vec::new(), Vec::new());
+        lib_v2_windows_only.artifacts[0].operating_system = TargetOperatingSystem::Windows;
+        let lib_v1_linux = release("1.5.0", Vec::new(), Vec::new());
+
+        let catalog = index(
+            "main",
+            vec![
+                listing("library", vec![lib_v2_windows_only, lib_v1_linux]),
+                listing(
+                    "root-mod",
+                    vec![release(
+                        "1.0.0",
+                        vec![PackageDependency {
+                            package_id: package_id("library"),
+                            version_requirement: ">=1.0.0".to_owned(),
+                        }],
+                        Vec::new(),
+                    )],
+                ),
+            ],
+        );
+        let snapshot = ResolutionSnapshot::from_catalogs(&[&catalog]).expect("valid snapshot");
+        let plan = snapshot
+            .resolve_package_for_target(
+                &catalog.catalog_id,
+                &package_id("root-mod"),
+                &Version::new("1.0.0").expect("valid version"),
+                TargetOperatingSystem::Linux,
+                TargetArchitecture::X86_64,
+            )
+            .expect("resolve for Linux x86_64");
+
+        assert_eq!(plan.packages[0].package_id, package_id("library"));
+        assert_eq!(plan.packages[0].version.as_str(), "1.5.0");
     }
 }

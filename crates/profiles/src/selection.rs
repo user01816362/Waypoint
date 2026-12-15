@@ -1,5 +1,7 @@
 use super::*;
 
+const MAX_RETAINED_SELECTION_FILES: usize = 32;
+
 impl FileProfileStore {
     pub(super) fn active_profile_id_for(
         &self,
@@ -77,7 +79,58 @@ impl FileProfileStore {
             &self.active_dir,
             &format!("selection-{sequence:020}.json"),
             &record,
-        )
+        )?;
+        self.prune_old_selections();
+        Ok(())
+    }
+
+    fn prune_old_selections(&self) {
+        let Ok(entries) = fs::read_dir(&self.active_dir) else {
+            return;
+        };
+        let mut records = Vec::new();
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+                continue;
+            }
+            let Ok(Some(sequence)) = selection_sequence_from_filename(&entry.file_name()) else {
+                continue;
+            };
+            let path = entry.path();
+            let Ok(record) = read_json::<ActiveSelection>(&path) else {
+                continue;
+            };
+            if record.document_version != PROFILE_DOCUMENT_VERSION || record.sequence != sequence {
+                continue;
+            }
+            let scope_key = if record.scope_key.is_empty() {
+                ProfileTarget::Unassigned.selection_key()
+            } else {
+                record.scope_key
+            };
+            records.push((sequence, scope_key, path));
+        }
+        if records.len() <= MAX_RETAINED_SELECTION_FILES {
+            return;
+        }
+        records.sort_unstable_by_key(|(sequence, _, _)| std::cmp::Reverse(*sequence));
+        let mut latest_by_scope = BTreeMap::<String, u64>::new();
+        for (sequence, scope_key, _) in &records {
+            latest_by_scope.entry(scope_key.clone()).or_insert(*sequence);
+        }
+        let mut pruned = false;
+        for (index, (sequence, scope_key, path)) in records.into_iter().enumerate() {
+            let is_scope_latest = latest_by_scope.get(&scope_key) == Some(&sequence);
+            if !is_scope_latest
+                && index >= MAX_RETAINED_SELECTION_FILES
+                && fs::remove_file(path).is_ok()
+            {
+                pruned = true;
+            }
+        }
+        if pruned {
+            fs_atomic::sync_directory(&self.active_dir);
+        }
     }
 
     fn next_selection_sequence(&self) -> Result<u64, ProfileStoreError> {

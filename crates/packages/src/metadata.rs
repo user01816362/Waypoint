@@ -71,11 +71,7 @@ pub fn local_suggestions(path: &Path, preview: &ArchivePreview) -> LocalSuggesti
         .or(name)
         .or_else(|| path.file_stem()?.to_str())
         .unwrap_or_default();
-    let normalized = id
-        .split_ascii_whitespace()
-        .collect::<Vec<_>>()
-        .join("-")
-        .to_ascii_lowercase();
+    let normalized = normalize_suggested_package_id(id);
     let package_id = PackageId::new(normalized)
         .map(|id| id.to_string())
         .unwrap_or_default();
@@ -142,4 +138,28 @@ pub(super) fn library_name(path: &Path) -> Result<String, PackageError> {
 pub(super) fn inspect_archive(path: &Path) -> Result<Vec<ArchiveEntryPreview>, PackageError> {
     preflight_archive(path)?;
     inspect_open_archive(ZipArchive::new(File::open(path)?)?)
+}
+
+fn normalize_suggested_package_id(raw: &str) -> String {
+    let mapped = raw
+        .to_ascii_lowercase()
+        .chars()
+        .map(|character| {
+            if character.is_ascii_lowercase() || character.is_ascii_digit() {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>();
+    let joined = mapped
+        .split('-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let mut trimmed = joined.chars().take(80).collect::<String>();
+    while trimmed.ends_with('-') {
+        trimmed.pop();
+    }
+    trimmed
 }

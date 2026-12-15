@@ -3,11 +3,12 @@
 use std::{
     fmt,
     io::{Read, Write},
+    net::{Ipv4Addr, Ipv6Addr},
     time::Duration,
 };
 
 use reqwest::{blocking::Client, redirect::Policy};
-use url::Url;
+use url::{Host, Url};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -137,6 +138,8 @@ impl HttpsClient {
             || !url.username().is_empty()
             || url.password().is_some()
             || url.fragment().is_some()
+            || url.port_or_known_default() != Some(443)
+            || !has_public_host(url)
         {
             return Err(NetworkError::InvalidUrl);
         }
@@ -179,11 +182,51 @@ fn allowed_url_host(url: &Url, allowed_hosts: &[&str]) -> bool {
         && url.password().is_none()
         && url.fragment().is_none()
         && url.port_or_known_default() == Some(443)
+        && has_public_host(url)
         && url.host_str().is_some_and(|host| {
             allowed_hosts
                 .iter()
                 .any(|allowed| host.eq_ignore_ascii_case(allowed))
         })
+}
+
+fn has_public_host(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(domain)) => {
+            let trimmed = domain.trim_end_matches('.');
+            !trimmed.is_empty()
+                && !trimmed.eq_ignore_ascii_case("localhost")
+                && !trimmed.to_ascii_lowercase().ends_with(".localhost")
+        }
+        Some(Host::Ipv4(ipv4)) => !is_non_public_ipv4(ipv4),
+        Some(Host::Ipv6(ipv6)) => !is_non_public_ipv6(ipv6),
+        None => false,
+    }
+}
+
+fn is_non_public_ipv4(addr: Ipv4Addr) -> bool {
+    let octets = addr.octets();
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+    addr.is_loopback()
+        || addr.is_private()
+        || addr.is_link_local()
+        || addr.is_unspecified()
+        || addr.is_broadcast()
+        || addr.is_multicast()
+        || addr.is_documentation()
+        || is_cgnat
+}
+
+fn is_non_public_ipv6(addr: Ipv6Addr) -> bool {
+    let first = addr.segments()[0];
+    let is_unique_local = (first & 0xfe00) == 0xfc00;
+    let is_link_local = (first & 0xffc0) == 0xfe80;
+    addr.is_loopback()
+        || addr.is_unspecified()
+        || addr.is_multicast()
+        || is_unique_local
+        || is_link_local
+        || addr.to_ipv4_mapped().is_some_and(is_non_public_ipv4)
 }
 
 #[cfg(test)]
@@ -198,5 +241,31 @@ mod tests {
             client.get_bounded(&url, 1024),
             Err(NetworkError::InvalidUrl)
         ));
+    }
+
+    #[test]
+    fn rejects_non_standard_ports_and_non_public_hosts_before_sending_a_request() {
+        let client = HttpsClient::new().expect("build HTTPS client");
+        for raw in [
+            "https://127.0.0.1:8443/index.json",
+            "https://127.0.0.1/index.json",
+            "https://10.0.0.5/index.json",
+            "https://192.168.1.1/index.json",
+            "https://169.254.169.254/latest/meta-data",
+            "https://0.0.0.0/index.json",
+            "https://[::1]/index.json",
+            "https://[fe80::1]/index.json",
+            "https://[fc00::1]/index.json",
+            "https://[::ffff:127.0.0.1]/index.json",
+            "https://localhost/index.json",
+            "https://sub.localhost/index.json",
+            "https://example.org:8443/index.json",
+        ] {
+            let url = Url::parse(raw).expect("parse test URL");
+            assert!(
+                matches!(client.get_bounded(&url, 1024), Err(NetworkError::InvalidUrl)),
+                "expected InvalidUrl for {raw}"
+            );
+        }
     }
 }

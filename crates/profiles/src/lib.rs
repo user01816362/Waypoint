@@ -19,6 +19,7 @@ use revisions::ensure_size;
 use revisions::read_json;
 use revisions::revision_from_filename;
 use revisions::selection_sequence_from_filename;
+use revisions::write_immutable_bytes_strict;
 use revisions::write_immutable_json;
 use storage::read_regular_file;
 use storage::replace_file_safely;
@@ -37,12 +38,14 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use waypoint_domain::{
     DomainError, IdentifierError, PROFILE_SCHEMA_VERSION, Profile, ProfileId, ProfileTarget,
+    fs_atomic,
 };
 
 const PROFILE_DOCUMENT_VERSION: u32 = 1;
@@ -222,8 +225,15 @@ fn write_immutable_bytes(
     destination: &Path,
     bytes: &[u8],
 ) -> Result<(), ProfileStoreError> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
     let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temporary = directory.join(format!(".waypoint-{}-{sequence}.tmp", std::process::id()));
+    let temporary = directory.join(format!(
+        ".waypoint-{}-{nanos}-{sequence}.tmp",
+        std::process::id()
+    ));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -237,6 +247,7 @@ fn write_immutable_bytes(
         let _ = fs::remove_file(&temporary);
         return Err(error.into());
     }
+    fs_atomic::sync_directory(directory);
     Ok(())
 }
 

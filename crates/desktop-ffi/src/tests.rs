@@ -619,3 +619,273 @@ fn package_schema_drives_defaults_validation_and_reset() {
     drop(client);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn legacy_v1_profile_exports_portable_bundle_and_records_activity() {
+    let root = test_root("legacy-v1-bundle");
+    let data_root = root.join("app-data");
+    let profile_dir = data_root.join("profiles/profiles/legacy");
+    fs::create_dir_all(&profile_dir).unwrap();
+    fs::write(
+        profile_dir.join("revision-00000000000000000001.json"),
+        serde_json::to_vec_pretty(&json!({
+            "document_version": 1,
+            "profile_id": "legacy",
+            "revision": 1,
+            "state": {
+                "state": "present",
+                "profile": {
+                    "schema_version": 1,
+                    "id": "legacy",
+                    "name": "Legacy",
+                    "mods": {},
+                    "load_order": [],
+                    "mod_config": {},
+                    "assets": []
+                }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let manager = ManagerClient::open(&data_root).unwrap();
+    let bundle_path = root.join("legacy-export.zip");
+    let exported = manager
+        .request(json!({
+            "type": "export-profile-bundle",
+            "profile_id": "legacy",
+            "archive_path": bundle_path,
+            "selected": [],
+            "expected_revision": 1
+        }))
+        .unwrap();
+    assert_eq!(exported["profile_id"], "legacy");
+    assert_eq!(exported["package_count"], 0);
+    assert!(bundle_path.is_file());
+
+    let preview = manager
+        .request(json!({
+            "type": "preview-profile-bundle",
+            "archive_path": bundle_path
+        }))
+        .unwrap();
+    assert_eq!(preview["profile_id"], "legacy");
+    assert_eq!(preview["sha256"], exported["sha256"]);
+
+    let activity = manager
+        .request(json!({"type": "list-recent-activity", "limit": 10}))
+        .unwrap();
+    assert!(
+        activity
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["code"] == "profile_bundle_exported")
+    );
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn presentation_code_maps_all_manager_error_patterns_consistently() {
+    use crate::protocol::errors::presentation_code;
+
+    assert_eq!(
+        presentation_code("profile name must contain 1 to 80 characters"),
+        "profile_name"
+    );
+    assert_eq!(
+        presentation_code("profile name must include an ASCII letter or digit"),
+        "profile_name"
+    );
+    assert_eq!(presentation_code("manager unavailable"), "manager_busy");
+    assert_eq!(
+        presentation_code("catalog source custom is disabled"),
+        "catalog_disabled"
+    );
+    assert_eq!(
+        presentation_code("this package ID is already present in the selected profile"),
+        "package_exists"
+    );
+    assert_eq!(
+        presentation_code(
+            "profile changed before dependency review (expected revision 1, current revision 2)"
+        ),
+        "review_changed"
+    );
+    assert_eq!(
+        presentation_code("review and confirm the profile bundle first"),
+        "confirmation"
+    );
+    assert_eq!(
+        presentation_code("selected archive path is invalid"),
+        "archive_invalid"
+    );
+    assert_eq!(
+        presentation_code(
+            "profile data is invalid: profile name must contain 1 to 80 visible characters"
+        ),
+        "profile_name"
+    );
+    assert_eq!(
+        presentation_code(
+            "profile data is invalid: version is empty or contains unsafe characters"
+        ),
+        "invalid_version"
+    );
+    assert_eq!(
+        presentation_code(
+            "package identity is invalid: version is empty or contains unsafe characters"
+        ),
+        "invalid_version"
+    );
+    assert_eq!(
+        presentation_code("package operation is still in progress"),
+        "package_error"
+    );
+}
+
+#[test]
+fn updating_enabled_catalog_mod_with_new_dependency_reorders_profile_cleanly() {
+    let catalog_id = CatalogId::new("official").unwrap();
+    let mod_a = PackageId::new("mod-a").unwrap();
+    let dep_b = PackageId::new("dep-b").unwrap();
+    let mut profile = Profile::new(ProfileId::new("daily").unwrap(), "Daily").unwrap();
+    profile
+        .upsert_mod(
+            mod_a.clone(),
+            ModEntry {
+                version: Version::new("1.0.0").unwrap(),
+                enabled: true,
+                source: PackageSource::Catalog {
+                    catalog_id: catalog_id.clone(),
+                },
+                dependencies: Vec::new(),
+                pinned_version: None,
+                ignored_version: None,
+            },
+        )
+        .unwrap();
+
+    let artifact = |name: &str| DownloadArtifact {
+        filename: format!("{name}.zip"),
+        download_url: format!("https://downloads.example.org/{name}.zip"),
+        size_bytes: 128,
+        sha256: "a".repeat(64),
+        operating_system: TargetOperatingSystem::Linux,
+        architecture: TargetArchitecture::X86_64,
+    };
+    let plan = vec![
+        CatalogInstallArtifact {
+            release: PlannedRelease {
+                catalog_id: catalog_id.clone(),
+                package_id: dep_b.clone(),
+                version: Version::new("1.0.0").unwrap(),
+            },
+            artifact: artifact("dep-b"),
+            dependencies: Vec::new(),
+        },
+        CatalogInstallArtifact {
+            release: PlannedRelease {
+                catalog_id,
+                package_id: mod_a.clone(),
+                version: Version::new("2.0.0").unwrap(),
+            },
+            artifact: artifact("mod-a"),
+            dependencies: vec![dep_b.clone()],
+        },
+    ];
+
+    let changed = apply_catalog_install_plan_to_profile(&mut profile, &plan)
+        .expect("apply update plan with newly introduced dependency");
+    assert!(changed);
+    assert_eq!(profile.load_order, vec![dep_b, mod_a]);
+    profile.validate().expect("updated profile validates");
+}
+
+#[test]
+fn c_abi_handle_creates_dispatches_overview_and_frees_cleanly() {
+    let root = test_root("c-abi-basic");
+    let path_string = root.to_string_lossy().into_owned();
+    let handle = unsafe { waypoint_core_create(path_string.as_ptr(), path_string.len()) };
+    assert!(!handle.is_null());
+
+    let request = serde_json::to_vec(&json!({
+        "schema_version": ABI_VERSION,
+        "request_id": "cabi-1",
+        "command": {"type": "get-overview"}
+    }))
+    .unwrap();
+    let buffer = unsafe { waypoint_core_dispatch(handle, request.as_ptr(), request.len()) };
+    assert!(!buffer.data.is_null());
+    assert!(buffer.length > 0);
+    let response_bytes = unsafe { slice::from_raw_parts(buffer.data, buffer.length) };
+    let response: Value = serde_json::from_slice(response_bytes).unwrap();
+    assert_eq!(response["schema_version"], ABI_VERSION);
+    assert_eq!(response["request_id"], "cabi-1");
+    assert_eq!(response["success"], true);
+    assert_eq!(response["result"]["data_directory_ready"], true);
+
+    unsafe {
+        waypoint_core_buffer_free(buffer);
+        waypoint_core_destroy(handle);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn active_staging_operations_are_hidden_from_recovery_until_guard_drops() {
+    let root = test_root("active-staging-recovery");
+    let manager = ManagerClient::open(&root)
+        .unwrap()
+        .localized(|code| code.to_owned());
+    let core = &manager.core;
+    let operation_id = core.packages.reserve_operation_id();
+    let staging_dir = root.join("packages/.staging").join(&operation_id);
+    fs::create_dir_all(&staging_dir).unwrap();
+
+    let guard = core.register_active_staging(operation_id.clone());
+    let listed = manager
+        .request(json!({"type": "list-package-recovery"}))
+        .unwrap();
+    assert_eq!(listed, json!([]));
+
+    let preview_err = manager
+        .request(json!({
+            "type": "preview-package-recovery",
+            "operation_id": operation_id
+        }))
+        .unwrap_err();
+    assert_eq!(preview_err, "package_error");
+
+    let discard_err = manager
+        .request(json!({
+            "type": "discard-package-recovery",
+            "operation_id": operation_id,
+            "confirmed": true
+        }))
+        .unwrap_err();
+    assert_eq!(discard_err, "package_error");
+
+    let restore_err = manager
+        .request(json!({
+            "type": "restore-package-recovery",
+            "operation_id": operation_id,
+            "confirmed": true
+        }))
+        .unwrap_err();
+    assert_eq!(restore_err, "package_error");
+
+    drop(guard);
+    let listed_after = manager
+        .request(json!({"type": "list-package-recovery"}))
+        .unwrap();
+    let entries = listed_after.as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["operation_id"], operation_id);
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}

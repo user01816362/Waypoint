@@ -4,10 +4,11 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use waypoint_compatibility::{SupportDecision, UnsupportedReason};
-use waypoint_domain::ProfileId;
+use waypoint_domain::{PackageId, ProfileId};
 
 pub const ONBOARDING_SCHEMA_VERSION: u32 = 2;
 pub const OPERATION_SCHEMA_VERSION: u32 = 1;
+pub const RUNTIME_HANDSHAKE_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -52,7 +53,10 @@ impl OnboardingRecord {
             return Err(ApplicationError::InvalidOnboarding);
         }
         if self.status == OnboardingStatus::Complete
-            && (self.step != OnboardingStep::Ready || self.selected_installation_id.is_none())
+            && (self.step != OnboardingStep::Ready
+                || self.selected_installation_id.is_none()
+                || self.selected_profile.is_none()
+                || !self.setup_reviewed)
         {
             return Err(ApplicationError::InvalidOnboarding);
         }
@@ -107,38 +111,50 @@ impl OnboardingRecord {
 
     pub fn advance(&mut self) -> Result<OnboardingStep, ApplicationError> {
         self.validate()?;
-        if self.status == OnboardingStatus::Skipped {
-            self.status = OnboardingStatus::InProgress;
+        if self.status == OnboardingStatus::Complete {
+            return Err(ApplicationError::OnboardingAlreadyComplete);
         }
-        if self.status == OnboardingStatus::NotStarted {
-            self.status = OnboardingStatus::InProgress;
-        }
-        self.step = match self.step {
-            OnboardingStep::Welcome => OnboardingStep::GameSelection,
+        let (next_step, next_status) = match self.step {
+            OnboardingStep::Welcome => {
+                (OnboardingStep::GameSelection, OnboardingStatus::InProgress)
+            }
             OnboardingStep::GameSelection => {
                 if self.selected_installation_id.is_none() {
                     return Err(ApplicationError::SelectionRequired("installation"));
                 }
-                OnboardingStep::Compatibility
+                (OnboardingStep::Compatibility, OnboardingStatus::InProgress)
             }
-            OnboardingStep::Compatibility => OnboardingStep::ProfileSelection,
+            OnboardingStep::Compatibility => (
+                OnboardingStep::ProfileSelection,
+                OnboardingStatus::InProgress,
+            ),
             OnboardingStep::ProfileSelection => {
                 if self.selected_profile.is_none() {
                     return Err(ApplicationError::SelectionRequired("profile"));
                 }
-                OnboardingStep::Review
+                (OnboardingStep::Review, OnboardingStatus::InProgress)
             }
             OnboardingStep::Review => {
                 if !self.setup_reviewed {
                     return Err(ApplicationError::ReviewRequired);
                 }
-                OnboardingStep::Ready
+                (OnboardingStep::Ready, OnboardingStatus::InProgress)
             }
             OnboardingStep::Ready => {
-                self.status = OnboardingStatus::Complete;
-                return Ok(OnboardingStep::Ready);
+                if self.selected_installation_id.is_none() {
+                    return Err(ApplicationError::SelectionRequired("installation"));
+                }
+                if self.selected_profile.is_none() {
+                    return Err(ApplicationError::SelectionRequired("profile"));
+                }
+                if !self.setup_reviewed {
+                    return Err(ApplicationError::ReviewRequired);
+                }
+                (OnboardingStep::Ready, OnboardingStatus::Complete)
             }
         };
+        self.status = next_status;
+        self.step = next_step;
         Ok(self.step)
     }
 
@@ -284,6 +300,7 @@ pub enum LaunchState {
     StartingLoader,
     WaitingForPayload,
     Ready,
+    Running,
     Stopping,
     Exited,
     Failed,
@@ -306,11 +323,9 @@ impl LaunchCoordinator {
         route: LaunchRoute,
         availability: &CapabilityAvailability,
     ) -> Result<(), ApplicationError> {
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|launch| launch.state() != LaunchState::Exited)
-        {
+        if self.active.as_ref().is_some_and(|launch| {
+            !matches!(launch.state(), LaunchState::Exited | LaunchState::Failed)
+        }) {
             return Err(ApplicationError::LaunchAlreadyActive);
         }
         self.active = Some(LaunchLifecycle::new(route, availability)?);
@@ -379,9 +394,17 @@ impl LaunchLifecycle {
                     LaunchState::WaitingForPayload,
                     LaunchState::Ready,
                 )
-                | (_, LaunchState::Ready, LaunchState::Stopping)
-                | (_, LaunchState::Ready, LaunchState::Failed)
-                | (_, LaunchState::Stopping, LaunchState::Exited)
+                | (_, LaunchState::Ready, LaunchState::Running)
+                | (
+                    _,
+                    LaunchState::Ready | LaunchState::Running,
+                    LaunchState::Stopping | LaunchState::Exited | LaunchState::Failed
+                )
+                | (
+                    _,
+                    LaunchState::Stopping,
+                    LaunchState::Exited | LaunchState::Failed
+                )
                 | (
                     _,
                     LaunchState::StartingManagerRoute
@@ -400,6 +423,85 @@ impl LaunchLifecycle {
         self.state = next;
         Ok(())
     }
+}
+
+/// Versioned acknowledgement sent by a verified adapter/Rust payload before the
+/// manager reports a modded launch as ready.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimeHandshake {
+    pub schema_version: u32,
+    pub adapter_id: String,
+    pub adapter_version: String,
+    pub game_id: String,
+    pub game_build: String,
+    pub payload_version: String,
+    pub graphics_api: String,
+    pub menu_route: String,
+    pub process_id: u32,
+    pub ready: bool,
+}
+
+impl RuntimeHandshake {
+    pub fn validate(&self) -> Result<(), ApplicationError> {
+        let non_empty_safe = |value: &str, max_len: usize| {
+            !value.trim().is_empty()
+                && value.len() <= max_len
+                && !value.chars().any(char::is_control)
+        };
+        if self.schema_version != RUNTIME_HANDSHAKE_SCHEMA_VERSION
+            || self.process_id == 0
+            || !non_empty_safe(&self.adapter_id, 64)
+            || !non_empty_safe(&self.adapter_version, 64)
+            || !non_empty_safe(&self.game_id, 80)
+            || !non_empty_safe(&self.game_build, 128)
+            || !non_empty_safe(&self.payload_version, 64)
+            || !non_empty_safe(&self.graphics_api, 64)
+            || !non_empty_safe(&self.menu_route, 128)
+        {
+            return Err(ApplicationError::InvalidRuntimeHandshake);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InGameMenuFieldKind {
+    Toggle,
+    Integer,
+    Float,
+    Text,
+    Choice,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InGameMenuField {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub kind: InGameMenuFieldKind,
+    pub value: serde_json::Value,
+    pub default_value: serde_json::Value,
+    #[serde(default)]
+    pub minimum: Option<f64>,
+    #[serde(default)]
+    pub maximum: Option<f64>,
+    #[serde(default)]
+    pub choices: Vec<String>,
+    #[serde(default)]
+    pub requires_restart: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InGameMenuCategory {
+    pub id: String,
+    pub title: String,
+    pub package_id: Option<PackageId>,
+    pub fields: Vec<InGameMenuField>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -558,6 +660,7 @@ pub enum ApplicationError {
     InvalidOperationId,
     InvalidOperationTransition,
     InvalidErrorCode,
+    InvalidRuntimeHandshake,
 }
 
 impl fmt::Display for ApplicationError {
@@ -587,6 +690,9 @@ impl fmt::Display for ApplicationError {
                 formatter.write_str("operation state transition is invalid")
             }
             Self::InvalidErrorCode => formatter.write_str("operation error code is invalid"),
+            Self::InvalidRuntimeHandshake => {
+                formatter.write_str("runtime handshake payload is invalid")
+            }
         }
     }
 }

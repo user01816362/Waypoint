@@ -14,6 +14,10 @@ impl CoreState {
             DiagnosticLog::open(root.join("diagnostics"), RedactionRules::for_current_user())
                 .map_err(|error| error.to_string())?;
         let catalogs = CatalogStore::open(&root, &mut diagnostics)?;
+        let compatibility = CompatibilityManifest::from_json(include_bytes!(
+            "../../../../support/compatibility.json"
+        ))
+        .map_err(|error| error.to_string())?;
         let installations = match InstallationRegistry::open(root.join("games")) {
             Ok(installations) => installations,
             Err(_) => {
@@ -38,6 +42,7 @@ impl CoreState {
             settings,
             diagnostics,
             catalogs,
+            compatibility,
             installations,
             pending_package_reviews: BTreeMap::new(),
             onboarding_path,

@@ -48,10 +48,21 @@ fn program(path: &Path) -> bool {
         {
             use std::io::Read;
             let mut magic = [0; 4];
-            return fs::File::open(path)
+            if fs::File::open(path)
                 .and_then(|mut file| file.read_exact(&mut magic))
                 .is_ok()
-                && magic == *b"\x7fELF";
+            {
+                return matches!(
+                    magic,
+                    *b"\x7fELF"
+                        | [0xfe, 0xed, 0xfa, 0xce]
+                        | [0xce, 0xfa, 0xed, 0xfe]
+                        | [0xfe, 0xed, 0xfa, 0xcf]
+                        | [0xcf, 0xfa, 0xed, 0xfe]
+                        | [0xca, 0xfe, 0xba, 0xbe]
+                        | [0xbe, 0xba, 0xfe, 0xca]
+                );
+            }
         }
     }
     false
@@ -61,7 +72,7 @@ pub(super) fn candidates(root: &Path) -> Result<Vec<GameInstallation>, Discovery
     let mut pending = std::collections::VecDeque::from([(root.to_owned(), 0)]);
     let mut remaining = ENTRY_LIMIT;
     let mut found = BTreeSet::new();
-    while let Some((path, depth)) = pending.pop_front() {
+    'scan: while let Some((path, depth)) = pending.pop_front() {
         if bundle(&path) {
             found.insert(path);
         } else {
@@ -71,9 +82,13 @@ pub(super) fn candidates(root: &Path) -> Result<Vec<GameInstallation>, Discovery
             let mut children = Vec::new();
             let mut executable = false;
             for entry in entries {
-                remaining = remaining
-                    .checked_sub(1)
-                    .ok_or(DiscoveryError::InvalidPath)?;
+                let Some(next_remaining) = remaining.checked_sub(1) else {
+                    if executable {
+                        found.insert(path);
+                    }
+                    break 'scan;
+                };
+                remaining = next_remaining;
                 let Ok(entry) = entry else { continue };
                 if entry.file_name().to_string_lossy().starts_with('.') {
                     continue;
@@ -93,8 +108,8 @@ pub(super) fn candidates(root: &Path) -> Result<Vec<GameInstallation>, Discovery
                 pending.extend(children);
             }
         }
-        if found.len() > RESULT_LIMIT {
-            return Err(DiscoveryError::InvalidPath);
+        if found.len() >= RESULT_LIMIT {
+            break;
         }
     }
     if found.is_empty() {

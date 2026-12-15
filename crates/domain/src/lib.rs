@@ -1,5 +1,8 @@
 //! Shared product types and invariants for Waypoint's manager workflows.
 
+pub mod fs_atomic;
+pub use fs_atomic::sha256_eq;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -148,6 +151,8 @@ impl Version {
         let value = value.into();
         if value.is_empty()
             || value.len() > 128
+            || value == "."
+            || value == ".."
             || !value
                 .bytes()
                 .all(|byte| byte.is_ascii_graphic() && !b"/\\".contains(&byte))
@@ -379,6 +384,7 @@ impl Profile {
         if order.len() != self.load_order.len() || order != enabled {
             return Err(DomainError::InvalidLoadOrder);
         }
+        self.validate_enabled_dependencies_with(None, &self.load_order)?;
         let mut paths = BTreeSet::new();
         for asset in &self.assets {
             validate_relative_path(&asset.relative_path)?;
@@ -405,6 +411,7 @@ impl Profile {
         } else if !should_enable {
             order.retain(|id| id != &package_id);
         }
+        let order = self.topological_order_with(Some((&package_id, &entry)), &order)?;
         self.validate_enabled_dependencies_with(Some((&package_id, &entry)), &order)?;
         self.mods.insert(package_id, entry);
         self.load_order = order;
@@ -469,6 +476,112 @@ impl Profile {
         self.validate_enabled_dependencies_with(None, &order)?;
         self.load_order = order;
         Ok(())
+    }
+
+    fn topological_order_with<'a>(
+        &'a self,
+        replacement: Option<(&'a PackageId, &'a ModEntry)>,
+        order: &'a [PackageId],
+    ) -> Result<Vec<PackageId>, DomainError> {
+        let mut entries = BTreeMap::<&PackageId, &ModEntry>::new();
+        for (package_id, existing_entry) in &self.mods {
+            let entry = match replacement {
+                Some((replacement_id, replacement_entry)) if replacement_id == package_id => {
+                    replacement_entry
+                }
+                _ => existing_entry,
+            };
+            if entry.enabled {
+                entries.insert(package_id, entry);
+            }
+        }
+        if let Some((replacement_id, replacement_entry)) = replacement {
+            if replacement_entry.enabled {
+                entries.insert(replacement_id, replacement_entry);
+            } else {
+                entries.remove(replacement_id);
+            }
+        }
+
+        let positions = order
+            .iter()
+            .enumerate()
+            .map(|(index, package_id)| (package_id, index))
+            .collect::<BTreeMap<_, _>>();
+        if positions.len() != order.len() || positions.len() != entries.len() {
+            return Err(DomainError::InvalidLoadOrder);
+        }
+
+        let mut needs_reorder = false;
+        for (&package_id, &entry) in &entries {
+            let package_position = positions
+                .get(package_id)
+                .copied()
+                .ok_or(DomainError::InvalidLoadOrder)?;
+            for dependency in &entry.dependencies {
+                let dependency_entry = match replacement {
+                    Some((replacement_id, replacement_entry)) if replacement_id == dependency => {
+                        Some(replacement_entry)
+                    }
+                    _ => self.mods.get(dependency),
+                };
+                let Some(dependency_entry) = dependency_entry else {
+                    return Err(DomainError::MissingDependency(dependency.clone()));
+                };
+                if !dependency_entry.enabled {
+                    return Err(DomainError::DependencyDisabled(dependency.clone()));
+                }
+                let dependency_position = positions
+                    .get(dependency)
+                    .copied()
+                    .ok_or(DomainError::InvalidLoadOrder)?;
+                if dependency_position >= package_position {
+                    needs_reorder = true;
+                }
+            }
+        }
+
+        if !needs_reorder {
+            return Ok(order.to_vec());
+        }
+
+        let count = order.len();
+        let mut in_degree = vec![0_usize; count];
+        let mut dependents = vec![Vec::<usize>::new(); count];
+        for (index, package_id) in order.iter().enumerate() {
+            let entry = entries
+                .get(package_id)
+                .ok_or(DomainError::InvalidLoadOrder)?;
+            for dependency in &entry.dependencies {
+                let dependency_index = positions
+                    .get(dependency)
+                    .copied()
+                    .ok_or(DomainError::InvalidLoadOrder)?;
+                dependents[dependency_index].push(index);
+                in_degree[index] += 1;
+            }
+        }
+
+        let mut ready = BTreeSet::new();
+        for (index, degree) in in_degree.iter().enumerate() {
+            if *degree == 0 {
+                ready.insert(index);
+            }
+        }
+        let mut sorted = Vec::with_capacity(count);
+        while let Some(index) = ready.pop_first() {
+            sorted.push(order[index].clone());
+            for &dependent in &dependents[index] {
+                in_degree[dependent] -= 1;
+                if in_degree[dependent] == 0 {
+                    ready.insert(dependent);
+                }
+            }
+        }
+        if sorted.len() != count {
+            return Err(DomainError::DependencyOrder);
+        }
+        Ok(sorted)
     }
 
     fn validate_enabled_dependencies_with(
@@ -588,8 +701,11 @@ impl Profile {
 }
 
 pub fn validate_profile_name(name: &str) -> Result<(), DomainError> {
+    if name.chars().any(char::is_control) || name.len() > 80 {
+        return Err(DomainError::InvalidProfileName);
+    }
     let trimmed = name.trim();
-    if trimmed.is_empty() || trimmed.len() > 80 || trimmed.chars().any(char::is_control) {
+    if trimmed.is_empty() || trimmed.len() > 80 {
         return Err(DomainError::InvalidProfileName);
     }
     Ok(())

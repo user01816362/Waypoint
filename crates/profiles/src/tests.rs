@@ -304,3 +304,71 @@ fn profile_mod_state_serializes_dependency_and_update_preferences() {
     store.create(profile).expect("create");
     assert_eq!(store.list().expect("list")[0].enabled_package_count, 1);
 }
+
+#[test]
+fn reimporting_a_previously_deleted_profile_id_appends_a_new_active_revision() {
+    let directory = TestDirectory::new();
+    let store = store(&directory);
+    let id = ProfileId::new("reborn").expect("valid ID");
+    store.create(profile("reborn", "Original")).expect("create");
+    let exported = store.export(&id).expect("export before delete");
+    assert_eq!(store.delete(&id, 1).expect("delete profile"), 2);
+    assert!(store.get(&id).is_err());
+
+    let preview = store.preview_import(&exported).expect("preview reimport");
+    assert_eq!(preview.existing_revision(), None);
+    let (imported_id, revision) = store
+        .commit_import(preview, ImportResolution::UseArchiveId)
+        .expect("reimport deleted profile ID");
+    assert_eq!(imported_id, id);
+    assert_eq!(revision, 3);
+    assert_eq!(store.get(&id).expect("read reborn").0.name, "Original");
+}
+
+#[test]
+fn active_selection_pruning_bounds_history_without_losing_other_scopes() {
+    let directory = TestDirectory::new();
+    let store = store(&directory);
+    let target_a = ProfileTarget::Installation {
+        installation_id: format!("install-{}", "a".repeat(24)),
+    };
+    let target_b = ProfileTarget::Installation {
+        installation_id: format!("install-{}", "b".repeat(24)),
+    };
+    let id_a = ProfileId::new("alpha").expect("valid ID");
+    let id_b = ProfileId::new("beta").expect("valid ID");
+    let mut profile_a = profile("alpha", "Alpha");
+    profile_a.target = target_a.clone();
+    let mut profile_b = profile("beta", "Beta");
+    profile_b.target = target_b.clone();
+    store.create(profile_a).expect("create alpha");
+    store.create(profile_b).expect("create beta");
+
+    store.select(&id_b).expect("select beta once");
+    for _ in 0..45 {
+        store.select(&id_a).expect("re-select alpha");
+    }
+
+    let file_count = fs::read_dir(&store.active_dir)
+        .expect("read active directory")
+        .count();
+    assert!(file_count <= 33);
+    assert_eq!(
+        store
+            .active_profile_for(&target_a)
+            .expect("query alpha")
+            .expect("alpha active")
+            .0
+            .id,
+        id_a
+    );
+    assert_eq!(
+        store
+            .active_profile_for(&target_b)
+            .expect("query beta")
+            .expect("beta still active")
+            .0
+            .id,
+        id_b
+    );
+}

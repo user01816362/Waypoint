@@ -22,18 +22,48 @@ impl CatalogStore {
         )
         .map_err(|error| error.to_string())?;
         let mut registered = false;
+        let mut migrate_official = false;
+        let mut official_url_changed = false;
         for source in manager.sources() {
-            if source.origin == CatalogOrigin::Included
-                && (source.id != official.id
-                    || source.name != official.name
-                    || source.index_url != official.index_url)
-            {
-                return Err("unrecognized included catalog".to_owned());
+            if source.origin == CatalogOrigin::Included {
+                if source.id != official.id {
+                    return Err("unrecognized included catalog".to_owned());
+                }
+                if source.name != official.name || source.index_url != official.index_url {
+                    migrate_official = true;
+                    official_url_changed = source.index_url != official.index_url;
+                }
             }
             // Preserve existing custom sources, including a colliding ID.
             registered |= source.id == official.id;
         }
-        if !registered && manager.sources().count() < waypoint_catalogs::MAX_CATALOG_SOURCES {
+        if migrate_official {
+            manager
+                .upsert_included_source(official.clone())
+                .map_err(|error| error.to_string())?;
+            if official_url_changed {
+                let _ = remove_regular_file_if_present(
+                    &catalog_cache_path(&directory, &official.id),
+                    "catalog cache",
+                );
+            }
+            if let Ok(bytes) = manager.sources_to_json() {
+                let _ = write_catalog_file(
+                    &directory,
+                    &sources_path,
+                    &bytes,
+                    MAX_CATALOG_SOURCE_BYTES,
+                );
+            }
+            let _ = diagnostics.record(
+                LogLevel::Info,
+                LogComponent::Catalog,
+                "official_catalog_source_migrated",
+                "Updated the included Waypoint catalog endpoint to match this build.",
+                Default::default(),
+            );
+        } else if !registered && manager.sources().count() < waypoint_catalogs::MAX_CATALOG_SOURCES
+        {
             manager
                 .add_included_source(official)
                 .map_err(|error| error.to_string())?;

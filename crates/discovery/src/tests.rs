@@ -327,3 +327,60 @@ fn manual_path_length_is_rejected_before_filesystem_access() {
     ));
     fs::remove_dir_all(root).expect("remove test root");
 }
+
+#[test]
+fn multibyte_display_names_truncate_within_byte_limit_and_duplicate_paths_merge() {
+    let root = temporary_root("utf8-and-dup");
+    let game = root.join("unicode-game");
+    fs::create_dir(&game).expect("create game directory");
+    let mut registry = InstallationRegistry::open(root.join("data")).expect("open registry");
+    let long_japanese = "ゲームタイトル".repeat(30);
+    assert!(long_japanese.len() > 256);
+
+    let source = InstallSource::provider("test-store").expect("valid source");
+    let discovered = registry
+        .record_provider_observations([
+            ProviderObservation {
+                source: source.clone(),
+                product_id: "prod-1".to_owned(),
+                display_name: long_japanese.clone(),
+                path: game.clone(),
+                build_id: None,
+            },
+            ProviderObservation {
+                source,
+                product_id: "prod-1".to_owned(),
+                display_name: long_japanese,
+                path: game,
+                build_id: Some("build-9".to_owned()),
+            },
+        ])
+        .expect("merge duplicate path observations and truncate multibyte name");
+    assert_eq!(discovered.len(), 1);
+    assert!(discovered[0].display_name.len() <= 256);
+    assert_eq!(discovered[0].provider_build_id.as_deref(), Some("build-9"));
+    assert!(validate_record(&discovered[0]).is_ok());
+
+    fs::remove_dir_all(root).expect("remove test root");
+}
+
+#[cfg(unix)]
+#[test]
+fn manual_folder_scan_detects_macho_executables() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = temporary_root("macho-scan");
+    let collection = root.join("Games");
+    let game_dir = collection.join("MachoGame");
+    fs::create_dir_all(&game_dir).expect("create game dir");
+    let binary = game_dir.join("MachoGame");
+    fs::write(&binary, [0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00, 0x00, 0x00]).expect("write macho");
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).expect("chmod executable");
+
+    let mut registry = InstallationRegistry::open(root.join("data")).expect("open registry");
+    let added = registry.add_manual(&collection).expect("scan collection");
+    assert_eq!(added.display_name, "MachoGame");
+    assert_eq!(registry.list().len(), 1);
+
+    fs::remove_dir_all(root).expect("remove test root");
+}

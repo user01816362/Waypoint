@@ -2,12 +2,13 @@ use super::*;
 
 impl CoreState {
     pub(crate) fn search_catalogs(
-        &self,
+        &mut self,
         query: String,
         source_id: Option<CatalogId>,
         game_id: Option<GameId>,
         installed_filter: String,
     ) -> Result<Value, String> {
+        let _ = self.installations.reload();
         if query.len() > MAX_SEARCH_QUERY_BYTES || query.chars().any(char::is_control) {
             return Err(format!(
                 "catalog search query must be at most {MAX_SEARCH_QUERY_BYTES} bytes and contain no control characters"
@@ -19,12 +20,15 @@ impl CoreState {
             "available" => InstalledFilter::Available,
             _ => return Err("catalog installed filter is invalid".to_owned()),
         };
-        let installed = self
-            .profiles
-            .active_profile_for(&self.current_profile_target())
-            .map_err(|error| error.to_string())?
-            .map(|(profile, _)| profile.mods.into_keys().collect::<BTreeSet<_>>())
-            .unwrap_or_default();
+        let installed = match self.resolved_current_profile_target() {
+            Ok(target) => self
+                .profiles
+                .active_profile_for(&target)
+                .map_err(|error| error.to_string())?
+                .map(|(profile, _)| profile.mods.into_keys().collect::<BTreeSet<_>>())
+                .unwrap_or_default(),
+            Err(_) => BTreeSet::new(),
+        };
         let query = PackageSearch {
             text: query,
             source: source_id,

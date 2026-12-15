@@ -62,6 +62,23 @@ impl FileProfileStore {
                         "the profile ID already exists; choose replace or keep both",
                     ));
                 }
+                if let Some(deleted) = now {
+                    let next = deleted.revision.checked_add(1).ok_or_else(|| {
+                        ProfileStoreError::CorruptStore(
+                            "profile revision counter overflowed".into(),
+                        )
+                    })?;
+                    let mut profile = preview.profile;
+                    profile.schema_version = PROFILE_SCHEMA_VERSION;
+                    profile.validate()?;
+                    self.write_revision(&ProfileRevision {
+                        document_version: PROFILE_DOCUMENT_VERSION,
+                        profile_id: archive_id.clone(),
+                        revision: next,
+                        state: ProfileRevisionState::Present(profile),
+                    })?;
+                    return Ok((archive_id, next));
+                }
                 self.create(preview.profile)?;
                 Ok((archive_id, 1))
             }
@@ -78,12 +95,20 @@ impl FileProfileStore {
                 Ok((new_id, 1))
             }
             ImportResolution::ReplaceExisting { expected_revision } => {
-                if preview.existing_revision != Some(expected_revision) {
-                    return Err(ProfileStoreError::InvalidResolution(
-                        "replacement requires the revision shown in the import preview",
-                    ));
-                }
-                let next = expected_revision.checked_add(1).ok_or_else(|| {
+                let base_revision = match (preview.existing_revision, now) {
+                    (Some(existing), _) if existing == expected_revision => expected_revision,
+                    (None, Some(deleted))
+                        if expected_revision == 0 || expected_revision == deleted.revision =>
+                    {
+                        deleted.revision
+                    }
+                    _ => {
+                        return Err(ProfileStoreError::InvalidResolution(
+                            "replacement requires the revision shown in the import preview",
+                        ));
+                    }
+                };
+                let next = base_revision.checked_add(1).ok_or_else(|| {
                     ProfileStoreError::CorruptStore("profile revision counter overflowed".into())
                 })?;
                 let mut profile = preview.profile;

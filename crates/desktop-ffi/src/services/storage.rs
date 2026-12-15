@@ -58,22 +58,17 @@ pub(crate) fn read_bounded_regular_file(
     maximum_bytes: usize,
     label: &str,
 ) -> Result<Option<Vec<u8>>, String> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(format!("cannot inspect {label}")),
-    };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(format!("{label} path is unsafe"));
+    match waypoint_domain::fs_atomic::read_bounded_regular_file(path, maximum_bytes as u64) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+            Err(format!("{label} path is unsafe"))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+            Err(format!("{label} exceeds its supported size"))
+        }
+        Err(_) => Err(format!("cannot read {label}")),
     }
-    if metadata.len() > maximum_bytes as u64 {
-        return Err(format!("{label} exceeds its supported size"));
-    }
-    let bytes = fs::read(path).map_err(|_| format!("cannot read {label}"))?;
-    if bytes.len() > maximum_bytes {
-        return Err(format!("{label} exceeds its supported size"));
-    }
-    Ok(Some(bytes))
 }
 
 pub(crate) fn write_catalog_file(
@@ -88,35 +83,13 @@ pub(crate) fn write_catalog_file(
     if path.parent() != Some(directory) {
         return Err("catalog data path is outside its storage directory".to_owned());
     }
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-            return Err("catalog data path is unsafe".to_owned());
+    waypoint_domain::fs_atomic::write_atomic(path, bytes).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidInput {
+            "catalog data path is unsafe".to_owned()
+        } else {
+            "cannot commit catalog data".to_owned()
         }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err("cannot inspect existing catalog data".to_owned()),
-    }
-
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let temporary = directory.join(format!("catalog-stage-{timestamp}.tmp"));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|_| "cannot stage catalog data".to_owned())?;
-    if file.write_all(bytes).is_err() || file.sync_all().is_err() {
-        let _ = fs::remove_file(&temporary);
-        return Err("cannot write staged catalog data".to_owned());
-    }
-    drop(file);
-    if fs::rename(&temporary, path).is_err() {
-        let _ = fs::remove_file(&temporary);
-        return Err("cannot commit catalog data".to_owned());
-    }
-    Ok(())
+    })
 }
 
 pub(crate) fn remove_regular_file_if_present(path: &Path, label: &str) -> Result<(), String> {

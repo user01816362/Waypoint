@@ -9,34 +9,25 @@ pub(crate) fn dispatch_catalog_refresh(
         Ok(permit) => permit,
         Err(message) => return encode_operation_error(request_id, message),
     };
-    let source = match core.state.lock() {
-        Ok(state) => match state.catalogs.source_snapshot(&id) {
+    let source = {
+        let state = core.lock_state();
+        match state.catalogs.source_snapshot(&id) {
             Ok(source) => source,
-            Err(message) => return encode_operation_error(request_id, message),
-        },
-        Err(_) => {
-            return encode_operation_error(
-                request_id,
-                "Waypoint manager state is unavailable".to_owned(),
-            );
+            Err(message) => {
+                drop(state);
+                return encode_operation_error(request_id, message);
+            }
         }
     };
     if !source.enabled {
         return encode_operation_error(request_id, "catalog source is disabled".to_owned());
     }
     let attempted_at_unix_seconds = now_unix_seconds();
-    match core.state.lock() {
-        Ok(mut state) => {
-            state
-                .catalogs
-                .record_refresh_attempt(&id, attempted_at_unix_seconds, "running", None)
-        }
-        Err(_) => {
-            return encode_operation_error(
-                request_id,
-                "Waypoint manager state is unavailable".to_owned(),
-            );
-        }
+    {
+        let mut state = core.lock_state();
+        state
+            .catalogs
+            .record_refresh_attempt(&id, attempted_at_unix_seconds, "running", None);
     }
 
     // CatalogFetcher uses a blocking HTTPS client; network access must stay
@@ -55,47 +46,42 @@ pub(crate) fn dispatch_catalog_refresh(
         }
     };
     let fetched_at_unix_seconds = now_unix_seconds();
-    let result = match core.state.lock() {
-        Ok(mut state) => {
-            state.catalogs.record_refresh_attempt(
-                &id,
-                attempted_at_unix_seconds,
-                "succeeded",
-                None,
-            );
-            match state
-                .catalogs
-                .commit_refresh(&source, index, fetched_at_unix_seconds)
-            {
-                Ok(result) => {
-                    let _ = state.diagnostics.record(
-                        LogLevel::Info,
-                        LogComponent::Catalog,
-                        "catalog_refreshed",
-                        "Catalog index refreshed.",
-                        Default::default(),
-                    );
-                    Ok(result)
-                }
-                Err(message) => {
-                    state.catalogs.record_refresh_attempt(
-                        &id,
-                        attempted_at_unix_seconds,
-                        "failed",
-                        Some("cache-commit-failure"),
-                    );
-                    let _ = state.diagnostics.record(
-                        LogLevel::Error,
-                        LogComponent::Catalog,
-                        "catalog_refresh_failed",
-                        "Catalog index refresh failed.",
-                        Default::default(),
-                    );
-                    Err(message)
-                }
+    let result = {
+        let mut state = core.lock_state();
+        state
+            .catalogs
+            .record_refresh_attempt(&id, attempted_at_unix_seconds, "succeeded", None);
+        match state
+            .catalogs
+            .commit_refresh(&source, index, fetched_at_unix_seconds)
+        {
+            Ok(result) => {
+                let _ = state.diagnostics.record(
+                    LogLevel::Info,
+                    LogComponent::Catalog,
+                    "catalog_refreshed",
+                    "Catalog index refreshed.",
+                    Default::default(),
+                );
+                Ok(result)
+            }
+            Err(message) => {
+                state.catalogs.record_refresh_attempt(
+                    &id,
+                    attempted_at_unix_seconds,
+                    "failed",
+                    Some("cache-commit-failure"),
+                );
+                let _ = state.diagnostics.record(
+                    LogLevel::Error,
+                    LogComponent::Catalog,
+                    "catalog_refresh_failed",
+                    "Catalog index refresh failed.",
+                    Default::default(),
+                );
+                Err(message)
             }
         }
-        Err(_) => Err("Waypoint manager state is unavailable".to_owned()),
     };
 
     match result {
@@ -131,13 +117,10 @@ pub(crate) fn dispatch_catalog_package_download(
             "review the package and confirm download before continuing".to_owned(),
         );
     }
-    let _package_permit = match core.begin_package_import() {
-        Ok(permit) => permit,
-        Err(message) => return catalog_package_download_error(core, request_id, message),
-    };
 
-    let plan_result = match core.state.lock() {
-        Ok(state) => state
+    let plan_result = {
+        let state = core.lock_state();
+        state
             .profile_for_update(&profile_id, expected_revision)
             .and_then(|profile| {
                 let plan = state.catalogs.install_artifact_plan(
@@ -149,14 +132,13 @@ pub(crate) fn dispatch_catalog_package_download(
                 waypoint_domain::validate_sha256(&expected_plan_sha256)
                     .map_err(|_| "reviewed update plan checksum is invalid".to_owned())?;
                 let current_sha256 = catalog_install_plan_sha256(&plan, &profile)?;
-                if current_sha256 != expected_plan_sha256 {
+                if !waypoint_domain::sha256_eq(&current_sha256, &expected_plan_sha256) {
                     return Err(
                         "the reviewed update plan changed; refresh and review it again".to_owned(),
                     );
                 }
                 Ok(plan)
-            }),
-        Err(_) => Err("Waypoint manager state is unavailable".to_owned()),
+            })
     };
     let plan = match plan_result {
         Ok(plan) => plan,
@@ -172,6 +154,10 @@ pub(crate) fn dispatch_catalog_package_download(
         Ok(transfer) => transfer,
         Err(message) => return catalog_package_download_error(core, request_id, message),
     };
+    // Perform HTTPS downloads without holding `package_imports` so read-only
+    // Recovery inspection never blocks behind slow network transfers. Each
+    // staging operation is registered in `active_staging` before its directory
+    // is created so Recovery ignores in-flight operations.
     let mut staged = Vec::new();
     let mut reused_packages = 0_usize;
     for item in &plan {
@@ -180,7 +166,10 @@ pub(crate) fn dispatch_catalog_package_download(
         let artifact = &item.artifact;
         let package_id = item.release.package_id.clone();
         let version = item.release.version.clone();
-        match core.packages.stage_catalog_download(
+        let operation_id = core.packages.reserve_operation_id();
+        let guard = core.register_active_staging(operation_id.clone());
+        match core.packages.stage_catalog_download_with_id(
+            &operation_id,
             package_id,
             version,
             artifact.size_bytes,
@@ -191,32 +180,42 @@ pub(crate) fn dispatch_catalog_package_download(
                     .map(|_| ())
             },
         ) {
-            Ok(package) => staged.push(package),
+            Ok(package) => staged.push((package, guard)),
             Err(error) => {
-                let message = discard_catalog_staging(core, &mut staged)
-                    .map(|cleanup| format!("{error}; {cleanup}"))
-                    .unwrap_or_else(|| error.to_string());
+                drop(guard);
+                let message = {
+                    let _package_permit = core.begin_package_import();
+                    discard_catalog_staging(core, &mut staged)
+                        .map(|cleanup| format!("{error}; {cleanup}"))
+                        .unwrap_or_else(|| error.to_string())
+                };
                 return catalog_package_download_error(core, request_id, message);
             }
         }
     }
 
     if !transfer.finish() {
-        let _ = discard_catalog_staging(core, &mut staged);
+        {
+            let _package_permit = core.begin_package_import();
+            let _ = discard_catalog_staging(core, &mut staged);
+        }
         return catalog_package_download_error(core, request_id, "download cancelled".into());
     }
 
+    // Re-acquire `package_imports` only for the commit and profile-save phase.
+    let _package_permit = core.begin_package_import();
+
     // Catalog refreshes and profile edits can run while network I/O is in
     // progress. Bind the commit to the reviewed metadata and revision again.
-    let plan_is_current = match core.state.lock() {
-        Ok(state) => match state.profile_for_update(&profile_id, expected_revision) {
+    let plan_is_current = {
+        let state = core.lock_state();
+        match state.profile_for_update(&profile_id, expected_revision) {
             Ok(profile) => state
                 .catalogs
                 .install_artifact_plan(&catalog_id, &package_id, &version, &profile)
                 .is_ok_and(|current| current == plan),
             _ => false,
-        },
-        Err(_) => false,
+        }
     };
     if !plan_is_current {
         let message = discard_catalog_staging(core, &mut staged)
@@ -231,9 +230,10 @@ pub(crate) fn dispatch_catalog_package_download(
 
     let mut committed_packages = 0_usize;
     let mut cleanup_pending = false;
-    while let Some(package) = staged.pop() {
+    while let Some((package, guard)) = staged.pop() {
         match core.packages.commit_or_reuse(package) {
             Ok((commit, was_reused)) => {
+                drop(guard);
                 if was_reused {
                     reused_packages += 1;
                 } else {
@@ -242,6 +242,7 @@ pub(crate) fn dispatch_catalog_package_download(
                 cleanup_pending |= commit.cleanup_pending;
             }
             Err(error) => {
+                drop(guard);
                 let message = discard_catalog_staging(core, &mut staged)
                     .map(|cleanup| format!("{error}; {cleanup}"))
                     .unwrap_or_else(|| error.to_string());
@@ -250,63 +251,68 @@ pub(crate) fn dispatch_catalog_package_download(
         }
     }
 
-    let result = match core.state.lock() {
-        Ok(mut state) => {
-            let profile_result = (|| {
-                let mut profile = state.profile_for_update(&profile_id, expected_revision)?;
-                let current_plan = state.catalogs.install_artifact_plan(
-                    &catalog_id,
-                    &package_id,
-                    &version,
-                    &profile,
-                )?;
-                if current_plan != plan {
-                    return Err("catalog data changed during download; verified files remain in Waypoint storage and the package must be reviewed again".to_owned());
-                }
-
-                let changed = apply_catalog_install_plan_to_profile(&mut profile, &plan)
-                    .map_err(|error| format!(
-                        "verified packages were stored, but profile changes were rejected: {error}"
-                    ))?;
-
-                let revision = if changed {
-                    state
-                        .profiles
-                        .save(profile, expected_revision)
-                        .map_err(|error| format!(
-                            "verified packages were stored, but profile changes could not be saved: {error}"
-                        ))?
-                } else {
-                    expected_revision
-                };
-                Ok(json!({
-                    "profile_id": profile_id,
-                    "revision": revision,
-                    "root_package_id": package_id,
-                    "root_version": version,
-                    "package_count": plan.len(),
-                    "downloaded_count": committed_packages,
-                    "reused_count": reused_packages,
-                    "cleanup_pending": cleanup_pending,
-                    "game_files_modified": false,
-                    "modded_launch_available": false
-                }))
-            })();
-
-            if profile_result.is_ok() {
-                let _ = state.diagnostics.record(
-                    LogLevel::Info,
-                    LogComponent::Package,
-                    "catalog_packages_staged",
-                    "Catalog package artifacts were verified and added to a profile.",
-                    Default::default(),
+    let result = {
+        let mut state = core.lock_state();
+        let profile_result = (|| {
+            let mut profile = state.profile_for_update(&profile_id, expected_revision)?;
+            let current_plan = state.catalogs.install_artifact_plan(
+                &catalog_id,
+                &package_id,
+                &version,
+                &profile,
+            )?;
+            if current_plan != plan {
+                return Err(
+                    "catalog data changed during download; verified files remain in Waypoint storage and the package must be reviewed again"
+                        .to_owned(),
                 );
             }
-            profile_result
+
+            let changed = match apply_catalog_install_plan_to_profile(&mut profile, &plan) {
+                Ok(changed) => changed,
+                Err(error) => {
+                    return Err(format!(
+                        "verified packages were stored, but profile changes were rejected: {error}"
+                    ));
+                }
+            };
+
+            let revision = if changed {
+                match state.profiles.save(profile, expected_revision) {
+                    Ok(revision) => revision,
+                    Err(error) => {
+                        return Err(format!(
+                            "verified packages were stored, but profile changes could not be saved: {error}"
+                        ));
+                    }
+                }
+            } else {
+                expected_revision
+            };
+            Ok(json!({
+                "profile_id": profile_id,
+                "revision": revision,
+                "root_package_id": package_id,
+                "root_version": version,
+                "package_count": plan.len(),
+                "downloaded_count": committed_packages,
+                "reused_count": reused_packages,
+                "cleanup_pending": cleanup_pending,
+                "game_files_modified": false,
+                "modded_launch_available": false
+            }))
+        })();
+
+        if profile_result.is_ok() {
+            let _ = state.diagnostics.record(
+                LogLevel::Info,
+                LogComponent::Package,
+                "catalog_packages_staged",
+                "Catalog package artifacts were verified and added to a profile.",
+                Default::default(),
+            );
         }
-        Err(_) => Err(
-            "verified packages were stored, but Waypoint manager state is unavailable".to_owned(),
-        ),
+        profile_result
     };
 
     match result {
@@ -321,12 +327,16 @@ pub(crate) fn dispatch_catalog_package_download(
     }
 }
 
-fn discard_catalog_staging(core: &CoreHandle, staged: &mut Vec<StagedPackage>) -> Option<String> {
+fn discard_catalog_staging(
+    core: &CoreHandle,
+    staged: &mut Vec<(StagedPackage, ActiveStagingGuard<'_>)>,
+) -> Option<String> {
     let mut failures = Vec::new();
-    for package in staged.drain(..) {
+    for (package, guard) in staged.drain(..) {
         if let Err(error) = core.packages.discard_staged(package) {
             failures.push(error.to_string());
         }
+        drop(guard);
     }
     (!failures.is_empty()).then(|| {
         format!(
@@ -341,15 +351,15 @@ fn catalog_package_download_error(
     request_id: String,
     message: String,
 ) -> Vec<u8> {
-    if let Ok(mut state) = core.state.lock() {
-        let _ = state.diagnostics.record(
-            LogLevel::Error,
-            LogComponent::Package,
-            "catalog_package_download_failed",
-            "Catalog package download or profile staging failed.",
-            Default::default(),
-        );
-    }
+    let mut state = core.lock_state();
+    let _ = state.diagnostics.record(
+        LogLevel::Error,
+        LogComponent::Package,
+        "catalog_package_download_failed",
+        "Catalog package download or profile staging failed.",
+        Default::default(),
+    );
+    drop(state);
     encode_operation_error(request_id, message)
 }
 
@@ -359,19 +369,18 @@ fn record_catalog_refresh_failure(
     attempted_at_unix_seconds: u64,
     error_code: &'static str,
 ) {
-    if let Ok(mut state) = core.state.lock() {
-        state.catalogs.record_refresh_attempt(
-            id,
-            attempted_at_unix_seconds,
-            "failed",
-            Some(error_code),
-        );
-        let _ = state.diagnostics.record(
-            LogLevel::Error,
-            LogComponent::Catalog,
-            "catalog_refresh_failed",
-            "Catalog index refresh failed.",
-            Default::default(),
-        );
-    }
+    let mut state = core.lock_state();
+    state.catalogs.record_refresh_attempt(
+        id,
+        attempted_at_unix_seconds,
+        "failed",
+        Some(error_code),
+    );
+    let _ = state.diagnostics.record(
+        LogLevel::Error,
+        LogComponent::Catalog,
+        "catalog_refresh_failed",
+        "Catalog index refresh failed.",
+        Default::default(),
+    );
 }

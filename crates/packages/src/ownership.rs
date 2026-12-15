@@ -1,5 +1,8 @@
 use super::*;
 
+const MAX_TREE_DEPTH: usize = 64;
+const MAX_TREE_ENTRIES: usize = MAX_ARCHIVE_ENTRIES + 1;
+
 pub(super) fn validate_manifest(manifest: &OwnershipManifest) -> Result<(), PackageError> {
     if manifest.schema_version != OWNERSHIP_SCHEMA_VERSION
         || manifest.files.len() > MAX_ARCHIVE_ENTRIES
@@ -48,14 +51,14 @@ pub(super) fn verify_package_tree(
         .chain(std::iter::once(OWNERSHIP_FILE.to_lowercase()))
         .collect();
     let mut actual = BTreeSet::new();
-    collect_tree_files(root, root, &mut actual)?;
+    collect_tree_files(root, root, 0, &mut actual)?;
     if actual != expected {
         return Err(PackageError::StagedPackageMismatch);
     }
     for file in &manifest.files {
         let path = safe_child(root, &file.relative_path)?;
         let (size, digest) = hash_path(&path, MAX_FILE_BYTES)?;
-        if size != file.size_bytes || digest != file.sha256 {
+        if size != file.size_bytes || !waypoint_domain::sha256_eq(&digest, &file.sha256) {
             return Err(PackageError::StagedPackageMismatch);
         }
     }
@@ -71,8 +74,12 @@ pub(super) fn verify_package_tree(
 fn collect_tree_files(
     root: &Path,
     directory: &Path,
+    depth: usize,
     output: &mut BTreeSet<String>,
 ) -> Result<(), PackageError> {
+    if depth > MAX_TREE_DEPTH {
+        return Err(PackageError::InvalidStorePath);
+    }
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let path = entry.path();
@@ -81,8 +88,11 @@ fn collect_tree_files(
             return Err(PackageError::InvalidStorePath);
         }
         if metadata.is_dir() {
-            collect_tree_files(root, &path, output)?;
+            collect_tree_files(root, &path, depth + 1, output)?;
         } else if metadata.is_file() {
+            if output.len() >= MAX_TREE_ENTRIES {
+                return Err(PackageError::TooManyEntries);
+            }
             let relative = path
                 .strip_prefix(root)
                 .map_err(|_| PackageError::InvalidStorePath)?
@@ -120,10 +130,24 @@ pub(super) fn modified_owned_files(
 ) -> Result<Vec<String>, PackageError> {
     let mut modified = Vec::new();
     for file in &manifest.files {
-        let path = safe_child(directory, &file.relative_path)?;
-        let (size, digest) = hash_path(&path, MAX_FILE_BYTES)?;
-        if size != file.size_bytes || digest != file.sha256 {
-            modified.push(file.relative_path.clone());
+        let path = match safe_child(directory, &file.relative_path) {
+            Ok(path) => path,
+            Err(PackageError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                modified.push(file.relative_path.clone());
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        match hash_path(&path, MAX_FILE_BYTES) {
+            Ok((size, digest)) => {
+                if size != file.size_bytes || !waypoint_domain::sha256_eq(&digest, &file.sha256) {
+                    modified.push(file.relative_path.clone());
+                }
+            }
+            Err(PackageError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                modified.push(file.relative_path.clone());
+            }
+            Err(error) => return Err(error),
         }
     }
     Ok(modified)

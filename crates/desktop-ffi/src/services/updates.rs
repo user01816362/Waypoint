@@ -5,15 +5,14 @@ pub(crate) fn dispatch_app_update(
     request_id: String,
     command: Command,
 ) -> Vec<u8> {
-    let (settings, data_root) = match core.state.lock() {
-        Ok(state) => match state.settings.load() {
+    let (settings, data_root) = {
+        let state = core.lock_state();
+        match state.settings.load() {
             Ok(settings) => (settings, state.root.clone()),
             Err(error) => {
+                drop(state);
                 return encode_update_error(request_id, error.to_string());
             }
-        },
-        Err(_) => {
-            return encode_update_error(request_id, "Waypoint manager state is unavailable".into());
         }
     };
 
@@ -106,7 +105,7 @@ fn stage_app_update(
     if !confirmed {
         return Err("confirm downloading the selected Waypoint update".to_owned());
     }
-    if expected_tag.trim().is_empty() || expected_tag.len() > 64 {
+    if expected_tag.trim().is_empty() || expected_tag.len() > 80 {
         return Err("selected update tag is invalid; check for updates again".to_owned());
     }
     waypoint_domain::validate_sha256(expected_sha256)
@@ -131,7 +130,9 @@ fn stage_app_update(
         .map_err(|error| error.to_string())?
         .filter(|update| update.tag == expected_tag)
         .ok_or_else(|| "selected update is no longer the latest; check again".to_owned())?;
-    if update.asset.sha256 != expected_sha256 || update.asset.size_bytes != expected_size {
+    if !waypoint_domain::sha256_eq(&update.asset.sha256, expected_sha256)
+        || update.asset.size_bytes != expected_size
+    {
         return Err(
             "the selected update asset changed after the check; check for updates again".to_owned(),
         );
@@ -188,15 +189,14 @@ fn record_update_event(
     code: &str,
     fields: BTreeMap<String, String>,
 ) {
-    if let Ok(mut state) = core.state.lock() {
-        let _ = state.diagnostics.record(
-            level,
-            LogComponent::Update,
-            code,
-            "Waypoint app update operation completed.",
-            fields,
-        );
-    }
+    let mut state = core.lock_state();
+    let _ = state.diagnostics.record(
+        level,
+        LogComponent::Update,
+        code,
+        "Waypoint app update operation completed.",
+        fields,
+    );
 }
 
 fn encode_update_error(request_id: String, message: String) -> Vec<u8> {

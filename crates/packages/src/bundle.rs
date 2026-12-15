@@ -2,7 +2,7 @@
 //! The reviewed ownership documents map numbered blobs to package files.
 
 use super::*;
-use waypoint_domain::{PackageSource, Profile};
+use waypoint_domain::{PackageSource, Profile, fs_atomic, sha256_eq};
 use zip::write::SimpleFileOptions;
 
 const MAX_PROFILE: u64 = 8 * 1024 * 1024;
@@ -84,7 +84,7 @@ fn check_index(index: &BundleIndex, profile: &Profile) -> Result<u64, PackageErr
 }
 
 fn check_file(file: &OwnedFile, actual: (u64, String)) -> Result<(), PackageError> {
-    if actual.0 != file.size_bytes || actual.1 != file.sha256 {
+    if actual.0 != file.size_bytes || !sha256_eq(&actual.1, &file.sha256) {
         return Err(PackageError::IntegrityMismatch);
     }
     Ok(())
@@ -164,7 +164,7 @@ impl PackageStore {
             }
             writer.finish()?.sync_all()?;
             let preview = Self::preview_bundle(&temp)?;
-            fs::hard_link(&temp, path)?;
+            fs_atomic::publish_new_immutable_file(&temp, path)?;
             Ok(preview)
         })();
         let _ = fs::remove_file(&temp);
@@ -248,18 +248,52 @@ fn read_bundle(
     if !path.is_absolute() {
         return Err(PackageError::InvalidStorePath);
     }
-    let review = PackageStore::review_archive(path)?;
-    if expected.is_some_and(|digest| digest != review.archive_sha256) {
-        return Err(PackageError::IntegrityMismatch);
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(PackageError::InvalidArchive("input is not a regular file"));
+    }
+    let file_size = metadata.len();
+    if file_size == 0 {
+        return Err(PackageError::InvalidArchive("archive is empty"));
+    }
+    if file_size > MAX_ARCHIVE_BYTES {
+        return Err(PackageError::ArchiveTooLarge {
+            actual: file_size,
+            limit: MAX_ARCHIVE_BYTES,
+        });
     }
     let mut input = File::open(path)?;
-    if copy_and_hash(&mut input, io::sink(), MAX_ARCHIVE_BYTES)?.1 != review.archive_sha256 {
+    let (archive_bytes, archive_sha256) = copy_and_hash(&mut input, io::sink(), MAX_ARCHIVE_BYTES)?;
+    if archive_bytes != file_size {
         return Err(PackageError::IntegrityMismatch);
     }
+    if expected.is_some_and(|digest| !sha256_eq(digest, &archive_sha256)) {
+        return Err(PackageError::IntegrityMismatch);
+    }
+    preflight_archive_file(&mut input)?;
     input.seek(SeekFrom::Start(0))?;
     let mut archive = ZipArchive::new(&mut input)?;
+    if archive.is_empty() {
+        return Err(PackageError::InvalidArchive("archive has no entries"));
+    }
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(PackageError::TooManyEntries);
+    }
+    if archive.has_duplicate_names() {
+        return Err(PackageError::InvalidArchive(
+            "archive has duplicate entry names",
+        ));
+    }
+    if archive.has_overlapping_entries()? {
+        return Err(PackageError::InvalidArchive(
+            "archive has overlapping entries",
+        ));
+    }
     let mut read_header = |index: usize, name: &str, limit: u64| -> Result<Vec<u8>, PackageError> {
         let entry = archive.by_index(index)?;
+        if entry.encrypted() || entry.is_symlink() || !entry.is_file() {
+            return Err(PackageError::UnsupportedEntry);
+        }
         if validate_archive_path(entry.name()?.as_ref(), false)? != name || entry.size() > limit {
             return Err(PackageError::InvalidArchive("invalid bundle header"));
         }
@@ -284,6 +318,9 @@ fn read_bundle(
         for (number, file) in manifest.files.iter().enumerate() {
             let entry = archive.by_index(position)?;
             position += 1;
+            if entry.encrypted() || entry.is_symlink() || !entry.is_file() {
+                return Err(PackageError::UnsupportedEntry);
+            }
             if validate_archive_path(entry.name()?.as_ref(), false)?
                 != format!("packages/{}/{number}", manifest.package_id)
                 || entry.size() != file.size_bytes
@@ -292,6 +329,9 @@ fn read_bundle(
             }
             if let Some(root) = &root {
                 let output = root.join(&file.relative_path);
+                if let Some(parent) = output.parent() {
+                    create_directory_tree(root, parent)?;
+                }
                 let mut writer = OpenOptions::new()
                     .write(true)
                     .create_new(true)
@@ -309,15 +349,10 @@ fn read_bundle(
     if position != archive.len() {
         return Err(PackageError::IntegrityMismatch);
     }
-    drop(archive);
-    input.seek(SeekFrom::Start(0))?;
-    if copy_and_hash(input, io::sink(), MAX_ARCHIVE_BYTES)?.1 != review.archive_sha256 {
-        return Err(PackageError::IntegrityMismatch);
-    }
     Ok(BundlePreview {
         profile_json: String::from_utf8(profile_bytes)
             .map_err(|_| PackageError::InvalidArchive("profile encoding"))?,
-        sha256: review.archive_sha256,
+        sha256: archive_sha256,
         packages: index.packages,
         total_bytes,
     })
