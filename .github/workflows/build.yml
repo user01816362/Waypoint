@@ -55,6 +55,7 @@ jobs:
         run: |
           python3 .github/scripts/check_docs.py
           python3 .github/scripts/check_error_resources.py
+          python3 .github/scripts/check_activity_resources.py
       - uses: actions/cache@v6
         id: gettext-cache
         with:

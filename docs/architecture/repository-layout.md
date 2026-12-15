@@ -53,13 +53,14 @@ The root `Cargo.toml` is a virtual workspace manifest, so it intentionally has n
 
 | Change | Shared Rust | Linux | macOS | Windows |
 | --- | --- | --- | --- | --- |
-| Game library | `discovery`, `desktop-ffi/src/workspace/library.rs` | `library/` | `Library/` | `Library/` |
+| Game library & launch options | `discovery`, `desktop-ffi/src/workspace/library.rs` | `library/` | `Library/` | `Library/` |
 | Profile selection and sync | `profiles`, `desktop-ffi/src/workspace/profiles.rs` | `profiles/` | `Profiles/` | `Profiles/` |
-| Import and installed mods | `packages`, `desktop-ffi/src/workspace/local_import.rs` | `local_packages/` | `Mods/` | `Mods/` |
+| Import, installed mods & deploy | `packages`, `desktop-ffi/src/workspace/{local_import,deploy}.rs`, `workspace/mods/` | `local_packages/` | `Mods/` | `Mods/` |
 | Catalog search and installs | `catalogs`, `desktop-ffi/src/catalog/` | `catalogs/` | `Catalogs/` | `Catalogs/` |
-| Configuration | `desktop-ffi/src/config_fields.rs` | `configuration/` | `Configuration/` | `Configuration/` |
-| Preferences and updates | `settings`, `updates` | `settings/` | `Settings/` | `Settings/` |
+| Configuration | `packages/src/config_files.rs`, `desktop-ffi/src/workspace/mods/config_files.rs` | `configuration/` | `Configuration/` | `Configuration/` |
+| Preferences, storage & updates | `settings`, `updates`, `desktop-ffi/src/services/storage_cleanup.rs` | `settings/` | `Settings/` | `Settings/` |
 | History and diagnostics | `diagnostics`, `desktop-ffi/src/protocol/activity.rs` | `activity/` | `Activity/` | `Activity/` |
+| Isolated C ABI shims | `desktop-ffi/src/c_abi.rs` | in-process `ManagerClient` | `Bridge/` | `CoreClient.*` |
 
 Shared paths start in `crates/`. The native source roots are `platform/linux/src/`, `platform/macos/Sources/Waypoint/` and `platform/windows/`. Rust command definitions live in `desktop-ffi/src/protocol/messages.rs`. Swift bridge calls live in `Bridge/` and stored application state in `Navigation/ShellModel.swift`.
 
