@@ -102,6 +102,14 @@ struct ProfileModUpdateCandidate: Equatable, Sendable {
     let planSHA256: String?
 }
 
+struct ProfileFileConflict: Identifiable, Equatable, Sendable {
+    var id: String { relativePath }
+    let relativePath: String
+    let packages: [String]
+    let winningPackageID: String
+    let identicalContent: Bool
+}
+
 struct ProfileModSummary: Identifiable, Equatable, Sendable {
     var id: String { packageID }
     let packageID: String
@@ -115,12 +123,122 @@ struct ProfileModSummary: Identifiable, Equatable, Sendable {
     var loadOrderIndex: UInt64?
     let hasConfigurationOverride: Bool
     let configurationJSON: String
+    let conflictCount: Int
+    let conflictingPackages: [String]
 }
 
 struct ProfileModToggleResult: Equatable, Sendable {
     let revision: UInt64
     let enabled: Bool
+    let affectedPackages: [String]
     let loadOrder: [String]
+}
+
+struct ModTogglePreview: Identifiable, Equatable, Sendable {
+    var id: String { "\(profileID):\(packageID):\(targetEnabled)" }
+    let profileID: String
+    let revision: UInt64
+    let packageID: String
+    let targetEnabled: Bool
+    let alreadyInState: Bool
+    let dependenciesToEnable: [String]
+    let missingDependencies: [String]
+    let dependantsToDisable: [String]
+
+    var requiresCascadeConfirmation: Bool {
+        !dependenciesToEnable.isEmpty || !dependantsToDisable.isEmpty || !missingDependencies.isEmpty
+    }
+}
+
+struct SetAllModsEnabledResult: Equatable, Sendable {
+    let revision: UInt64
+    let enabled: Bool
+    let changedPackages: [String]
+    let skippedMissingDependencies: [String: [String]]
+    let loadOrder: [String]
+}
+
+struct ReorderModResult: Equatable, Sendable {
+    let revision: UInt64
+    let packageID: String
+    let loadOrder: [String]
+}
+
+enum ProfileHealthStatus: String, Equatable, Sendable {
+    case healthy
+    case warning
+    case error
+}
+
+struct ProfileHealthIssue: Identifiable, Equatable, Sendable {
+    let id: String
+    let severity: String
+    let code: String
+    let packageID: String?
+    let relatedPackages: [String]
+    let detail: String
+    let fixableAction: String?
+}
+
+struct ProfileHealthReport: Equatable, Sendable {
+    let profileID: String
+    let revision: UInt64
+    let status: ProfileHealthStatus
+    let errorCount: Int
+    let warningCount: Int
+    let fileConflictCount: Int
+    let missingDependencyCount: Int
+    let disabledDependencyCount: Int
+    let updateAvailableCount: Int
+    let issues: [ProfileHealthIssue]
+}
+
+enum ProfileConfigValueKind: String, Equatable, Sendable {
+    case boolean
+    case integer
+    case float
+    case enumValue = "enum"
+    case string
+}
+
+struct ProfileConfigFileEntry: Identifiable, Equatable, Sendable {
+    var id: String { compositeKey }
+    let section: String
+    let key: String
+    var value: String
+    let defaultValue: String?
+    let description: String
+    let valueKind: ProfileConfigValueKind
+    let acceptableValues: [String]
+    let minValue: Double?
+    let maxValue: Double?
+
+    var compositeKey: String {
+        section.isEmpty ? key : "\(section)::\(key)"
+    }
+}
+
+struct ProfileConfigFile: Identifiable, Equatable, Sendable {
+    var id: String { relativePath }
+    let relativePath: String
+    let format: String
+    let rawText: String
+    let hasOverride: Bool
+    let entries: [ProfileConfigFileEntry]
+}
+
+struct ProfileConfigFilesSnapshot: Equatable, Sendable {
+    let profileID: String
+    let revision: UInt64
+    let packageID: String
+    let files: [ProfileConfigFile]
+}
+
+struct ProfileConfigFileSaveResult: Equatable, Sendable {
+    let profileID: String
+    let revision: UInt64
+    let packageID: String
+    let file: ProfileConfigFile
 }
 
 enum ProfileModToggleTaskResult: Sendable {
@@ -131,11 +249,14 @@ enum ProfileModToggleTaskResult: Sendable {
 struct ProfileModsSnapshot: Sendable {
     let profileID: String
     let revision: UInt64
+    let loadOrder: [String]
+    let fileConflicts: [ProfileFileConflict]
     let mods: [ProfileModSummary]
 }
 
 struct ProfileModRemovalResult: Sendable {
     let packageID: String
+    let revision: UInt64
     let cleanupStatus: String
 }
 

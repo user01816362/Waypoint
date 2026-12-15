@@ -65,6 +65,8 @@ extension CoreBridge {
             guard rawOrder is NSNull || loadOrderIndex != nil else {
                 throw CoreBridgeError.invalidResponse
             }
+            let conflictCount = Self.nonnegativeInt(mod["conflict_count"]) ?? 0
+            let conflictingPackages = mod["conflicting_packages"] as? [String] ?? []
             return ProfileModSummary(
                 packageID: packageID,
                 version: version,
@@ -76,14 +78,102 @@ extension CoreBridge {
                 updateCandidate: updateCandidate,
                 loadOrderIndex: loadOrderIndex,
                 hasConfigurationOverride: hasConfigurationOverride,
-                configurationJSON: configurationJSON
+                configurationJSON: configurationJSON,
+                conflictCount: conflictCount,
+                conflictingPackages: conflictingPackages
             )
         }
         guard Set(parsedMods.map(\.packageID)).count == parsedMods.count else {
             throw CoreBridgeError.invalidResponse
         }
         guard resultProfileID == profileID else { throw CoreBridgeError.invalidResponse }
-        return ProfileModsSnapshot(profileID: resultProfileID, revision: revision, mods: parsedMods)
+        let loadOrder = payload["load_order"] as? [String] ?? []
+        let rawConflicts = payload["file_conflicts"] as? [[String: Any]] ?? []
+        let fileConflicts = try rawConflicts.map(Self.parseProfileFileConflict(from:))
+        return ProfileModsSnapshot(
+            profileID: resultProfileID,
+            revision: revision,
+            loadOrder: loadOrder,
+            fileConflicts: fileConflicts,
+            mods: parsedMods
+        )
+    }
+
+    static func parseProfileFileConflict(from row: [String: Any]) throws -> ProfileFileConflict {
+        guard let relativePath = row["relative_path"] as? String,
+              !relativePath.isEmpty,
+              let packages = row["packages"] as? [String],
+              let winningPackageID = row["winning_package_id"] as? String,
+              let identicalContent = row["identical_content"] as? Bool else {
+            throw CoreBridgeError.invalidResponse
+        }
+        return ProfileFileConflict(
+            relativePath: relativePath,
+            packages: packages,
+            winningPackageID: winningPackageID,
+            identicalContent: identicalContent
+        )
+    }
+
+    func analyzeProfileHealth(profileID: String) throws -> ProfileHealthReport {
+        let result = try request([
+            "type": "analyze-profile-health",
+            "profile_id": profileID,
+        ])
+        return try Self.parseProfileHealthReport(from: result, expectedProfileID: profileID)
+    }
+
+    static func parseProfileHealthReport(
+        from value: Any,
+        expectedProfileID: String? = nil
+    ) throws -> ProfileHealthReport {
+        guard let payload = value as? [String: Any],
+              let profileID = payload["profile_id"] as? String,
+              !profileID.isEmpty,
+              expectedProfileID == nil || profileID == expectedProfileID,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
+              let statusRaw = payload["status"] as? String,
+              let status = ProfileHealthStatus(rawValue: statusRaw),
+              let errorCount = Self.nonnegativeInt(payload["error_count"]),
+              let warningCount = Self.nonnegativeInt(payload["warning_count"]),
+              let fileConflictCount = Self.nonnegativeInt(payload["file_conflict_count"]),
+              let missingDependencyCount = Self.nonnegativeInt(payload["missing_dependency_count"]),
+              let disabledDependencyCount = Self.nonnegativeInt(payload["disabled_dependency_count"]),
+              let updateAvailableCount = Self.nonnegativeInt(payload["update_available_count"]),
+              let rawIssues = payload["issues"] as? [[String: Any]] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let issues: [ProfileHealthIssue] = try rawIssues.enumerated().map { index, row in
+            guard let severity = row["severity"] as? String,
+                  let code = row["code"] as? String,
+                  let relatedPackages = row["related_packages"] as? [String],
+                  let detail = row["detail"] as? String else {
+                throw CoreBridgeError.invalidResponse
+            }
+            let packageID = row["package_id"] as? String
+            let fixableAction = row["fixable_action"] as? String
+            return ProfileHealthIssue(
+                id: "\(index)-\(code)-\(packageID ?? "profile")",
+                severity: severity,
+                code: code,
+                packageID: packageID,
+                relatedPackages: relatedPackages,
+                detail: detail,
+                fixableAction: fixableAction
+            )
+        }
+        return ProfileHealthReport(
+            profileID: profileID,
+            revision: revision,
+            status: status,
+            errorCount: errorCount,
+            warningCount: warningCount,
+            fileConflictCount: fileConflictCount,
+            missingDependencyCount: missingDependencyCount,
+            disabledDependencyCount: disabledDependencyCount,
+            updateAvailableCount: updateAvailableCount,
+            issues: issues
+        )
     }
 
     func previewProfileModUpdates(

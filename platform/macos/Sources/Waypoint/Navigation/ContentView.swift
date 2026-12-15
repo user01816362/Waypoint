@@ -1,12 +1,12 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
 enum DesktopSection: String, CaseIterable, Hashable, Identifiable {
     case library
-    case profiles
     case mods
+    case profiles
     case configuration
-    case activity
     case settings
 
     var id: String { rawValue }
@@ -14,10 +14,9 @@ enum DesktopSection: String, CaseIterable, Hashable, Identifiable {
     var title: String {
         switch self {
         case .library: waypointString("navigation.library")
-        case .profiles: waypointString("navigation.profiles")
         case .mods: waypointString("navigation.mods")
+        case .profiles: waypointString("navigation.profiles")
         case .configuration: waypointString("navigation.configuration")
-        case .activity: waypointString("navigation.activity")
         case .settings: waypointString("navigation.settings")
         }
     }
@@ -25,19 +24,25 @@ enum DesktopSection: String, CaseIterable, Hashable, Identifiable {
     var symbol: String {
         switch self {
         case .library: "square.grid.2x2"
-        case .profiles: "person.2"
         case .mods: "shippingbox"
+        case .profiles: "person.2"
         case .configuration: "slider.horizontal.3"
-        case .activity: "list.bullet.rectangle"
         case .settings: "gearshape"
+        }
+    }
+
+    var isGameScoped: Bool {
+        switch self {
+        case .mods, .profiles, .configuration: true
+        case .library, .settings: false
         }
     }
 }
 
 enum NavigationShortcutAction: String, CaseIterable, Identifiable {
     case library = "open-library"
-    case profiles = "open-profiles"
     case mods = "open-mods"
+    case profiles = "open-profiles"
     case configuration = "open-configuration"
     case activity = "open-activity"
     case settings = "open-settings"
@@ -47,10 +52,10 @@ enum NavigationShortcutAction: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .library: waypointString("navigation.library")
-        case .profiles: waypointString("navigation.profiles")
         case .mods: waypointString("navigation.mods")
+        case .profiles: waypointString("navigation.profiles")
         case .configuration: waypointString("navigation.configuration")
-        case .activity: waypointString("navigation.activity")
+        case .activity: waypointString("settings.tab_diagnostics")
         case .settings: waypointString("navigation.settings")
         }
     }
@@ -119,52 +124,110 @@ struct ContentView: View {
     @State private var showProfileEdit = false
     @State private var isExportingProfile = false
 
+    private var activeSection: DesktopSection {
+        selection ?? .library
+    }
+
     var body: some View {
         NavigationSplitView {
-            List(DesktopSection.allCases, selection: $selection) { section in
-                NavigationLink(value: section) {
-                    Label(section.title, systemImage: section.symbol)
+            List(selection: $selection) {
+                Section {
+                    NavigationLink(value: DesktopSection.library) {
+                        Label(DesktopSection.library.title, systemImage: DesktopSection.library.symbol)
+                    }
+                }
+
+                Section(model.selectedInstallation?.displayName ?? waypointString("navigation.selected_game")) {
+                    ForEach([DesktopSection.mods, .profiles, .configuration]) { section in
+                        NavigationLink(value: section) {
+                            Label(section.title, systemImage: section.symbol)
+                        }
+                    }
+                }
+
+                Section {
+                    NavigationLink(value: DesktopSection.settings) {
+                        HStack {
+                            Label(DesktopSection.settings.title, systemImage: DesktopSection.settings.symbol)
+                            if !model.packageRecoveryOperations.isEmpty {
+                                Spacer()
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
                 }
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 160, ideal: 210, max: 260)
+            .navigationSplitViewColumnWidth(min: 170, ideal: 215, max: 260)
         } detail: {
-            Group {
-                switch selection ?? .library {
-                case .library:
-                    LibraryScreen(
-                        model: model,
-                        onManageMods: { selection = .mods }
+            VStack(spacing: 0) {
+                if !model.packageRecoveryOperations.isEmpty {
+                    GlobalRecoveryBanner(
+                        count: model.packageRecoveryOperations.count,
+                        onOpenDiagnostics: {
+                            model.selectedSettingsTab = .diagnostics
+                            selection = .settings
+                        }
                     )
-                case .profiles:
-                    ProfilesScreen(
-                        model: model,
-                        onCreate: beginProfileCreation,
-                        onImport: {
-                            profilePickerPurpose = .archive
-                            showProfileImporter = true
-                        },
-                        onEdit: edit,
-                        onHistory: showHistory,
-                        onExport: export,
-                        onDelete: confirmDelete,
-                        onSync: beginProfileFolderSync
-                    )
-                case .mods:
-                    ModsScreen(model: model, onImportLocalPackage: beginLocalPackageImport)
-                case .configuration:
-                    ConfigurationScreen(model: model)
-                case .activity:
-                    ActivityScreen(
-                        model: model,
-                        onPreview: model.previewDiagnostics,
-                        onSave: saveDiagnosticPreview
-                    )
-                case .settings:
-                    SettingsScreen(model: model)
+                    Divider()
                 }
+
+                Group {
+                    switch activeSection {
+                    case .library:
+                        LibraryScreen(
+                            model: model,
+                            onManageMods: { selection = .mods }
+                        )
+                    case .mods:
+                        ModsScreen(
+                            model: model,
+                            onImportLocalPackage: beginLocalPackageImport,
+                            onBackToLibrary: { selection = .library },
+                            onOpenConfiguration: { selection = .configuration },
+                            onCreateProfile: beginProfileCreation
+                        )
+                    case .profiles:
+                        ProfilesScreen(
+                            model: model,
+                            onCreate: beginProfileCreation,
+                            onImport: {
+                                profilePickerPurpose = .archive
+                                showProfileImporter = true
+                            },
+                            onEdit: edit,
+                            onHistory: showHistory,
+                            onExport: export,
+                            onDelete: confirmDelete,
+                            onSync: beginProfileFolderSync
+                        )
+                    case .configuration:
+                        ConfigurationScreen(model: model)
+                    case .settings:
+                        SettingsScreen(
+                            model: model,
+                            onPreviewDiagnostics: model.previewDiagnostics,
+                            onSaveDiagnostics: saveDiagnosticPreview
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .toolbar {
+                if activeSection.isGameScoped {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            selection = .library
+                        } label: {
+                            Label(waypointString("navigation.library"), systemImage: "chevron.left")
+                        }
+                        .help(waypointString("toolbar.back_to_library_help"))
+                    }
+                }
+
                 if !model.downloads.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
                         ActiveDownloadsToolbarButton(
@@ -174,8 +237,10 @@ struct ContentView: View {
                     }
                     .visibilityPriority(.high)
                 }
+
                 ToolbarItem(placement: .primaryAction) {
                     ActiveWorkspaceToolbar(
+                        gameIcon: model.selectedInstallation.flatMap { model.installationIcon(for: $0) },
                         activeGameName: model.selectedInstallation?.displayName,
                         profiles: model.profiles.filter { $0.target == model.selectedProfileTarget },
                         onSelect: model.selectProfile,
@@ -185,6 +250,28 @@ struct ContentView: View {
                     )
                 }
                 .visibilityPriority(.high)
+
+                if activeSection != .library && model.canPlaySelectedInstallation {
+                    ToolbarItem(placement: .primaryAction) {
+                        if model.isSelectedInstallationRunning {
+                            Label(waypointString("library.running"), systemImage: "play.circle.fill")
+                                .foregroundStyle(.green)
+                                .font(.callout.weight(.medium))
+                        } else {
+                            Button {
+                                model.playSelectedInstallation()
+                            } label: {
+                                Label(
+                                    waypointString(model.isSelectedInstallationOpening ? "library.starting" : "library.play"),
+                                    systemImage: "play.fill"
+                                )
+                            }
+                            .buttonStyle(.glassProminent)
+                            .disabled(model.gameLibraryIsOperating || model.isSelectedInstallationOpening)
+                        }
+                    }
+                    .visibilityPriority(.high)
+                }
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -354,6 +441,31 @@ struct ContentView: View {
     }
 }
 
+private struct GlobalRecoveryBanner: View {
+    let count: Int
+    let onOpenDiagnostics: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text(waypointString("recovery.banner_message", count.formatted()))
+                .font(.callout.weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button(waypointString("recovery.banner_action"), action: onOpenDiagnostics)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background {
+            Rectangle().fill(Color.orange.opacity(0.12))
+        }
+    }
+}
+
 private struct DownloadsPollingModifier: ViewModifier {
     let model: ShellModel
 
@@ -408,6 +520,7 @@ private struct ActiveDownloadsToolbarButton: View {
 }
 
 private struct ActiveWorkspaceToolbar: View {
+    let gameIcon: NSImage?
     let activeGameName: String?
     let profiles: [ProfileSummary]
     let onSelect: (ProfileSummary) -> Void
@@ -435,11 +548,20 @@ private struct ActiveWorkspaceToolbar: View {
             Button(waypointString("library.manage_profiles"), systemImage: "person.2", action: onManage)
             Button(waypointString("navigation.library"), systemImage: "square.grid.2x2", action: onOpenLibrary)
         } label: {
-            Label(
-                workspaceTitle,
-                systemImage: activeGameName != nil ? "gamecontroller" : "person.crop.square"
-            )
-            .lineLimit(1)
+            HStack(spacing: 6) {
+                if let gameIcon {
+                    Image(nsImage: gameIcon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: activeGameName != nil ? "gamecontroller" : "person.crop.square")
+                        .accessibilityHidden(true)
+                }
+                Text(workspaceTitle)
+                    .lineLimit(1)
+            }
         }
         .help(waypointString("toolbar.profile_help"))
     }

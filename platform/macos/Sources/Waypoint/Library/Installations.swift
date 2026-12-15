@@ -60,6 +60,82 @@ struct GameDiscoveryResult: Sendable {
     let providerWarningCount: Int
 }
 
+struct GameRuntimeInspection: Equatable, Sendable {
+    let executableFormat: String?
+    let architectures: [String]
+    let primaryExecutable: String?
+    let engine: String
+    let runtime: String
+    let executionEnvironment: String
+    let detectedLoaders: [String]
+    let evidence: [String]
+
+    var formattedArchitectures: String {
+        let unique = Set(architectures)
+        if unique.contains("arm64") && unique.contains("x86_64") {
+            return waypointString("library.runtime_arch_universal", architectures.joined(separator: ", "))
+        }
+        if architectures.isEmpty {
+            return waypointString("library.runtime_unknown")
+        }
+        return architectures.joined(separator: ", ")
+    }
+
+    var engineDisplayName: String {
+        switch engine {
+        case "unity-mono": "Unity (Mono)"
+        case "unity-il2cpp": "Unity (IL2CPP)"
+        case "godot": "Godot"
+        case "unreal": "Unreal Engine"
+        case "unknown": waypointString("library.runtime_unknown")
+        default: engine
+        }
+    }
+
+    var runtimeDisplayName: String {
+        switch runtime {
+        case "mono": "Mono"
+        case "il2cpp": "IL2CPP"
+        case "gdscript-native": "GDScript / Native"
+        case "native": waypointString("library.runtime_env_native")
+        case "unknown": waypointString("library.runtime_unknown")
+        default: runtime
+        }
+    }
+
+    var environmentDisplayName: String {
+        switch executionEnvironment {
+        case "native": waypointString("library.runtime_env_native")
+        case "macos-rosetta": "Rosetta 2"
+        case "steam-proton": "Proton"
+        case "unknown": waypointString("library.runtime_unknown")
+        default: executionEnvironment
+        }
+    }
+
+    var formattedLoaders: String {
+        guard !detectedLoaders.isEmpty else {
+            return waypointString("library.runtime_loaders_none")
+        }
+        return detectedLoaders.map { loader in
+            switch loader {
+            case "bepinex": "BepInEx"
+            case "unity-doorstop": "Doorstop"
+            case "melonloader": "MelonLoader"
+            case "gdweave": "GDWeave"
+            case "lovely": "Lovely"
+            default: loader
+            }
+        }.joined(separator: ", ")
+    }
+}
+
+struct GameRuntimeInspectionResponse: Equatable, Sendable {
+    let installationID: String
+    let present: Bool
+    let inspection: GameRuntimeInspection
+}
+
 struct StandardLaunchRoute: Sendable {
     let installationID: String
     let uri: URL

@@ -58,6 +58,7 @@ struct ProfileConfigurationEditor: View {
     let revision: UInt64
     let mod: ProfileModSummary
     @Bindable var model: ShellModel
+    let onSaved: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft = ""
@@ -77,18 +78,26 @@ struct ProfileConfigurationEditor: View {
     @State private var isLoadingFields = false
     @State private var draftSaveTask: Task<Void, Never>?
 
-    init(profileID: String, profileName: String, revision: UInt64, mod: ProfileModSummary, model: ShellModel) {
+    init(
+        profileID: String,
+        profileName: String,
+        revision: UInt64,
+        mod: ProfileModSummary,
+        model: ShellModel,
+        onSaved: @escaping () -> Void = {}
+    ) {
         self.profileID = profileID
         self.profileName = profileName
         self.revision = revision
         self.mod = mod
         self.model = model
+        self.onSaved = onSaved
     }
 
     private func replaceDraft(_ value: String) {
         guard hasLoadedDraft else { return }
         draft = value
-        model.configurationDraftIsDirty = value != baselineJSON
+        model.jsonConfigurationDraftIsDirty = value != baselineJSON
         hasRecoveredLocalDraft = false
         validationMessage = nil
         scheduleDraftSave(value)
@@ -308,10 +317,10 @@ struct ProfileConfigurationEditor: View {
                 hasRecoveredLocalDraft = false
             }
             hasLoadedDraft = true
-            model.configurationDraftIsDirty = draft != baselineJSON
+            model.jsonConfigurationDraftIsDirty = draft != baselineJSON
         }
         .onChange(of: isDirty) { _, dirty in
-            model.configurationDraftIsDirty = dirty
+            model.jsonConfigurationDraftIsDirty = dirty
         }
         .onDisappear {
             let previousTask = draftSaveTask
@@ -325,7 +334,7 @@ struct ProfileConfigurationEditor: View {
                     await ConfigurationDraftRecovery.updateDraft(currentDraft, metadata: metadata)
                 }
             }
-            model.configurationDraftIsDirty = false
+            model.jsonConfigurationDraftIsDirty = false
         }
         .confirmationDialog(
             waypointString("configuration.discard_title"),
@@ -378,7 +387,7 @@ struct ProfileConfigurationEditor: View {
         }
         baselineJSON = latest.configurationJSON
         draft = latest.configurationJSON
-        model.configurationDraftIsDirty = false
+        model.jsonConfigurationDraftIsDirty = false
         baselineRevision = revision
         hasOverride = latest.hasConfigurationOverride
         hasRecoveredLocalDraft = false
@@ -403,7 +412,8 @@ struct ProfileConfigurationEditor: View {
             if saved {
                 draft = baselineJSON
                 clearPersistedDraftAsync()
-                model.configurationDraftIsDirty = false
+                model.jsonConfigurationDraftIsDirty = false
+                onSaved()
                 dismiss()
             } else {
                 validationMessage = isRevisionCurrent

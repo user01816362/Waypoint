@@ -50,39 +50,48 @@ struct DownloadProgressRow: View {
     }
 }
 
-struct ActivityScreen: View {
+struct DiagnosticsRecoveryPanel: View {
     @Bindable var model: ShellModel
     let onPreview: () -> Void
     let onSave: () -> Void
 
     var body: some View {
-        PageScaffold(title: waypointString("navigation.activity"), subtitle: waypointString("activity.subtitle")) {
-            ForEach(model.downloads) { download in
-                DownloadProgressRow(
-                    download: download,
-                    onCancel: { model.refreshDownloads(cancel: download.id) }
-                )
+        VStack(alignment: .leading, spacing: 18) {
+            if !model.downloads.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(model.downloads) { download in
+                        DownloadProgressRow(
+                            download: download,
+                            onCancel: { model.refreshDownloads(cancel: download.id) }
+                        )
+                    }
+                }
             }
+
             PackageRecoverySection(model: model)
 
             GroupBox {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(waypointString("activity.recent_heading"))
                             .font(.headline)
                         Spacer()
                         Button(waypointString("activity.clear"), systemImage: "eraser", action: model.clearRecentActivity)
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
                             .disabled(model.recentActivity.isEmpty)
                         Button(waypointString("action.refresh"), systemImage: "arrow.clockwise", action: model.refreshActivity)
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                            .help(waypointString("action.refresh"))
                     }
 
                     if model.recentActivity.isEmpty {
-                        ContentUnavailableView {
-                            Label(waypointString("activity.no_recent_operations"), systemImage: "clock")
-                        } description: {
-                            Text(waypointString("activity.no_activity_description"))
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 100)
+                        Label(waypointString("activity.no_recent_operations"), systemImage: "clock")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 8)
                     } else {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(model.recentActivity) { entry in
@@ -99,12 +108,11 @@ struct ActivityScreen: View {
 
             GroupBox(waypointString("activity.diagnostics")) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(waypointString("activity.diagnostics_description"))
-                        .foregroundStyle(.secondary)
-                    HStack {
+                    HStack(spacing: 8) {
                         Button(waypointString("activity.preview_support_bundle"), systemImage: "doc.text.magnifyingglass", action: onPreview)
                             .buttonStyle(.glassProminent)
                         Button(waypointString("activity.save_preview"), systemImage: "square.and.arrow.down", action: onSave)
+                            .buttonStyle(.glass)
                             .disabled(model.diagnosticPreview == nil)
                             .help(model.diagnosticPreview == nil
                                 ? waypointString("activity.save_preview_unavailable")
@@ -112,28 +120,24 @@ struct ActivityScreen: View {
                     }
 
                     if let preview = model.diagnosticPreview {
-                        Text(preview)
-                            .font(.body.monospaced())
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(12)
-                            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(.separator.opacity(0.45), lineWidth: 1)
-                                    .allowsHitTesting(false)
-                            }
-                            .accessibilityLabel(waypointString("activity.redacted_preview_accessibility"))
+                        ScrollView {
+                            Text(preview)
+                                .font(.caption.monospaced())
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                        }
+                        .frame(minHeight: 120, maxHeight: 260)
+                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(.separator.opacity(0.45), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                        .accessibilityLabel(waypointString("activity.redacted_preview_accessibility"))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if !model.statusMessage.isEmpty {
-                Label(model.statusMessage, systemImage: "info.circle")
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
             }
         }
         .task {

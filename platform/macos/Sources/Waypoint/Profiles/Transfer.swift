@@ -36,7 +36,9 @@ struct BundleExportView: View {
                             } catch { self.error = error.localizedDescription }
                         }
                     }
-                }.disabled(!ready)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(!ready)
             }
         }
         .padding(20)
@@ -169,6 +171,211 @@ struct ProfileImportReviewView: View {
             Button(waypointString("action.cancel"), role: .cancel) {}
         } message: {
             Text(waypointString("profile.replace_confirmation_message"))
+        }
+    }
+}
+
+struct ImportShareCodeSheet: View {
+    @Bindable var model: ShellModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var codeText = ""
+    @State private var preview: ProfileCodePreview?
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var showReplaceConfirmation = false
+
+    private var trimmedCode: String {
+        codeText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(waypointString("profile.import_share_code_title"))
+                .font(.title2.weight(.semibold))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(waypointString("profile.share_code_field_label"))
+                        .font(.callout.weight(.medium))
+                    Spacer()
+                    Button(waypointString("profile.share_code_paste"), systemImage: "doc.on.clipboard") {
+                        if let clipboard = NSPasteboard.general.string(forType: .string) {
+                            codeText = clipboard.trimmingCharacters(in: .whitespacesAndNewlines)
+                            preview = nil
+                            errorMessage = nil
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .disabled(isLoading || model.archiveBusy)
+                }
+
+                TextField(
+                    waypointString("profile.share_code_placeholder"),
+                    text: $codeText,
+                    axis: .vertical
+                )
+                .textFieldStyle(.roundedBorder)
+                .font(.caption.monospaced())
+                .lineLimit(3...6)
+                .disabled(isLoading || model.archiveBusy)
+                .onChange(of: codeText) { _, _ in
+                    if preview != nil {
+                        preview = nil
+                    }
+                    errorMessage = nil
+                }
+
+                HStack {
+                    Button(waypointString("profile.share_code_preview"), systemImage: "magnifyingglass") {
+                        runPreview()
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(trimmedCode.isEmpty || isLoading || model.archiveBusy)
+
+                    if isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Spacer()
+                }
+            }
+
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let preview {
+                GroupBox(waypointString("profile.share_code_preview_heading")) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        LabeledContent(waypointString("common.name"), value: preview.name)
+                        LabeledContent(waypointString("profile.id"), value: preview.profileID)
+                        LabeledContent(
+                            waypointString("navigation.mods"),
+                            value: waypointString(
+                                "profile.share_code_mod_counts",
+                                preview.enabledCount.formatted(),
+                                preview.modCount.formatted()
+                            )
+                        )
+                        LabeledContent(
+                            waypointString("profile.import_destination_scope"),
+                            value: model.profileScopeLabel(preview.target, displayName: preview.targetDisplayName)
+                        )
+                        if preview.scopeChanged {
+                            Label(
+                                waypointString(
+                                    "profile.import_scope_remapped",
+                                    model.profileScopeLabel(preview.sourceTarget, displayName: preview.sourceTargetDisplayName),
+                                    model.profileScopeLabel(preview.target, displayName: preview.targetDisplayName)
+                                ),
+                                systemImage: "arrowshape.turn.up.right"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let existingRevision = preview.existingRevision {
+                            Label(
+                                waypointString("profile.import_existing_revision", String(existingRevision)),
+                                systemImage: "exclamationmark.triangle"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 10) {
+                Button(waypointString("action.cancel"), role: .cancel) {
+                    dismiss()
+                }
+                .buttonStyle(.glass)
+                .disabled(isLoading || model.archiveBusy)
+
+                Spacer()
+
+                if let preview {
+                    if preview.collision, preview.existingRevision != nil {
+                        Button(waypointString("profile.keep_both")) {
+                            commit(preview, resolution: .keepBoth(newID: "imported-\(UUID().uuidString.lowercased())"))
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(isLoading || model.archiveBusy)
+
+                        Button(waypointString("profile.replace_existing"), role: .destructive) {
+                            showReplaceConfirmation = true
+                        }
+                        .buttonStyle(.glassProminent)
+                        .disabled(isLoading || model.archiveBusy)
+                    } else {
+                        Button(waypointString("profile.import"), systemImage: "square.and.arrow.down") {
+                            commit(preview, resolution: .useArchiveID)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .disabled(isLoading || model.archiveBusy)
+                    }
+                }
+            }
+        }
+        .padding(24)
+        .frame(minWidth: 480, minHeight: 340)
+        .interactiveDismissDisabled(isLoading || model.archiveBusy)
+        .confirmationDialog(
+            waypointString("profile.replace_confirmation_title", preview?.name ?? ""),
+            isPresented: $showReplaceConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(waypointString("profile.replace_existing"), role: .destructive) {
+                guard let preview, let existingRevision = preview.existingRevision else { return }
+                commit(preview, resolution: .replaceExisting(expectedRevision: existingRevision))
+            }
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: {
+            Text(waypointString("profile.replace_confirmation_message"))
+        }
+    }
+
+    private func runPreview() {
+        guard !trimmedCode.isEmpty, !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        preview = nil
+        let raw = trimmedCode
+        Task {
+            defer { isLoading = false }
+            do {
+                preview = try await model.previewProfileShareCode(raw)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func commit(_ preview: ProfileCodePreview, resolution: ProfileImportResolution) {
+        guard !isLoading, !model.archiveBusy else { return }
+        isLoading = true
+        errorMessage = nil
+        Task {
+            defer { isLoading = false }
+            do {
+                _ = try await model.commitProfileShareCode(preview, resolution: resolution)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                if let refreshed = try? await model.previewProfileShareCode(preview.code) {
+                    self.preview = refreshed
+                }
+            }
         }
     }
 }

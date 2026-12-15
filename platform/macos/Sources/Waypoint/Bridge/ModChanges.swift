@@ -1,11 +1,60 @@
 import Foundation
 
 extension CoreBridge {
+    func previewModToggle(
+        profileID: String,
+        packageID: String,
+        enabled: Bool
+    ) throws -> ModTogglePreview {
+        let result = try request([
+            "type": "preview-mod-toggle",
+            "profile_id": profileID,
+            "package_id": packageID,
+            "enabled": enabled,
+        ])
+        return try Self.parseModTogglePreview(
+            from: result,
+            expectedProfileID: profileID,
+            expectedPackageID: packageID
+        )
+    }
+
+    static func parseModTogglePreview(
+        from value: Any,
+        expectedProfileID: String? = nil,
+        expectedPackageID: String? = nil
+    ) throws -> ModTogglePreview {
+        guard let payload = value as? [String: Any],
+              let profileID = payload["profile_id"] as? String,
+              expectedProfileID == nil || profileID == expectedProfileID,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
+              let packageID = payload["package_id"] as? String,
+              expectedPackageID == nil || packageID == expectedPackageID,
+              let targetEnabled = payload["target_enabled"] as? Bool,
+              let alreadyInState = payload["already_in_state"] as? Bool,
+              let dependenciesToEnable = payload["dependencies_to_enable"] as? [String],
+              let missingDependencies = payload["missing_dependencies"] as? [String],
+              let dependantsToDisable = payload["dependants_to_disable"] as? [String] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        return ModTogglePreview(
+            profileID: profileID,
+            revision: revision,
+            packageID: packageID,
+            targetEnabled: targetEnabled,
+            alreadyInState: alreadyInState,
+            dependenciesToEnable: dependenciesToEnable,
+            missingDependencies: missingDependencies,
+            dependantsToDisable: dependantsToDisable
+        )
+    }
+
     func setProfileModEnabled(
         profileID: String,
         packageID: String,
         enabled: Bool,
-        expectedRevision: UInt64
+        expectedRevision: UInt64,
+        cascade: Bool = false
     ) throws -> ProfileModToggleResult {
         let result = try request([
             "type": "set-profile-mod-enabled",
@@ -13,6 +62,7 @@ extension CoreBridge {
             "package_id": packageID,
             "enabled": enabled,
             "expected_revision": expectedRevision,
+            "cascade": cascade,
         ])
         guard let payload = result as? [String: Any],
               payload["profile_id"] as? String == profileID,
@@ -23,10 +73,205 @@ extension CoreBridge {
               let loadOrder = payload["load_order"] as? [String] else {
             throw CoreBridgeError.invalidResponse
         }
+        let affectedPackages = payload["affected_packages"] as? [String] ?? [packageID]
         return ProfileModToggleResult(
             revision: revision,
             enabled: resultingEnabled,
+            affectedPackages: affectedPackages,
             loadOrder: loadOrder
+        )
+    }
+
+    func setAllProfileModsEnabled(
+        profileID: String,
+        enabled: Bool,
+        expectedRevision: UInt64
+    ) throws -> SetAllModsEnabledResult {
+        let result = try request([
+            "type": "set-all-profile-mods-enabled",
+            "profile_id": profileID,
+            "enabled": enabled,
+            "expected_revision": expectedRevision,
+        ])
+        guard let payload = result as? [String: Any],
+              payload["profile_id"] as? String == profileID,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
+              let resultingEnabled = payload["enabled"] as? Bool,
+              resultingEnabled == enabled,
+              let changedPackages = payload["changed_packages"] as? [String],
+              let loadOrder = payload["load_order"] as? [String] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let skipped = payload["skipped_missing_dependencies"] as? [String: [String]] ?? [:]
+        return SetAllModsEnabledResult(
+            revision: revision,
+            enabled: resultingEnabled,
+            changedPackages: changedPackages,
+            skippedMissingDependencies: skipped,
+            loadOrder: loadOrder
+        )
+    }
+
+    func reorderProfileMod(
+        profileID: String,
+        packageID: String,
+        targetIndex: Int,
+        expectedRevision: UInt64
+    ) throws -> ReorderModResult {
+        let result = try request([
+            "type": "reorder-profile-mod",
+            "profile_id": profileID,
+            "package_id": packageID,
+            "target_index": targetIndex,
+            "expected_revision": expectedRevision,
+        ])
+        guard let payload = result as? [String: Any],
+              payload["profile_id"] as? String == profileID,
+              payload["package_id"] as? String == packageID,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
+              let loadOrder = payload["load_order"] as? [String] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        return ReorderModResult(
+            revision: revision,
+            packageID: packageID,
+            loadOrder: loadOrder
+        )
+    }
+
+    func listProfileConfigFiles(
+        profileID: String,
+        packageID: String
+    ) throws -> ProfileConfigFilesSnapshot {
+        let result = try request([
+            "type": "list-profile-config-files",
+            "profile_id": profileID,
+            "package_id": packageID,
+        ])
+        guard let payload = result as? [String: Any],
+              payload["profile_id"] as? String == profileID,
+              payload["package_id"] as? String == packageID,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
+              let rawFiles = payload["files"] as? [[String: Any]] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let files = try rawFiles.map(Self.parseProfileConfigFile(from:))
+        return ProfileConfigFilesSnapshot(
+            profileID: profileID,
+            revision: revision,
+            packageID: packageID,
+            files: files
+        )
+    }
+
+    func saveProfileConfigFile(
+        profileID: String,
+        packageID: String,
+        relativePath: String,
+        edits: [String: String],
+        rawText: String?,
+        expectedRevision: UInt64
+    ) throws -> ProfileConfigFileSaveResult {
+        var command: [String: Any] = [
+            "type": "save-profile-config-file",
+            "profile_id": profileID,
+            "package_id": packageID,
+            "relative_path": relativePath,
+            "edits": edits,
+            "expected_revision": expectedRevision,
+        ]
+        if let rawText {
+            command["raw_text"] = rawText
+        }
+        let result = try request(command)
+        return try Self.parseProfileConfigFileSaveResult(
+            from: result,
+            expectedProfileID: profileID,
+            expectedPackageID: packageID
+        )
+    }
+
+    func resetProfileConfigFile(
+        profileID: String,
+        packageID: String,
+        relativePath: String,
+        expectedRevision: UInt64
+    ) throws -> ProfileConfigFileSaveResult {
+        let result = try request([
+            "type": "reset-profile-config-file",
+            "profile_id": profileID,
+            "package_id": packageID,
+            "relative_path": relativePath,
+            "expected_revision": expectedRevision,
+        ])
+        return try Self.parseProfileConfigFileSaveResult(
+            from: result,
+            expectedProfileID: profileID,
+            expectedPackageID: packageID
+        )
+    }
+
+    private static func parseProfileConfigFileSaveResult(
+        from value: Any,
+        expectedProfileID: String,
+        expectedPackageID: String
+    ) throws -> ProfileConfigFileSaveResult {
+        guard let payload = value as? [String: Any],
+              payload["profile_id"] as? String == expectedProfileID,
+              payload["package_id"] as? String == expectedPackageID,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
+              let rawFile = payload["file"] as? [String: Any] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let file = try Self.parseProfileConfigFile(from: rawFile)
+        return ProfileConfigFileSaveResult(
+            profileID: expectedProfileID,
+            revision: revision,
+            packageID: expectedPackageID,
+            file: file
+        )
+    }
+
+    static func parseProfileConfigFile(from row: [String: Any]) throws -> ProfileConfigFile {
+        guard let relativePath = row["relative_path"] as? String,
+              !relativePath.isEmpty,
+              let format = row["format"] as? String,
+              let rawText = row["raw_text"] as? String,
+              let hasOverride = row["has_override"] as? Bool,
+              let rawEntries = row["entries"] as? [[String: Any]] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let entries = try rawEntries.map { entry -> ProfileConfigFileEntry in
+            guard let section = entry["section"] as? String,
+                  let key = entry["key"] as? String,
+                  let value = entry["value"] as? String,
+                  let description = entry["description"] as? String,
+                  let kindRaw = entry["value_kind"] as? String,
+                  let valueKind = ProfileConfigValueKind(rawValue: kindRaw),
+                  let acceptableValues = entry["acceptable_values"] as? [String] else {
+                throw CoreBridgeError.invalidResponse
+            }
+            let defaultValue = entry["default_value"] as? String
+            let minValue = Self.numericValue(entry["min_value"])?.doubleValue
+            let maxValue = Self.numericValue(entry["max_value"])?.doubleValue
+            return ProfileConfigFileEntry(
+                section: section,
+                key: key,
+                value: value,
+                defaultValue: defaultValue,
+                description: description,
+                valueKind: valueKind,
+                acceptableValues: acceptableValues,
+                minValue: minValue,
+                maxValue: maxValue
+            )
+        }
+        return ProfileConfigFile(
+            relativePath: relativePath,
+            format: format,
+            rawText: rawText,
+            hasOverride: hasOverride,
+            entries: entries
         )
     }
 
@@ -80,7 +325,7 @@ extension CoreBridge {
         guard let removingProfileID, let removingPackageID else { return nil }
         guard let payload = result as? [String: Any],
               payload["profile_id"] as? String == removingProfileID,
-              Self.nonnegativeUInt64(payload["revision"]) != nil,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
               payload["package_id"] as? String == removingPackageID,
               payload["removed"] as? Bool == true,
               let cleanupStatus = payload["store_cleanup_status"] as? String,
@@ -91,7 +336,7 @@ extension CoreBridge {
         guard cleanupStatus == "retained-profile-history" || cleanupStatus == "not-local" else {
             throw CoreBridgeError.invalidResponse
         }
-        return ProfileModRemovalResult(packageID: removingPackageID, cleanupStatus: cleanupStatus)
+        return ProfileModRemovalResult(packageID: removingPackageID, revision: revision, cleanupStatus: cleanupStatus)
     }
 
     func setProfileModConfiguration(

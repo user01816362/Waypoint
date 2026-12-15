@@ -1,6 +1,61 @@
+import AppKit
 import Foundation
 
 extension ShellModel {
+    func copyProfileShareCode(_ profile: ProfileSummary) {
+        guard let bridge else {
+            statusMessage = waypointString("error.manager_unavailable")
+            return
+        }
+        let profileID = profile.id
+        let profileName = profile.name
+        Task { [weak self] in
+            let result: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    return .success(try bridge.exportProfileCode(profileID: profileID))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            guard let self else { return }
+            switch result {
+            case .success(let code):
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(code, forType: .string)
+                self.statusMessage = waypointString("profile.share_code_copied", profileName)
+            case .failure(let error):
+                self.statusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func previewProfileShareCode(_ rawCode: String) async throws -> ProfileCodePreview {
+        guard let bridge else { throw CoreBridgeError.unavailable }
+        let trimmed = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw CoreBridgeError.requestFailed(waypointString("profile.share_code_empty"))
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            try bridge.previewProfileCode(code: trimmed)
+        }.value
+    }
+
+    func commitProfileShareCode(
+        _ preview: ProfileCodePreview,
+        resolution: ProfileImportResolution
+    ) async throws -> ProfileCodeCommitResult {
+        guard let bridge, !archiveBusy else { throw CoreBridgeError.unavailable }
+        archiveBusy = true
+        defer { archiveBusy = false }
+        let code = preview.code
+        let target = preview.target
+        let committed = try await Task.detached(priority: .userInitiated) {
+            try bridge.commitProfileCode(code: code, resolution: resolution, target: target)
+        }.value
+        await refreshAsync()
+        statusMessage = waypointString("profile.share_code_imported", committed.name)
+        return committed
+    }
     private func archiveRequest(_ command: [String: Any], url: URL) async throws -> [String: Any] {
         guard let bridge, !archiveBusy else { throw CoreBridgeError.unavailable }
         archiveBusy = true

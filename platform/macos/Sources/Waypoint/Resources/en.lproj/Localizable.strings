@@ -1,7 +1,7 @@
 /* Application navigation and identity. */
 "navigation.app_name" = "Waypoint";
 "navigation.library" = "Library";
-"navigation.profiles" = "Profiles";
+"navigation.profiles" = "Presets";
 "navigation.mods" = "Mods";
 "navigation.configuration" = "Configuration";
 "navigation.activity" = "Activity";
@@ -531,7 +531,7 @@
 "catalog.close_details" = "Close Details";
 "catalog.error_status" = "Catalog error";
 "catalog.error_with_message" = "%1$@: %2$@";
-"configuration.subtitle" = "Edit JSON overrides stored with the active profile.";
+"configuration.subtitle" = "Edit mod configuration files and profile overrides.";
 "configuration.profile_only_title" = "Saved with the profile";
 "configuration.profile_only_description" = "Waypoint stores these JSON values in the selected profile. No runtime-verified game adapter currently applies them to a game.";
 "configuration.profile_heading" = "Profile: %1$@";
@@ -643,7 +643,7 @@
 "activity.redacted_preview_accessibility" = "Redacted support bundle preview";
 
 /* Settings. */
-"settings.subtitle" = "Appearance, updates and keyboard shortcuts.";
+"settings.subtitle" = "Appearance, updates, shortcuts, and diagnostics.";
 "settings.appearance" = "Appearance";
 "settings.color_scheme" = "Color scheme";
 "settings.appearance_system" = "System";
@@ -830,3 +830,129 @@
 "mods.details_help" = "Show mod details.";
 "mods.toggle_accessibility" = "%1$@ (%2$@)";
 "profile.import_help" = "Import a profile archive or portable ZIP bundle.";
+
+/* Navigation, workspace toolbar, and diagnostics tab. */
+"navigation.selected_game" = "Selected Game";
+"toolbar.back_to_library_help" = "Return to your game library.";
+"recovery.banner_message" = "%1$@ interrupted package operation(s) require recovery review.";
+"recovery.banner_action" = "Open Diagnostics";
+"settings.tab_general" = "General";
+"settings.tab_updates" = "Updates";
+"settings.tab_shortcuts" = "Shortcuts";
+"settings.tab_diagnostics" = "Diagnostics & Recovery";
+"settings.tab_diagnostics_badge" = "Diagnostics (%1$@)";
+
+/* Library compact cards and runtime inspection. */
+"library.missing_badge" = "Missing";
+"library.manage_short" = "Manage";
+"library.preset_pill" = "%1$@ · %2$@/%3$@ mods";
+"library.runtime_section" = "Runtime Inspection";
+"library.runtime_inspecting" = "Inspecting executable and runtime markers…";
+"library.runtime_engine" = "Engine";
+"library.runtime_label" = "Runtime";
+"library.runtime_architectures" = "Architecture";
+"library.runtime_environment" = "Environment";
+"library.runtime_loaders" = "Detected Loaders";
+"library.runtime_loaders_none" = "None detected";
+"library.runtime_executable" = "Executable";
+"library.runtime_evidence_heading" = "Inspection Evidence";
+"library.runtime_unknown" = "Unknown";
+"library.runtime_env_native" = "Native";
+"library.runtime_arch_universal" = "Universal (%1$@)";
+
+/* Mods overhaul: health, cascade, sorting, multi-select, load order, conflicts, inspector. */
+"mods.health_title" = "Profile Health";
+"mods.health_checking" = "Checking…";
+"mods.health_healthy" = "Healthy";
+"mods.health_warnings" = "%1$@ warnings";
+"mods.health_issues" = "%1$@ issues";
+"mods.health_errors_label" = "Errors";
+"mods.health_warnings_label" = "Warnings";
+"mods.health_conflicts_label" = "Conflicts";
+"mods.health_updates_label" = "Updates";
+"mods.health_no_issues" = "No issues detected in this profile.";
+"mods.health_unavailable" = "Health report is unavailable.";
+"mods.health_fix_enable_dependencies" = "Enable Dependencies";
+"mods.sort_load_order" = "Load Order";
+"mods.sort_updates" = "Updates";
+"mods.sort_conflicts" = "Conflicts";
+"mods.selected_count" = "%1$@ selected";
+"mods.selection_enable" = "Enable";
+"mods.selection_disable" = "Disable";
+"mods.selection_clear" = "Clear";
+"mods.bulk_remove_title" = "Remove %1$@ selected mods?";
+"mods.bulk_remove_confirm" = "Remove Selected";
+"mods.bulk_enabled_count" = "Enabled %1$@ mod(s).";
+"mods.bulk_disabled_count" = "Disabled %1$@ mod(s).";
+"mods.bulk_removed_count" = "Removed %1$@ mod(s) from the profile.";
+"mods.bulk_skipped_missing_dependencies" = "Updated %1$@ mod(s); skipped due to missing dependencies: %2$@.";
+"mods.select_row_accessibility" = "Select %1$@";
+"mods.deselect_row_accessibility" = "Deselect %1$@";
+"mods.subtitle_missing_deps" = "%1$@ missing dependency(ies)";
+"mods.subtitle_disabled_deps" = "%1$@ disabled dependency(ies)";
+"mods.subtitle_conflicts" = "%1$@ file conflict(s)";
+"mods.update_pill" = "Update";
+"mods.inspect_action" = "Inspect";
+"mods.inspector_empty" = "Select a mod to inspect";
+"mods.move_up" = "Move Up";
+"mods.move_down" = "Move Down";
+"mods.edit_config" = "Edit Config";
+"mods.load_order_section" = "Load Order";
+"mods.load_order_position_of" = "Position %1$@ of %2$@";
+"mods.load_order_moved" = "Moved %1$@ to load order position %2$@.";
+"mods.provenance_section" = "Provenance";
+"mods.dep_enabled" = "Enabled";
+"mods.dep_disabled" = "Disabled";
+"mods.dep_missing" = "Missing";
+"mods.file_conflicts_section" = "File Conflicts";
+"mods.file_conflicts_none" = "No overlapping files with enabled mods.";
+"mods.conflict_wins" = "Wins load order";
+"mods.conflict_overwritten_by" = "Overwritten by %1$@";
+"mods.conflict_identical" = "Identical content";
+"mods.conflict_differs" = "Differs";
+"mods.policy_section" = "Version Policy";
+"mods.cascade_missing_title" = "Missing Dependencies for %1$@";
+"mods.cascade_missing_message" = "%1$@ cannot be enabled because required dependencies are missing from this profile: %2$@.";
+"mods.cascade_enable_title" = "Enable Dependencies for %1$@?";
+"mods.cascade_enable_message" = "Enabling %1$@ will also enable its required dependencies: %2$@.";
+"mods.cascade_enable_confirm" = "Enable All";
+"mods.cascade_disable_title" = "Disable Dependent Mods for %1$@?";
+"mods.cascade_disable_message" = "Disabling %1$@ will also disable mods that depend on it: %2$@.";
+"mods.cascade_disable_confirm" = "Disable All";
+
+/* Configuration CFG/INI typed editor. */
+"configuration.package_picker" = "Mod";
+"configuration.file_picker" = "Configuration file";
+"configuration.loading_files" = "Loading configuration files…";
+"configuration.editor_mode" = "Editor mode";
+"configuration.mode_form" = "Form";
+"configuration.mode_raw" = "Raw Text";
+"configuration.override_badge" = "Modified";
+"configuration.section_general" = "General";
+"configuration.no_parsed_entries" = "No structured entries found";
+"configuration.use_raw_text_hint" = "Switch to Raw Text to edit this file directly.";
+"configuration.no_cfg_files_title" = "No .cfg or .ini files in this package";
+"configuration.default_value_hint" = "Default: %1$@";
+"configuration.range_min_max" = "Range: %1$@ – %2$@";
+"configuration.range_min" = "Min: %1$@";
+"configuration.range_max" = "Max: %1$@";
+"configuration.reset_to_default" = "Reset to Default";
+"configuration.revert_unsaved" = "Revert";
+"configuration.reset_file_title" = "Reset %1$@ to default?";
+"configuration.reset_file_message" = "This removes your profile override for this configuration file and restores the package default.";
+
+/* Presets compact cards and offline share codes. */
+"profile.compact_summary" = "%1$@/%2$@ mods · Rev %3$@ · %4$@";
+"profile.copy_share_code" = "Copy Share Code";
+"profile.import_share_code" = "Import Share Code…";
+"profile.import_file" = "Import File…";
+"profile.import_share_code_title" = "Import Preset Share Code";
+"profile.share_code_field_label" = "Offline share code";
+"profile.share_code_placeholder" = "Paste a Waypoint preset share code…";
+"profile.share_code_paste" = "Paste";
+"profile.share_code_preview" = "Preview Code";
+"profile.share_code_preview_heading" = "Preset Preview";
+"profile.share_code_mod_counts" = "%1$@ enabled of %2$@ installed";
+"profile.share_code_copied" = "Copied share code for %1$@ to the clipboard.";
+"profile.share_code_imported" = "Imported preset %1$@ from share code.";
+"profile.share_code_empty" = "Paste a preset share code before previewing.";

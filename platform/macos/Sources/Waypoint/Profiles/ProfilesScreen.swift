@@ -10,6 +10,7 @@ struct ProfilesScreen: View {
     @State private var searchQuery = ""
     @State private var bundleProfile: ProfileSummary?
     @State private var pendingScopeChange: PendingScopeChange?
+    @State private var showingShareCodeImport = false
     let onCreate: () -> Void
     let onImport: () -> Void
     let onEdit: (ProfileSummary, ProfileEditMode) -> Void
@@ -28,32 +29,54 @@ struct ProfilesScreen: View {
         model.profileUpdatePreviewIsRunning || model.profileUpdateIsRunning
     }
 
+    private var hasFolderSyncState: Bool {
+        !model.profileFolderSyncFolderPath.isEmpty
+            || model.profileFolderSyncIsRunning
+            || !model.profileFolderSyncStatus.isEmpty
+    }
+
     var body: some View {
         PageScaffold(title: waypointString("navigation.profiles"), subtitle: waypointString("profile.subtitle")) {
             ViewThatFits(in: .horizontal) {
-                HStack {
+                HStack(spacing: 8) {
                     Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
                         .buttonStyle(.glassProminent)
-                    Button(waypointString("action.import"), systemImage: "square.and.arrow.down", action: onImport)
+                    Button(waypointString("profile.import_share_code"), systemImage: "qrcode") {
+                        showingShareCodeImport = true
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(isImportBusy)
+                    Button(waypointString("profile.import_file"), systemImage: "square.and.arrow.down", action: onImport)
+                        .buttonStyle(.glass)
                         .disabled(isImportBusy)
                         .help(waypointString(isImportBusy ? "profile.import_update_busy_help" : "profile.import_help"))
                     Spacer()
                     Button(waypointString("action.refresh"), systemImage: "arrow.clockwise") { model.refresh() }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.glass)
                         .help(waypointString("profile.refresh_help"))
                 }
 
-                HStack {
+                HStack(spacing: 8) {
                     Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
                         .buttonStyle(.glassProminent)
                     Spacer()
                     Menu {
-                        Button(waypointString("action.import"), systemImage: "square.and.arrow.down", action: onImport)
+                        Button(waypointString("profile.import_share_code"), systemImage: "qrcode") {
+                            showingShareCodeImport = true
+                        }
+                        .disabled(isImportBusy)
+                        Button(waypointString("profile.import_file"), systemImage: "square.and.arrow.down", action: onImport)
                             .disabled(isImportBusy)
+                        Divider()
                         Button(waypointString("action.refresh"), systemImage: "arrow.clockwise") { model.refresh() }
                     } label: {
                         Image(systemName: "ellipsis")
-                            .frame(width: 36, height: 36)
+                            .frame(width: 32, height: 32)
                     }
+                    .menuStyle(.button)
+                    .buttonStyle(.glass)
+                    .fixedSize()
                     .accessibilityLabel(waypointString("profile.more_actions"))
                     .help(waypointString("profile.more_actions"))
                 }
@@ -77,153 +100,83 @@ struct ProfilesScreen: View {
                         Text(waypointString("profile.search_empty_description"))
                     }
                 } else {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 8) {
                         ForEach(filteredProfiles) { profile in
                             let actionsBusy = model.profileUpdatePreviewIsRunning
                                 || (model.profileUpdateIsRunning && model.profileUpdateProfileID == profile.id)
-                            HStack(spacing: 12) {
-                                if profile.isActive {
-                                    ProfileSelectionLabel(
+                            let scopeLabel = model.profileScopeLabel(
+                                profile.target,
+                                displayName: profile.targetDisplayName
+                            )
+                            PresetRowCard(
+                                profile: profile,
+                                scopeLabel: scopeLabel,
+                                actionsBusy: actionsBusy,
+                                isFolderSyncRunning: model.profileFolderSyncIsRunning,
+                                canMoveToSelectedScope: profile.target != model.selectedProfileTarget,
+                                selectedScopeLabel: model.profileScopeLabel(model.selectedProfileTarget),
+                                canMoveToUnassigned: profile.target != .unassigned && model.selectedProfileTarget != .unassigned,
+                                onSelect: { model.selectProfile(profile) },
+                                onCopyShareCode: { model.copyProfileShareCode(profile) },
+                                onMoveToSelectedScope: {
+                                    pendingScopeChange = PendingScopeChange(
                                         profile: profile,
-                                        scopeLabel: model.profileScopeLabel(
-                                            profile.target,
-                                            displayName: profile.targetDisplayName
-                                        )
+                                        target: model.selectedProfileTarget
                                     )
-                                    .accessibilityElement(children: .combine)
-                                    .accessibilityLabel(waypointString(
-                                        "profile.active_named_in_scope",
-                                        profile.name,
-                                        model.profileScopeLabel(profile.target, displayName: profile.targetDisplayName)
-                                    ))
-                                    .accessibilityHint(waypointString("profile.active_hint"))
-                                } else {
-                                    Button {
-                                        model.selectProfile(profile)
-                                    } label: {
-                                        ProfileSelectionLabel(
-                                            profile: profile,
-                                            scopeLabel: model.profileScopeLabel(
-                                                profile.target,
-                                                displayName: profile.targetDisplayName
-                                            )
-                                        )
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(waypointString(
-                                        "profile.use_named_in_scope",
-                                        profile.name,
-                                        model.profileScopeLabel(profile.target, displayName: profile.targetDisplayName)
-                                    ))
-                                    .accessibilityHint(waypointString("profile.select_hint"))
-                                }
-
-                                Menu {
-                                    if profile.target != model.selectedProfileTarget {
-                                        Button(
-                                            waypointString(
-                                                "profile.move_to_scope",
-                                                model.profileScopeLabel(model.selectedProfileTarget)
-                                            ),
-                                            systemImage: "arrowshape.turn.up.right"
-                                        ) {
-                                            pendingScopeChange = PendingScopeChange(
-                                                profile: profile,
-                                                target: model.selectedProfileTarget
-                                            )
-                                        }
-                                        Divider()
-                                    }
-                                    if profile.target != .unassigned,
-                                       model.selectedProfileTarget != .unassigned {
-                                        Button(
-                                            waypointString("profile.move_to_unassigned"),
-                                            systemImage: "tray"
-                                        ) {
-                                            pendingScopeChange = PendingScopeChange(
-                                                profile: profile,
-                                                target: .unassigned
-                                            )
-                                        }
-                                        Divider()
-                                    }
-                                    Button(waypointString("action.duplicate")) { onEdit(profile, .duplicate) }
-                                    Button(waypointString("action.rename")) { onEdit(profile, .rename) }
-                                    Button(waypointString("action.history")) { onHistory(profile) }
-                                    Button(waypointString("action.export")) { onExport(profile) }
-                                    Button(waypointString("bundle.export")) { bundleProfile = profile }
-                                    Button(waypointString("profile.sync_choose_folder"), systemImage: "arrow.triangle.2.circlepath") { onSync(profile) }
-                                        .disabled(model.profileFolderSyncIsRunning)
-                                    Divider()
-                                    Button(waypointString("action.delete"), role: .destructive) { onDelete(profile) }
-                                } label: {
-                                    Image(systemName: "ellipsis")
-                                        .font(.body.weight(.semibold))
-                                        .frame(width: 36, height: 36)
-                                        .contentShape(Rectangle())
-                                }
-                                .menuStyle(.button)
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel(waypointString("profile.actions_for", profile.name))
-                                .disabled(actionsBusy)
-                                .help(actionsBusy
-                                    ? waypointString("profile.actions_update_busy_help")
-                                    : waypointString("profile.actions_for", profile.name))
-                            }
-                            .padding(14)
-                            .background {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 14)
-                                        .fill(.background.secondary)
-                                    if profile.isActive {
-                                        RoundedRectangle(cornerRadius: 14)
-                                            .fill(Color.accentColor.opacity(0.08))
-                                    }
-                                }
-                            }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 14)
-                                    .strokeBorder(
-                                        profile.isActive
-                                            ? AnyShapeStyle(Color.accentColor)
-                                            : AnyShapeStyle(SeparatorShapeStyle.separator.opacity(0.45)),
-                                        lineWidth: profile.isActive ? 1.5 : 1
+                                },
+                                onMoveToUnassigned: {
+                                    pendingScopeChange = PendingScopeChange(
+                                        profile: profile,
+                                        target: .unassigned
                                     )
-                                    .allowsHitTesting(false)
-                            }
+                                },
+                                onDuplicate: { onEdit(profile, .duplicate) },
+                                onRename: { onEdit(profile, .rename) },
+                                onHistory: { onHistory(profile) },
+                                onExport: { onExport(profile) },
+                                onExportBundle: { bundleProfile = profile },
+                                onSync: { onSync(profile) },
+                                onDelete: { onDelete(profile) }
+                            )
                         }
                     }
                 }
             }
 
-            GroupBox(waypointString("profile.sync_heading")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(waypointString("profile.sync_description"))
-                        .foregroundStyle(.secondary)
-                    if !model.profileFolderSyncFolderPath.isEmpty {
-                        LabeledContent(waypointString("profile.sync_selected_folder")) {
-                            Text(model.profileFolderSyncFolderPath)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .textSelection(.enabled)
-                    }
-                    if model.profileFolderSyncIsRunning {
-                        ProgressView(model.profileFolderSyncStatus)
-                            .accessibilityLabel(model.profileFolderSyncStatus)
-                    } else if !model.profileFolderSyncStatus.isEmpty {
-                        Label(model.profileFolderSyncStatus, systemImage: "arrow.triangle.2.circlepath")
+            if hasFolderSyncState {
+                GroupBox(waypointString("profile.sync_heading")) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !model.profileFolderSyncFolderPath.isEmpty {
+                            LabeledContent(waypointString("profile.sync_selected_folder")) {
+                                Text(model.profileFolderSyncFolderPath)
+                                    .font(.caption.monospaced())
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             .textSelection(.enabled)
+                        }
+                        if model.profileFolderSyncIsRunning {
+                            ProgressView(model.profileFolderSyncStatus)
+                                .controlSize(.small)
+                                .accessibilityLabel(model.profileFolderSyncStatus)
+                        } else if !model.profileFolderSyncStatus.isEmpty {
+                            Label(model.profileFolderSyncStatus, systemImage: "arrow.triangle.2.circlepath")
+                                .font(.callout)
+                                .textSelection(.enabled)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if !model.statusMessage.isEmpty {
                 Label(model.statusMessage, systemImage: "info.circle")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
+        }
+        .sheet(isPresented: $showingShareCodeImport) {
+            ImportShareCodeSheet(model: model)
         }
         .sheet(item: $bundleProfile) { profile in
             BundleExportView(model: model, profile: profile)
@@ -243,6 +196,145 @@ struct ProfilesScreen: View {
                 model.profileScopeLabel(change.target),
                 change.profile.name
             ))
+        }
+    }
+}
+
+private struct PresetRowCard: View {
+    let profile: ProfileSummary
+    let scopeLabel: String
+    let actionsBusy: Bool
+    let isFolderSyncRunning: Bool
+    let canMoveToSelectedScope: Bool
+    let selectedScopeLabel: String
+    let canMoveToUnassigned: Bool
+    let onSelect: () -> Void
+    let onCopyShareCode: () -> Void
+    let onMoveToSelectedScope: () -> Void
+    let onMoveToUnassigned: () -> Void
+    let onDuplicate: () -> Void
+    let onRename: () -> Void
+    let onHistory: () -> Void
+    let onExport: () -> Void
+    let onExportBundle: () -> Void
+    let onSync: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(profile.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    if profile.isActive {
+                        Text(waypointString("profile.active"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.green)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background {
+                                Capsule().fill(Color.green.opacity(0.16))
+                            }
+                    }
+                }
+                Text(waypointString(
+                    "profile.compact_summary",
+                    String(profile.enabledCount),
+                    String(profile.installedCount),
+                    String(profile.revision),
+                    scopeLabel
+                ))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 6) {
+                if !profile.isActive {
+                    Button(waypointString("profile.use"), action: onSelect)
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .disabled(actionsBusy)
+                        .accessibilityLabel(waypointString("profile.use_named_in_scope", profile.name, scopeLabel))
+                }
+
+                Button(action: onCopyShareCode) {
+                    Label(waypointString("profile.copy_share_code"), systemImage: "doc.on.doc")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .disabled(actionsBusy)
+                .help(waypointString("profile.copy_share_code"))
+
+                Menu {
+                    Button(waypointString("profile.copy_share_code"), systemImage: "doc.on.doc", action: onCopyShareCode)
+                    Divider()
+                    if canMoveToSelectedScope {
+                        Button(
+                            waypointString("profile.move_to_scope", selectedScopeLabel),
+                            systemImage: "arrowshape.turn.up.right",
+                            action: onMoveToSelectedScope
+                        )
+                    }
+                    if canMoveToUnassigned {
+                        Button(
+                            waypointString("profile.move_to_unassigned"),
+                            systemImage: "tray",
+                            action: onMoveToUnassigned
+                        )
+                    }
+                    if canMoveToSelectedScope || canMoveToUnassigned {
+                        Divider()
+                    }
+                    Button(waypointString("action.duplicate"), systemImage: "plus.square.on.square", action: onDuplicate)
+                    Button(waypointString("action.rename"), systemImage: "pencil", action: onRename)
+                    Button(waypointString("action.history"), systemImage: "clock.arrow.circlepath", action: onHistory)
+                    Divider()
+                    Button(waypointString("action.export"), systemImage: "square.and.arrow.up", action: onExport)
+                    Button(waypointString("bundle.export"), systemImage: "doc.zipper", action: onExportBundle)
+                    Button(waypointString("profile.sync_choose_folder"), systemImage: "arrow.triangle.2.circlepath", action: onSync)
+                        .disabled(isFolderSyncRunning)
+                    Divider()
+                    Button(waypointString("action.delete"), systemImage: "trash", role: .destructive, action: onDelete)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .fixedSize()
+                .accessibilityLabel(waypointString("profile.actions_for", profile.name))
+                .disabled(actionsBusy)
+                .help(actionsBusy
+                    ? waypointString("profile.actions_update_busy_help")
+                    : waypointString("profile.actions_for", profile.name))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(.background.secondary)
+                if profile.isActive {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color.accentColor.opacity(0.08))
+                }
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(
+                    profile.isActive
+                        ? AnyShapeStyle(Color.accentColor)
+                        : AnyShapeStyle(SeparatorShapeStyle.separator.opacity(0.45)),
+                    lineWidth: profile.isActive ? 1.5 : 1
+                )
+                .allowsHitTesting(false)
         }
     }
 }
@@ -302,11 +394,13 @@ struct ProfileFolderSyncReviewView: View {
                 Button(waypointString("profile.sync_keep_for_later")) {
                     model.dismissProfileFolderSyncReview(review)
                 }
+                .buttonStyle(.glass)
                 .disabled(model.profileFolderSyncIsRunning)
                 Spacer()
                 Button(waypointString("profile.sync_use_local"), systemImage: "arrow.up.doc") {
                     model.resolveProfileFolderSync(review, using: .useLocal)
                 }
+                .buttonStyle(.glass)
                 .disabled(model.profileFolderSyncIsRunning)
                 Button(waypointString("profile.sync_use_shared"), systemImage: "arrow.down.doc") {
                     model.resolveProfileFolderSync(review, using: .useShared)
@@ -318,43 +412,5 @@ struct ProfileFolderSyncReviewView: View {
         }
         .padding(24)
         .interactiveDismissDisabled(model.profileFolderSyncIsRunning)
-    }
-}
-
-private struct ProfileSelectionLabel: View {
-    let profile: ProfileSummary
-    let scopeLabel: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: profile.isActive ? "checkmark.circle.fill" : "person.crop.circle")
-                .font(.title3)
-                .foregroundStyle(profile.isActive ? Color.accentColor : Color.secondary)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(profile.name)
-                    .fontWeight(profile.isActive ? .semibold : .regular)
-                Text(waypointString("profile.row_summary", String(profile.revision), String(profile.enabledCount), String(profile.installedCount)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(scopeLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 8)
-
-            if profile.isActive {
-                Label(waypointString("profile.active"), systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                    .labelStyle(.titleAndIcon)
-            } else {
-                Text(waypointString("profile.use"))
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Color.accentColor)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }

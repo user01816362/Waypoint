@@ -7,11 +7,26 @@ extension ShellModel {
             profileModsLoadProfileID = nil
             profileModsIsLoading = false
             profileMods = []
+            profileLoadOrder = []
+            profileFileConflicts = []
+            profileHealthRequestID = UUID()
+            profileHealthReport = nil
+            profileHealthIsLoading = false
+            pendingCascadeToggle = nil
             profileModsProfileID = nil
             profileModsRevision = nil
             profileModsErrorMessage = nil
             needsProfileModsReloadAfterToggles = false
             return
+        }
+        if profileModsProfileID != profile.id
+            || (profileHealthReport != nil && profileHealthReport?.profileID != profile.id) {
+            profileHealthRequestID = UUID()
+            profileHealthReport = nil
+            profileHealthIsLoading = false
+            if pendingCascadeToggle?.profileID != profile.id {
+                pendingCascadeToggle = nil
+            }
         }
         if !pendingModToggleIDs.isEmpty {
             needsProfileModsReloadAfterToggles = true
@@ -38,6 +53,15 @@ extension ShellModel {
         guard let bridge else {
             profileModsErrorMessage = waypointString("error.manager_unavailable")
             return
+        }
+        if profileModsProfileID != profile.id
+            || (profileHealthReport != nil && profileHealthReport?.profileID != profile.id) {
+            profileHealthRequestID = UUID()
+            profileHealthReport = nil
+            profileHealthIsLoading = false
+            if pendingCascadeToggle?.profileID != profile.id {
+                pendingCascadeToggle = nil
+            }
         }
         let requestID = UUID()
         profileModsLoadRequestID = requestID
@@ -76,6 +100,8 @@ extension ShellModel {
                     default: return left.packageID < right.packageID
                     }
                 }
+                self.profileLoadOrder = snapshot.loadOrder
+                self.profileFileConflicts = snapshot.fileConflicts
                 self.profileModsProfileID = snapshot.profileID
                 self.profileModsRevision = snapshot.revision
                 self.profileModsStatusMessage = waypointString(
@@ -88,6 +114,7 @@ extension ShellModel {
                     review.expectedRevision = snapshot.revision
                     self.localPackageReview = review
                 }
+                self.refreshProfileHealth()
             case .failure(let message):
                 self.profileModsErrorMessage = message
                 self.profileModsStatusMessage = waypointString("mods.profile_load_failed")

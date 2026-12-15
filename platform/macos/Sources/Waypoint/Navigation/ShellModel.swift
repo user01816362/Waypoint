@@ -2,11 +2,26 @@ import AppKit
 import Foundation
 import Observation
 
+enum SettingsTab: String, CaseIterable, Identifiable, Equatable, Sendable {
+    case general
+    case updates
+    case shortcuts
+    case diagnostics
+
+    var id: String { rawValue }
+}
+
 struct PendingModToggleRequest: Sendable {
+    struct PreviousState: Equatable, Sendable {
+        let packageID: String
+        let previousEnabled: Bool
+    }
+
     let profileID: String
     let packageID: String
     let desiredEnabled: Bool
-    let previousEnabled: Bool
+    let previousStates: [PreviousState]
+    let cascade: Bool
 }
 
 final class SecurityScopedFileAccess: @unchecked Sendable {
@@ -115,6 +130,14 @@ final class ShellModel {
     var packageRecoveryStatusMessage = ""
     var packageRecoveryErrorMessage: String?
     var profileMods: [ProfileModSummary] = []
+    var profileLoadOrder: [String] = []
+    var profileFileConflicts: [ProfileFileConflict] = []
+    var profileHealthReport: ProfileHealthReport?
+    var profileHealthIsLoading = false
+    var profileHealthRequestID: UUID?
+    var pendingCascadeToggle: ModTogglePreview?
+    var selectedConfigurationPackageID: String?
+    var selectedSettingsTab: SettingsTab = .general
     var profileModsProfileID: String?
     var profileModsRevision: UInt64?
     var profileModsIsLoading = false
@@ -130,7 +153,12 @@ final class ShellModel {
     var profileUpdateErrorMessage: String?
     var profileUpdateCurrentPackageID: String?
     var profileUpdateProfileID: String?
-    var configurationDraftIsDirty = false
+    var configFileDraftIsDirty = false
+    var jsonConfigurationDraftIsDirty = false
+
+    var configurationDraftIsDirty: Bool {
+        configFileDraftIsDirty || jsonConfigurationDraftIsDirty
+    }
     var profileModsStatusMessage = ""
     var profileModsErrorMessage: String?
     var profileModsOperationErrorMessage: String?
@@ -179,6 +207,35 @@ final class ShellModel {
 
     var selectedInstallation: GameInstallation? {
         gameInstallations.first { $0.isSelected && $0.present }
+    }
+
+    var isSelectedInstallationRunning: Bool {
+        guard let installation = selectedInstallation else { return false }
+        let path = cachedMetadata(for: installation)?.standardizedPath ?? standardizedPath(for: installation.path)
+        return runningBundles.contains(path)
+    }
+
+    var isSelectedInstallationOpening: Bool {
+        guard let installation = selectedInstallation else { return false }
+        let path = cachedMetadata(for: installation)?.standardizedPath ?? standardizedPath(for: installation.path)
+        return openingBundles.contains(path)
+    }
+
+    var canPlaySelectedInstallation: Bool {
+        guard let installation = selectedInstallation, installation.present else { return false }
+        if cachedMetadata(for: installation)?.canLaunchLocalApp == true {
+            return true
+        }
+        return installation.standardLaunchAvailable
+    }
+
+    func playSelectedInstallation() {
+        guard let installation = selectedInstallation, installation.present else { return }
+        if cachedMetadata(for: installation)?.canLaunchLocalApp == true {
+            openLocalGame(installation)
+        } else if installation.standardLaunchAvailable {
+            selectAndLaunchStandardGame(installation)
+        }
     }
 
     var activeProfile: ProfileSummary? {
@@ -293,6 +350,7 @@ final class ShellModel {
             Task { [weak self] in
                 guard let self else { return }
                 self.refreshGameInstallations(silent: true)
+                self.refreshPackageRecovery()
                 await self.refreshAsync(loadProfileMods: true)
                 if checkAtStartup && self.didLoadSavedSettings && self.checkForUpdates {
                     self.checkAppUpdate(saveCurrentSettings: false, allowAutomaticStaging: true)

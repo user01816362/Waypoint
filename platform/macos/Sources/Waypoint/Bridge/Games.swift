@@ -91,6 +91,51 @@ extension CoreBridge {
         }
     }
 
+    func inspectGameRuntime(installationID: String) throws -> GameRuntimeInspectionResponse {
+        let result = try request([
+            "type": "inspect-game-runtime",
+            "installation_id": installationID,
+        ])
+        return try Self.parseRuntimeInspectionResponse(from: result, expectedInstallationID: installationID)
+    }
+
+    static func parseRuntimeInspectionResponse(
+        from value: Any,
+        expectedInstallationID: String? = nil
+    ) throws -> GameRuntimeInspectionResponse {
+        guard let payload = value as? [String: Any],
+              let installationID = payload["installation_id"] as? String,
+              !installationID.isEmpty,
+              expectedInstallationID == nil || installationID == expectedInstallationID,
+              let present = payload["present"] as? Bool,
+              let rawInspection = payload["inspection"] as? [String: Any],
+              let engine = rawInspection["engine"] as? String,
+              let runtime = rawInspection["runtime"] as? String,
+              let executionEnvironment = rawInspection["execution_environment"] as? String,
+              let architectures = rawInspection["architectures"] as? [String],
+              let detectedLoaders = rawInspection["detected_loaders"] as? [String],
+              let evidence = rawInspection["evidence"] as? [String] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let executableFormat = rawInspection["executable_format"] as? String
+        let primaryExecutable = rawInspection["primary_executable"] as? String
+        let inspection = GameRuntimeInspection(
+            executableFormat: executableFormat,
+            architectures: architectures,
+            primaryExecutable: primaryExecutable,
+            engine: engine,
+            runtime: runtime,
+            executionEnvironment: executionEnvironment,
+            detectedLoaders: detectedLoaders,
+            evidence: evidence
+        )
+        return GameRuntimeInspectionResponse(
+            installationID: installationID,
+            present: present,
+            inspection: inspection
+        )
+    }
+
     private static func gameInstallation(from value: Any) throws -> GameInstallation {
         guard let row = value as? [String: Any] else {
             throw CoreBridgeError.invalidResponse

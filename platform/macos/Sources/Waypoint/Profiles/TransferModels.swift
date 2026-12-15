@@ -15,6 +15,46 @@ struct ProfileImportReview: Identifiable, Equatable, Sendable {
     var bundleContents: String?
 }
 
+struct ProfileCodePreview: Identifiable, Equatable, Sendable {
+    var id: String { profileID }
+    let code: String
+    let profileID: String
+    let name: String
+    let modCount: Int
+    let enabledCount: Int
+    let existingRevision: UInt64?
+    let collision: Bool
+    let sourceTarget: ProfileTarget
+    let sourceTargetDisplayName: String?
+    let target: ProfileTarget
+    let targetDisplayName: String?
+    let scopeChanged: Bool
+}
+
+struct ProfileCodeCommitResult: Equatable, Sendable {
+    let profileID: String
+    let revision: UInt64
+    let name: String
+    let target: ProfileTarget
+}
+
+enum ProfileImportResolution: Equatable, Sendable {
+    case useArchiveID
+    case keepBoth(newID: String)
+    case replaceExisting(expectedRevision: UInt64)
+
+    var requestValue: [String: Any] {
+        switch self {
+        case .useArchiveID:
+            return ["type": "use-archive-id"]
+        case .keepBoth(let newID):
+            return ["type": "keep-both", "new_id": newID]
+        case .replaceExisting(let expectedRevision):
+            return ["type": "replace-existing", "expected_revision": expectedRevision]
+        }
+    }
+}
+
 struct ProfileHistoryRecord: Identifiable, Equatable, Sendable {
     var id: UInt64 { revision }
     let revision: UInt64

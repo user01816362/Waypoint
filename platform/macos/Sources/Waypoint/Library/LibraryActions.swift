@@ -37,6 +37,15 @@ extension ShellModel {
         gameLibraryErrorMessage = message
     }
 
+    func inspectGameRuntime(installationID: String) async throws -> GameRuntimeInspectionResponse {
+        guard let bridge else {
+            throw CoreBridgeError.unavailable
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            try bridge.inspectGameRuntime(installationID: installationID)
+        }.value
+    }
+
     func discoverGamesFromStores() {
         guard !gameInstallationsIsLoading, !gameLibraryIsOperating else { return }
         guard let bridge else {

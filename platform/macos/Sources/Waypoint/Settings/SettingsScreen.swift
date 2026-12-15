@@ -32,10 +32,70 @@ func updateIntegrityLabel(_ status: String) -> String {
 
 struct SettingsScreen: View {
     @Bindable var model: ShellModel
+    let onPreviewDiagnostics: () -> Void
+    let onSaveDiagnostics: () -> Void
     @State private var updatePendingStage: AvailableAppUpdate?
 
     var body: some View {
         PageScaffold(title: waypointString("navigation.settings"), subtitle: waypointString("settings.subtitle")) {
+            VStack(alignment: .leading, spacing: 18) {
+                Picker(waypointString("navigation.settings"), selection: $model.selectedSettingsTab) {
+                    Text(waypointString("settings.tab_general")).tag(SettingsTab.general)
+                    Text(waypointString("settings.tab_updates")).tag(SettingsTab.updates)
+                    Text(waypointString("settings.tab_shortcuts")).tag(SettingsTab.shortcuts)
+                    if model.packageRecoveryOperations.isEmpty {
+                        Text(waypointString("settings.tab_diagnostics")).tag(SettingsTab.diagnostics)
+                    } else {
+                        Text(waypointString(
+                            "settings.tab_diagnostics_badge",
+                            model.packageRecoveryOperations.count.formatted()
+                        ))
+                        .tag(SettingsTab.diagnostics)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                switch model.selectedSettingsTab {
+                case .general:
+                    generalSection
+                case .updates:
+                    updatesSection
+                case .shortcuts:
+                    shortcutsSection
+                case .diagnostics:
+                    DiagnosticsRecoveryPanel(
+                        model: model,
+                        onPreview: onPreviewDiagnostics,
+                        onSave: onSaveDiagnostics
+                    )
+                }
+
+                if !model.statusMessage.isEmpty {
+                    Label(model.statusMessage, systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .confirmationDialog(
+            waypointString("settings.stage_confirmation_title", updatePendingStage?.tag ?? ""),
+            item: $updatePendingStage,
+            titleVisibility: .visible
+        ) { update in
+            Button(waypointString("settings.stage_update_confirm"), systemImage: "square.and.arrow.down") {
+                model.stageAppUpdate(update)
+            }
+            .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(waypointString("settings.stage_confirmation_message"))
+        }
+    }
+
+    private var generalSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
             Form {
                 Section(waypointString("settings.appearance")) {
                     Picker(waypointString("settings.color_scheme"), selection: $model.appearance) {
@@ -47,6 +107,18 @@ struct SettingsScreen: View {
                         model.applyAndSaveAppearance()
                     }
                 }
+            }
+            .formStyle(.columns)
+
+            Text(waypointString("settings.system_accessibility"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var updatesSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Form {
                 Section(waypointString("settings.app_updates")) {
                     Picker(waypointString("settings.update_channel"), selection: $model.updateChannel) {
                         Text(waypointString("settings.update_channel_stable")).tag("stable")
@@ -63,18 +135,100 @@ struct SettingsScreen: View {
                     }
                     .disabled(!model.checkForUpdates)
                     Text(waypointString("settings.automatic_update_staging_description"))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                     if model.downloadUpdates != model.automaticUpdateStagingEnabled {
                         Text(waypointString("settings.automatic_update_staging_unsaved"))
-                            .foregroundStyle(.secondary)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
                     }
-                    Text(waypointString("settings.update_channel_description"))
-                        .foregroundStyle(.secondary)
                 }
                 .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
-                DisclosureGroup(waypointString("settings.shortcuts_heading")) {
-                    Text(waypointString("settings.shortcuts_description"))
-                        .foregroundStyle(.secondary)
+            }
+            .formStyle(.columns)
+
+            HStack(spacing: 10) {
+                Button(waypointString("settings.save"), systemImage: "square.and.arrow.down") {
+                    model.saveSettings()
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
+
+                Button(waypointString("settings.check_for_updates"), systemImage: "arrow.clockwise") {
+                    model.checkAppUpdateManually()
+                }
+                .buttonStyle(.glass)
+                .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
+
+                if model.appUpdateCheckInProgress || model.appUpdateStageInProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(model.appUpdateStatusMessage)
+                }
+            }
+
+            if !model.appUpdateStatusMessage.isEmpty || model.availableAppUpdate != nil || model.stagedAppUpdate != nil {
+                GroupBox(waypointString("settings.update_status_heading")) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !model.appUpdateStatusMessage.isEmpty {
+                            Label(model.appUpdateStatusMessage, systemImage: model.appUpdateStatusSymbol)
+                                .foregroundStyle(model.appUpdateErrorMessage == nil ? Color.primary : Color.orange)
+                                .textSelection(.enabled)
+                        }
+
+                        if let error = model.appUpdateErrorMessage {
+                            Text(error)
+                                .font(.callout)
+                                .textSelection(.enabled)
+                        }
+
+                        if let update = model.availableAppUpdate {
+                            AppUpdateDetailsView(update: update)
+                            if !model.automaticUpdateStagingEnabled || model.appUpdateFoundByManualCheck {
+                                Button(waypointString("settings.stage_update"), systemImage: "square.and.arrow.down") {
+                                    updatePendingStage = update
+                                }
+                                .buttonStyle(.glassProminent)
+                                .disabled(
+                                    model.appUpdateCheckInProgress
+                                        || model.appUpdateStageInProgress
+                                        || update.channel != model.updateChannel
+                                )
+                                .help(update.channel != model.updateChannel
+                                    ? waypointString("settings.update_channel_changed")
+                                    : waypointString("settings.stage_update_help"))
+                            } else if model.appUpdateErrorMessage != nil {
+                                Button(waypointString("settings.retry_automatic_staging"), systemImage: "arrow.clockwise") {
+                                    model.retryAutomaticAppUpdateStage(update)
+                                }
+                                .buttonStyle(.glassProminent)
+                                .disabled(
+                                    model.appUpdateCheckInProgress
+                                        || model.appUpdateStageInProgress
+                                        || update.channel != model.updateChannel
+                                )
+                                .help(waypointString("settings.retry_automatic_staging_help"))
+                            } else if model.stagedAppUpdate?.tag != update.tag && !model.appUpdateStageInProgress {
+                                Text(waypointString("settings.automatic_staging_check_again"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if let staged = model.stagedAppUpdate {
+                            StagedAppUpdateView(update: staged)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private var shortcutsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            GroupBox(waypointString("settings.shortcuts_heading")) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(NavigationShortcutAction.allCases) { action in
                         HStack {
                             Text(action.title)
@@ -95,6 +249,7 @@ struct SettingsScreen: View {
                             .fixedSize()
                         }
                     }
+
                     if let conflict = model.shortcutConflict {
                         Label(
                             waypointString(
@@ -107,96 +262,14 @@ struct SettingsScreen: View {
                         .foregroundStyle(.orange)
                     }
                 }
-            }
-            .formStyle(.columns)
-            Button(waypointString("settings.save"), systemImage: "square.and.arrow.down") { model.saveSettings() }
-                .buttonStyle(.glassProminent)
-                .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
-
-            GroupBox(waypointString("settings.update_status_heading")) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Button(waypointString("settings.check_for_updates"), systemImage: "arrow.clockwise") {
-                            model.checkAppUpdateManually()
-                        }
-                        .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
-                        Spacer()
-                        if model.appUpdateCheckInProgress || model.appUpdateStageInProgress {
-                            ProgressView()
-                                .accessibilityLabel(model.appUpdateStatusMessage)
-                        }
-                    }
-
-                    if !model.appUpdateStatusMessage.isEmpty {
-                        Label(model.appUpdateStatusMessage, systemImage: model.appUpdateStatusSymbol)
-                            .foregroundStyle(model.appUpdateErrorMessage == nil ? Color.primary : Color.orange)
-                            .textSelection(.enabled)
-                    }
-
-                    if let error = model.appUpdateErrorMessage {
-                        Text(error)
-                            .textSelection(.enabled)
-                        Text(waypointString("settings.update_error_guidance"))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if let update = model.availableAppUpdate {
-                        AppUpdateDetailsView(update: update)
-                        if !model.automaticUpdateStagingEnabled || model.appUpdateFoundByManualCheck {
-                            Button(waypointString("settings.stage_update"), systemImage: "square.and.arrow.down") {
-                                updatePendingStage = update
-                            }
-                            .buttonStyle(.glassProminent)
-                            .disabled(
-                                model.appUpdateCheckInProgress
-                                    || model.appUpdateStageInProgress
-                                    || update.channel != model.updateChannel
-                            )
-                            .help(update.channel != model.updateChannel
-                                ? waypointString("settings.update_channel_changed")
-                                : waypointString("settings.stage_update_help"))
-                        } else if model.appUpdateErrorMessage != nil {
-                            Button(waypointString("settings.retry_automatic_staging"), systemImage: "arrow.clockwise") {
-                                model.retryAutomaticAppUpdateStage(update)
-                            }
-                            .buttonStyle(.glassProminent)
-                            .disabled(
-                                model.appUpdateCheckInProgress
-                                    || model.appUpdateStageInProgress
-                                    || update.channel != model.updateChannel
-                            )
-                            .help(waypointString("settings.retry_automatic_staging_help"))
-                        } else if model.stagedAppUpdate?.tag != update.tag && !model.appUpdateStageInProgress {
-                            Text(waypointString("settings.automatic_staging_check_again"))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    if let staged = model.stagedAppUpdate {
-                        StagedAppUpdateView(update: staged)
-                    }
-                }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if !model.statusMessage.isEmpty {
-                Text(model.statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Button(waypointString("settings.save"), systemImage: "square.and.arrow.down") {
+                model.saveSettings()
             }
-        }
-        .confirmationDialog(
-            waypointString("settings.stage_confirmation_title", updatePendingStage?.tag ?? ""),
-            item: $updatePendingStage,
-            titleVisibility: .visible
-        ) { update in
-            Button(waypointString("settings.stage_update_confirm"), systemImage: "square.and.arrow.down") {
-                model.stageAppUpdate(update)
-            }
-            .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
-            Button(waypointString("action.cancel"), role: .cancel) {}
-        } message: { _ in
-            Text(waypointString("settings.stage_confirmation_message"))
+            .buttonStyle(.glassProminent)
+            .disabled(model.shortcutConflict != nil)
         }
     }
 }

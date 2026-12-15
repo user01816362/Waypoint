@@ -61,24 +61,29 @@ private struct NavigationCommands: Commands {
 
     @ViewBuilder
     private func navigationCommand(_ action: NavigationShortcutAction) -> some View {
-        let destination: DesktopSection = switch action {
-        case .library: .library
-        case .profiles: .profiles
-        case .mods: .mods
-        case .configuration: .configuration
-        case .activity: .activity
-        case .settings: .settings
+        let performNavigation: () -> Void = {
+            switch action {
+            case .library: selection = .library
+            case .profiles: selection = .profiles
+            case .mods: selection = .mods
+            case .configuration: selection = .configuration
+            case .activity:
+                model.selectedSettingsTab = .diagnostics
+                selection = .settings
+            case .settings:
+                selection = .settings
+            }
         }
         if let shortcut = model.shortcuts[action.id],
            let key = shortcut.key.first {
-            Button(action.title) { selection = destination }
+            Button(action.title, action: performNavigation)
                 .keyboardShortcut(
                     KeyEquivalent(key),
                     modifiers: navigationShortcutModifiers(shortcut.modifiers)
                 )
                 .disabled(model.configurationDraftIsDirty)
         } else {
-            Button(action.title) { selection = destination }
+            Button(action.title, action: performNavigation)
                 .disabled(model.configurationDraftIsDirty)
         }
     }

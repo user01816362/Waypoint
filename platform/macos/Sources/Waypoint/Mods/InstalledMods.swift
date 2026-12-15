@@ -17,17 +17,21 @@ private enum InstalledModFilter: String, CaseIterable, Identifiable {
 }
 
 private enum InstalledModSort: String, CaseIterable, Identifiable {
+    case loadOrder
     case name
     case enabledFirst
-    case version
+    case updates
+    case conflicts
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .loadOrder: waypointString("mods.sort_load_order")
         case .name: waypointString("mods.sort_name")
         case .enabledFirst: waypointString("mods.sort_enabled_first")
-        case .version: waypointString("mods.sort_version")
+        case .updates: waypointString("mods.sort_updates")
+        case .conflicts: waypointString("mods.sort_conflicts")
         }
     }
 }
@@ -35,9 +39,15 @@ private enum InstalledModSort: String, CaseIterable, Identifiable {
 struct ProfileModsPanel: View {
     @Bindable var model: ShellModel
     let onImportLocalPackage: () -> Void
+    let inspectedPackageID: String?
+    let onInspectPackage: (String) -> Void
+    let onEditConfig: (String) -> Void
+
     @State private var installedPackageSearch = ""
     @State private var filter: InstalledModFilter = .all
-    @State private var sort: InstalledModSort = .name
+    @State private var sort: InstalledModSort = .loadOrder
+    @State private var selectedPackageIDs: Set<String> = []
+    @State private var showingBulkRemoveConfirmation = false
     @State private var displayedMods: [ProfileModSummary] = []
     @State private var hasComputedDisplayedMods = false
 
@@ -66,10 +76,21 @@ struct ProfileModsPanel: View {
         model.profileMods.contains(where: \.enabled)
     }
 
+    private var installedPackageIDSet: Set<String> {
+        Set(model.profileMods.map(\.packageID))
+    }
+
+    private var enabledPackageIDSet: Set<String> {
+        Set(model.profileMods.filter(\.enabled).map(\.packageID))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             if let profile = activeProfile {
-                ProfileModsActionBar(
+                ProfileModsToolbar(
+                    searchText: $installedPackageSearch,
+                    filter: $filter,
+                    sort: $sort,
                     availableUpdateCount: availableUpdates.count,
                     canStartUpdates: model.canStartProfileModUpdates,
                     canImport: !model.profileUpdatePreviewIsRunning
@@ -79,12 +100,32 @@ struct ProfileModsPanel: View {
                     canEnableAll: showsCurrentProfileMods && hasDisabledMods && !isBulkBusy && model.pendingModToggleIDs.isEmpty,
                     canDisableAll: showsCurrentProfileMods && hasEnabledMods && !isBulkBusy && model.pendingModToggleIDs.isEmpty,
                     isBusy: isBulkBusy || !model.pendingModToggleIDs.isEmpty,
+                    hasMods: showsCurrentProfileMods && !model.profileMods.isEmpty,
                     onImport: onImportLocalPackage,
                     onUpdateAll: beginUpdateAllReview,
                     onEnableAll: { model.setAllProfileModsEnabled(true) },
                     onDisableAll: { model.setAllProfileModsEnabled(false) },
                     onRefresh: model.reloadProfileMods
                 )
+
+                if !selectedPackageIDs.isEmpty {
+                    ModsSelectionActionBar(
+                        selectedCount: selectedPackageIDs.count,
+                        isBusy: isBulkBusy || !model.pendingModToggleIDs.isEmpty,
+                        onEnable: {
+                            let targets = selectedPackageIDs
+                            selectedPackageIDs.removeAll()
+                            model.bulkSetProfileModsEnabled(targets, enabled: true)
+                        },
+                        onDisable: {
+                            let targets = selectedPackageIDs
+                            selectedPackageIDs.removeAll()
+                            model.bulkSetProfileModsEnabled(targets, enabled: false)
+                        },
+                        onRemove: { showingBulkRemoveConfirmation = true },
+                        onClear: { selectedPackageIDs.removeAll() }
+                    )
+                }
 
                 ProfileModsStatusBanner(
                     localReviewIsRunning: model.localPackageReviewIsRunning,
@@ -109,39 +150,39 @@ struct ProfileModsPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else if showsCurrentProfileMods && !model.profileMods.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) {
-                            searchField
-                            filterPicker
-                            sortPicker
-                        }
-                        VStack(alignment: .leading, spacing: 8) {
-                            searchField
-                            HStack(spacing: 10) {
-                                filterPicker
-                                sortPicker
-                            }
-                        }
-                    }
-
-                    if hasComputedDisplayedMods && !model.profileMods.isEmpty && displayedMods.isEmpty && hasActiveFilterOrSearch {
+                    if hasComputedDisplayedMods && displayedMods.isEmpty && hasActiveFilterOrSearch {
                         ContentUnavailableView {
                             Label(waypointString("mods.no_matching_installed_packages"), systemImage: "magnifyingglass")
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     } else if !displayedMods.isEmpty {
-                        LazyVStack(spacing: 8) {
+                        let loadOrderPositions = Dictionary(
+                            uniqueKeysWithValues: model.profileLoadOrder.enumerated().map { ($0.element, $0.offset) }
+                        )
+                        let totalLoadOrder = model.profileLoadOrder.count
+                        LazyVStack(spacing: 6) {
                             ForEach(displayedMods) { mod in
+                                let orderPosition = loadOrderPositions[mod.packageID]
+                                let missingDeps = mod.dependencies.filter { !installedPackageIDSet.contains($0) }
+                                let disabledDeps = mod.dependencies.filter {
+                                    installedPackageIDSet.contains($0) && !enabledPackageIDSet.contains($0)
+                                }
                                 ProfileModRow(
                                     packageID: mod.packageID,
                                     version: mod.version,
                                     enabled: mod.enabled,
                                     source: mod.source,
-                                    dependencies: mod.dependencies,
                                     pinnedVersion: mod.pinnedVersion,
                                     ignoredVersion: mod.ignoredVersion,
                                     updateCandidate: mod.updateCandidate,
-                                    loadOrderIndex: mod.loadOrderIndex,
+                                    conflictCount: mod.conflictCount,
+                                    missingDependencyCount: missingDeps.count,
+                                    disabledDependencyCount: disabledDeps.count,
+                                    loadOrderPosition: orderPosition,
+                                    canMoveUp: orderPosition.map { $0 > 0 } ?? false,
+                                    canMoveDown: orderPosition.map { $0 + 1 < totalLoadOrder } ?? false,
+                                    isSelected: selectedPackageIDs.contains(mod.packageID),
+                                    isInspected: inspectedPackageID == mod.packageID,
                                     profileID: profile.id,
                                     profileRevision: model.profileModsRevision ?? profile.revision,
                                     isPendingToggle: model.pendingModToggleIDs.contains(mod.packageID),
@@ -150,9 +191,14 @@ struct ProfileModsPanel: View {
                                     isUpdating: model.profileUpdateIsRunning
                                         && model.profileUpdateProfileID == profile.id
                                         && model.profileUpdateCurrentPackageID == mod.packageID,
-                                    onSetEnabled: { model.setProfileModEnabled(mod, enabled: $0) },
+                                    onToggleSelection: { toggleSelection(mod.packageID) },
+                                    onInspect: { onInspectPackage(mod.packageID) },
+                                    onSetEnabled: { model.requestToggleProfileMod(mod, enabled: $0) },
+                                    onMoveUp: { model.reorderProfileMod(mod.packageID, delta: -1) },
+                                    onMoveDown: { model.reorderProfileMod(mod.packageID, delta: 1) },
                                     onSetPin: { model.setProfileModPin(mod, version: $0) },
                                     onSetIgnore: { model.setProfileModIgnore(mod, version: $0) },
+                                    onEditConfig: { onEditConfig(mod.packageID) },
                                     onUpdate: { candidate, profileID, revision in
                                         model.previewProfileModUpdates(
                                             [candidate],
@@ -165,12 +211,6 @@ struct ProfileModsPanel: View {
                                 )
                             }
                         }
-
-                        Text(waypointString("mods.load_order_unavailable"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 4)
                     }
                 }
             } else {
@@ -183,7 +223,12 @@ struct ProfileModsPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: model.profileMods, initial: true) { _, _ in recomputeDisplayedMods() }
+        .onChange(of: model.profileMods, initial: true) { _, mods in
+            let validIDs = Set(mods.map(\.packageID))
+            selectedPackageIDs = selectedPackageIDs.intersection(validIDs)
+            recomputeDisplayedMods()
+        }
+        .onChange(of: model.profileLoadOrder) { _, _ in recomputeDisplayedMods() }
         .onChange(of: installedPackageSearch) { _, _ in recomputeDisplayedMods() }
         .onChange(of: filter) { _, _ in recomputeDisplayedMods() }
         .onChange(of: sort) { _, _ in recomputeDisplayedMods() }
@@ -195,10 +240,209 @@ struct ProfileModsPanel: View {
             )
             .frame(minWidth: 680, minHeight: 560)
         }
+        .confirmationDialog(
+            waypointString("mods.bulk_remove_title", selectedPackageIDs.count.formatted()),
+            isPresented: $showingBulkRemoveConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(waypointString("mods.bulk_remove_confirm"), role: .destructive) {
+                let targets = selectedPackageIDs
+                selectedPackageIDs.removeAll()
+                model.bulkRemoveProfileMods(targets)
+            }
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: {
+            Text(waypointString("mods.remove_package_message"))
+        }
+    }
+
+    private func toggleSelection(_ packageID: String) {
+        if selectedPackageIDs.contains(packageID) {
+            selectedPackageIDs.remove(packageID)
+        } else {
+            selectedPackageIDs.insert(packageID)
+        }
+    }
+
+    private func recomputeDisplayedMods() {
+        let query = installedPackageSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        var filtered = model.profileMods
+        switch filter {
+        case .all:
+            break
+        case .enabled:
+            filtered = filtered.filter(\.enabled)
+        case .disabled:
+            filtered = filtered.filter { !$0.enabled }
+        }
+        if !query.isEmpty {
+            filtered = filtered.filter { mod in
+                mod.packageID.localizedStandardContains(query)
+                    || mod.version.localizedStandardContains(query)
+                    || mod.source.kind.localizedStandardContains(query)
+                    || (mod.source.catalogID ?? "").localizedStandardContains(query)
+            }
+        }
+        switch sort {
+        case .loadOrder:
+            let orderMap = Dictionary(
+                uniqueKeysWithValues: model.profileLoadOrder.enumerated().map { ($0.element, $0.offset) }
+            )
+            filtered.sort { left, right in
+                let leftOrder = orderMap[left.packageID] ?? left.loadOrderIndex.map(Int.init)
+                let rightOrder = orderMap[right.packageID] ?? right.loadOrderIndex.map(Int.init)
+                switch (leftOrder, rightOrder) {
+                case let (l?, r?) where l != r: return l < r
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default:
+                    return left.packageID.localizedStandardCompare(right.packageID) == .orderedAscending
+                }
+            }
+        case .name:
+            filtered.sort {
+                $0.packageID.localizedStandardCompare($1.packageID) == .orderedAscending
+            }
+        case .enabledFirst:
+            filtered.sort { left, right in
+                if left.enabled != right.enabled { return left.enabled && !right.enabled }
+                return left.packageID.localizedStandardCompare(right.packageID) == .orderedAscending
+            }
+        case .updates:
+            filtered.sort { left, right in
+                let leftAvail = left.updateCandidate?.status == .available
+                let rightAvail = right.updateCandidate?.status == .available
+                if leftAvail != rightAvail { return leftAvail && !rightAvail }
+                return left.packageID.localizedStandardCompare(right.packageID) == .orderedAscending
+            }
+        case .conflicts:
+            filtered.sort { left, right in
+                if left.conflictCount != right.conflictCount { return left.conflictCount > right.conflictCount }
+                return left.packageID.localizedStandardCompare(right.packageID) == .orderedAscending
+            }
+        }
+        displayedMods = filtered
+        hasComputedDisplayedMods = true
+    }
+
+    private func beginUpdateAllReview() {
+        guard model.canStartProfileModUpdates,
+              let profile = activeProfile,
+              let revision = model.profileModsRevision else {
+            return
+        }
+        let candidates = availableUpdates.compactMap(\.updateCandidate)
+        guard !candidates.isEmpty else { return }
+        model.previewProfileModUpdates(
+            candidates,
+            profileID: profile.id,
+            expectedRevision: revision,
+            isBatch: true
+        )
+    }
+}
+
+private struct ProfileModsToolbar: View {
+    @Binding var searchText: String
+    @Binding var filter: InstalledModFilter
+    @Binding var sort: InstalledModSort
+    let availableUpdateCount: Int
+    let canStartUpdates: Bool
+    let canImport: Bool
+    let canEnableAll: Bool
+    let canDisableAll: Bool
+    let isBusy: Bool
+    let hasMods: Bool
+    let onImport: () -> Void
+    let onUpdateAll: () -> Void
+    let onEnableAll: () -> Void
+    let onDisableAll: () -> Void
+    let onRefresh: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    primaryActions
+                    Spacer(minLength: 6)
+                    bulkActions
+                    refreshButton
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        primaryActions
+                        Spacer(minLength: 6)
+                        refreshButton
+                    }
+                    HStack(spacing: 8) {
+                        bulkActions
+                    }
+                }
+            }
+
+            if hasMods {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        searchField
+                        filterPicker
+                        sortPicker
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        searchField
+                        HStack(spacing: 8) {
+                            filterPicker
+                            sortPicker
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var primaryActions: some View {
+        if availableUpdateCount > 0 {
+            Button(
+                waypointString("mods.update_all_count", availableUpdateCount.formatted()),
+                systemImage: "arrow.down.circle",
+                action: onUpdateAll
+            )
+            .buttonStyle(.glassProminent)
+            .disabled(!canStartUpdates)
+            .help(waypointString(canStartUpdates ? "mods.update_all_help" : "mods.update_unavailable_help"))
+
+            Button(waypointString("mods.import_button"), systemImage: "square.and.arrow.down", action: onImport)
+                .buttonStyle(.glass)
+                .disabled(!canImport)
+                .help(waypointString("mods.local_package_description"))
+        } else {
+            Button(waypointString("mods.import_button"), systemImage: "square.and.arrow.down", action: onImport)
+                .buttonStyle(.glassProminent)
+                .disabled(!canImport)
+                .help(waypointString("mods.local_package_description"))
+        }
+    }
+
+    @ViewBuilder
+    private var bulkActions: some View {
+        Button(waypointString("mods.enable_all"), systemImage: "checkmark.circle", action: onEnableAll)
+            .buttonStyle(.glass)
+            .disabled(!canEnableAll)
+        Button(waypointString("mods.disable_all"), systemImage: "slash.circle", action: onDisableAll)
+            .buttonStyle(.glass)
+            .disabled(!canDisableAll)
+    }
+
+    private var refreshButton: some View {
+        Button(waypointString("mods.refresh_packages"), systemImage: "arrow.clockwise", action: onRefresh)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.glass)
+            .disabled(isBusy)
+            .help(waypointString("mods.refresh_packages_help"))
     }
 
     private var searchField: some View {
-        TextField(waypointString("mods.search_installed_packages"), text: $installedPackageSearch)
+        TextField(waypointString("mods.search_installed_packages"), text: $searchText)
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel(waypointString("mods.search_installed_packages"))
     }
@@ -225,137 +469,59 @@ struct ProfileModsPanel: View {
         .fixedSize()
         .accessibilityLabel(waypointString("mods.sort_label"))
     }
-
-    private func recomputeDisplayedMods() {
-        let query = installedPackageSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        var filtered = model.profileMods
-        switch filter {
-        case .all:
-            break
-        case .enabled:
-            filtered = filtered.filter(\.enabled)
-        case .disabled:
-            filtered = filtered.filter { !$0.enabled }
-        }
-        if !query.isEmpty {
-            filtered = filtered.filter { mod in
-                mod.packageID.localizedStandardContains(query)
-                    || mod.version.localizedStandardContains(query)
-                    || mod.source.kind.localizedStandardContains(query)
-                    || (mod.source.catalogID ?? "").localizedStandardContains(query)
-            }
-        }
-        switch sort {
-        case .name:
-            filtered.sort {
-                $0.packageID.localizedStandardCompare($1.packageID) == .orderedAscending
-            }
-        case .enabledFirst:
-            filtered.sort { left, right in
-                if left.enabled != right.enabled { return left.enabled && !right.enabled }
-                return left.packageID.localizedStandardCompare(right.packageID) == .orderedAscending
-            }
-        case .version:
-            filtered.sort { left, right in
-                let comparison = left.version.localizedStandardCompare(right.version)
-                if comparison != .orderedSame { return comparison == .orderedDescending }
-                return left.packageID.localizedStandardCompare(right.packageID) == .orderedAscending
-            }
-        }
-        displayedMods = filtered
-        hasComputedDisplayedMods = true
-    }
-
-    private func beginUpdateAllReview() {
-        guard model.canStartProfileModUpdates,
-              let profile = activeProfile,
-              let revision = model.profileModsRevision else {
-            return
-        }
-        let candidates = availableUpdates.compactMap(\.updateCandidate)
-        guard !candidates.isEmpty else { return }
-        model.previewProfileModUpdates(
-            candidates,
-            profileID: profile.id,
-            expectedRevision: revision,
-            isBatch: true
-        )
-    }
 }
 
-private struct ProfileModsActionBar: View {
-    let availableUpdateCount: Int
-    let canStartUpdates: Bool
-    let canImport: Bool
-    let canEnableAll: Bool
-    let canDisableAll: Bool
+private struct ModsSelectionActionBar: View {
+    let selectedCount: Int
     let isBusy: Bool
-    let onImport: () -> Void
-    let onUpdateAll: () -> Void
-    let onEnableAll: () -> Void
-    let onDisableAll: () -> Void
-    let onRefresh: () -> Void
+    let onEnable: () -> Void
+    let onDisable: () -> Void
+    let onRemove: () -> Void
+    let onClear: () -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                primaryButtons
-                Spacer(minLength: 8)
-                bulkButtons
-                refreshButton
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    primaryButtons
-                    Spacer(minLength: 8)
-                    refreshButton
-                }
-                HStack(spacing: 8) {
-                    bulkButtons
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var primaryButtons: some View {
-        if availableUpdateCount > 0 {
-            Button(
-                waypointString("mods.update_all_count", availableUpdateCount.formatted()),
-                systemImage: "arrow.down.circle",
-                action: onUpdateAll
+        HStack(spacing: 10) {
+            Label(
+                waypointString("mods.selected_count", selectedCount.formatted()),
+                systemImage: "checkmark.square.fill"
             )
-            .buttonStyle(.glassProminent)
-            .disabled(!canStartUpdates)
-            .help(waypointString(canStartUpdates ? "mods.update_all_help" : "mods.update_unavailable_help"))
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
 
-            Button(waypointString("mods.import_button"), systemImage: "square.and.arrow.down", action: onImport)
+            Spacer(minLength: 8)
+
+            Button(waypointString("mods.selection_enable"), action: onEnable)
                 .buttonStyle(.glass)
-                .disabled(!canImport)
-                .help(waypointString("mods.local_package_description"))
-        } else {
-            Button(waypointString("mods.import_button"), systemImage: "square.and.arrow.down", action: onImport)
-                .buttonStyle(.glassProminent)
-                .disabled(!canImport)
-                .help(waypointString("mods.local_package_description"))
+                .controlSize(.small)
+                .disabled(isBusy)
+
+            Button(waypointString("mods.selection_disable"), action: onDisable)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .disabled(isBusy)
+
+            Button(waypointString("action.delete"), role: .destructive, action: onRemove)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .disabled(isBusy)
+
+            Button(waypointString("mods.selection_clear"), action: onClear)
+                .buttonStyle(.plain)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .disabled(isBusy)
         }
-    }
-
-    @ViewBuilder
-    private var bulkButtons: some View {
-        Button(waypointString("mods.enable_all"), systemImage: "checkmark.circle", action: onEnableAll)
-            .buttonStyle(.glass)
-            .disabled(!canEnableAll)
-        Button(waypointString("mods.disable_all"), systemImage: "slash.circle", action: onDisableAll)
-            .buttonStyle(.glass)
-            .disabled(!canDisableAll)
-    }
-
-    private var refreshButton: some View {
-        Button(waypointString("mods.refresh_packages"), systemImage: "arrow.clockwise", action: onRefresh)
-            .labelStyle(.iconOnly)
-            .disabled(isBusy)
-            .help(waypointString("mods.refresh_packages_help"))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.accentColor.opacity(0.10))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -380,7 +546,7 @@ private struct ProfileModsStatusBanner: View {
                     .accessibilityLabel(localStatusMessage)
             } else if !localStatusMessage.isEmpty {
                 Label(localStatusMessage, systemImage: "info.circle")
-                    .font(.callout)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -398,7 +564,7 @@ private struct ProfileModsStatusBanner: View {
                     .accessibilityLabel(updateStatusMessage)
             } else if !updateStatusMessage.isEmpty {
                 Label(updateStatusMessage, systemImage: "checkmark.circle")
-                    .font(.callout)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -411,11 +577,7 @@ private struct ProfileModsStatusBanner: View {
             }
             if modsIsLoading {
                 ProgressView(modsStatusMessage)
-            } else if !modsStatusMessage.isEmpty {
-                Label(modsStatusMessage, systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .controlSize(.small)
             }
             if let modsErrorMessage {
                 Label(
@@ -444,40 +606,152 @@ private struct ProfileModRow: View {
     let version: String
     let enabled: Bool
     let source: ProfileModSource
-    let dependencies: [String]
     let pinnedVersion: String?
     let ignoredVersion: String?
     let updateCandidate: ProfileModUpdateCandidate?
-    let loadOrderIndex: UInt64?
+    let conflictCount: Int
+    let missingDependencyCount: Int
+    let disabledDependencyCount: Int
+    let loadOrderPosition: Int?
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    let isSelected: Bool
+    let isInspected: Bool
     let profileID: String
     let profileRevision: UInt64
     let isPendingToggle: Bool
     let hasPendingModToggles: Bool
     let isRowBusy: Bool
     let isUpdating: Bool
+    let onToggleSelection: () -> Void
+    let onInspect: () -> Void
     let onSetEnabled: (Bool) -> Void
+    let onMoveUp: () -> Void
+    let onMoveDown: () -> Void
     let onSetPin: (String?) -> Void
     let onSetIgnore: (String?) -> Void
+    let onEditConfig: () -> Void
     let onUpdate: (ProfileModUpdateCandidate, String, UInt64) -> Void
     let onRemove: () -> Void
 
-    @State private var showingDetails = false
     @State private var versionEditKind: ModVersionEditKind = .pin
     @State private var showingVersionEditor = false
     @State private var versionText = ""
     @State private var showingRemoveConfirmation = false
 
-    private var sourceBadgeLabel: String {
-        switch source.kind {
-        case "local": waypointString("mods.source_badge_local")
-        case "catalog": waypointString("mods.source_badge_catalog")
-        default: waypointString("mods.source_unknown")
+    private var subtitleInfo: (text: String, isWarning: Bool) {
+        if missingDependencyCount > 0 {
+            return (waypointString("mods.subtitle_missing_deps", missingDependencyCount.formatted()), true)
         }
+        if conflictCount > 0 {
+            return (waypointString("mods.subtitle_conflicts", conflictCount.formatted()), true)
+        }
+        if disabledDependencyCount > 0 && enabled {
+            return (waypointString("mods.subtitle_disabled_deps", disabledDependencyCount.formatted()), true)
+        }
+        return (profileModSourceLabel(source), false)
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 10) {
+            // Leading checkbox strictly for multi-select
+            Button(action: onToggleSelection) {
+                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                    .font(.body)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .frame(width: 20, height: 20)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(waypointString(
+                isSelected ? "mods.deselect_row_accessibility" : "mods.select_row_accessibility",
+                packageID
+            ))
+
+            // 2-line center (tappable to open trailing inspector)
+            Button(action: onInspect) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(packageID)
+                            .font(.body.weight(.semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(enabled ? Color.primary : Color.secondary)
+                        if let loadOrderPosition {
+                            Text(verbatim: "#\(loadOrderPosition + 1)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    let info = subtitleInfo
+                    Text(info.text)
+                        .font(.caption)
+                        .foregroundStyle(info.isWarning ? Color.red : Color.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // Tabular version + tiny icon indicators + conditional Update pill
             HStack(spacing: 6) {
+                if isUpdating, let candidateVersion = updateCandidate?.candidateVersion {
+                    Label(waypointString("mods.update_progress_row", candidateVersion), systemImage: "arrow.down.circle")
+                        .font(.caption2)
+                        .foregroundStyle(Color.accentColor)
+                } else if let candidate = updateCandidate,
+                          candidate.status == .available,
+                          let candidateVersion = candidate.candidateVersion {
+                    Button {
+                        onUpdate(candidate, profileID, profileRevision)
+                    } label: {
+                        Label(waypointString("mods.update_pill"), systemImage: "arrow.down.circle.fill")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.mini)
+                    .disabled(isRowBusy || hasPendingModToggles)
+                    .help(waypointString("mods.update_exact_version_help", candidateVersion))
+                }
+
+                if conflictCount > 0 {
+                    HStack(spacing: 2) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text(conflictCount.formatted())
+                            .monospacedDigit()
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .help(waypointString("mods.subtitle_conflicts", conflictCount.formatted()))
+                }
+
+                if let pinnedVersion {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .help(waypointString("mods.pin_status", pinnedVersion))
+                }
+
+                if let ignoredVersion {
+                    Image(systemName: "bell.slash")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .help(waypointString("mods.ignore_status", ignoredVersion))
+                }
+
+                Text(verbatim: "v\(version)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            // Trailing controls: optimistic switch + ellipsis menu
+            HStack(spacing: 6) {
+                if isPendingToggle {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                }
+
                 Toggle(
                     waypointString(
                         "mods.toggle_accessibility",
@@ -487,115 +761,18 @@ private struct ProfileModRow: View {
                     isOn: Binding(get: { enabled }, set: { onSetEnabled($0) })
                 )
                 .toggleStyle(.switch)
+                .controlSize(.small)
                 .labelsHidden()
                 .disabled(isPendingToggle || isRowBusy)
 
-                if isPendingToggle {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .accessibilityHidden(true)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .center, spacing: 6) {
-                    Text(packageID)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .opacity(enabled ? 1.0 : 0.72)
-
-                    Text(verbatim: "v\(version)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background {
-                            Capsule().fill(.separator.opacity(0.18))
-                        }
-
-                    Label(sourceBadgeLabel, systemImage: source.kind == "local" ? "archivebox" : "shippingbox")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background {
-                            Capsule().fill(.separator.opacity(0.14))
-                        }
-
-                    if let pinnedVersion {
-                        Label(pinnedVersion, systemImage: "pin.fill")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background {
-                                Capsule().fill(Color.orange.opacity(0.14))
-                            }
-                    }
-
-                    if let ignoredVersion {
-                        Label(ignoredVersion, systemImage: "eye.slash")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background {
-                                Capsule().fill(.separator.opacity(0.18))
-                            }
-                    }
-                }
-
-                if isUpdating, let candidateVersion = updateCandidate?.candidateVersion {
-                    Label(waypointString("mods.update_progress_row", candidateVersion), systemImage: "arrow.down.circle")
-                        .font(.caption)
-                        .foregroundStyle(Color.accentColor)
-                } else if let candidate = updateCandidate,
-                          candidate.status == .available,
-                          let candidateVersion = candidate.candidateVersion {
-                    Button(
-                        waypointString("mods.update_to_version", candidateVersion),
-                        systemImage: "arrow.down.circle"
-                    ) {
-                        onUpdate(candidate, profileID, profileRevision)
-                    }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .disabled(isRowBusy || hasPendingModToggles)
-                    .help(waypointString("mods.update_exact_version_help", candidateVersion))
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 4) {
-                Button {
-                    showingDetails.toggle()
-                } label: {
-                    Image(systemName: "info.circle")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help(waypointString("mods.details_help"))
-                .accessibilityLabel(waypointString("mods.details_heading"))
-                .popover(isPresented: $showingDetails, arrowEdge: .trailing) {
-                    ProfileModDetailsPopover(
-                        packageID: packageID,
-                        version: version,
-                        source: source,
-                        dependencies: dependencies,
-                        pinnedVersion: pinnedVersion,
-                        ignoredVersion: ignoredVersion,
-                        loadOrderIndex: loadOrderIndex,
-                        updateCandidate: updateCandidate,
-                        profileID: profileID,
-                        profileRevision: profileRevision,
-                        isWorking: isRowBusy || hasPendingModToggles,
-                        isUpdating: isUpdating,
-                        onUpdate: onUpdate
-                    )
-                }
-
                 Menu {
+                    Button(waypointString("mods.inspect_action"), systemImage: "sidebar.right", action: onInspect)
+                    Divider()
+                    Button(waypointString("mods.move_up"), systemImage: "arrow.up", action: onMoveUp)
+                        .disabled(!canMoveUp || isRowBusy || hasPendingModToggles)
+                    Button(waypointString("mods.move_down"), systemImage: "arrow.down", action: onMoveDown)
+                        .disabled(!canMoveDown || isRowBusy || hasPendingModToggles)
+                    Divider()
                     if pinnedVersion == nil {
                         Button(waypointString("mods.pin_version"), systemImage: "pin") {
                             versionEditKind = .pin
@@ -606,20 +783,23 @@ private struct ProfileModRow: View {
                         Button(waypointString("mods.clear_pin"), systemImage: "pin.slash") { onSetPin(nil) }
                     }
                     if ignoredVersion == nil {
-                        Button(waypointString("mods.ignore_version"), systemImage: "eye.slash") {
+                        Button(waypointString("mods.ignore_version"), systemImage: "bell.slash") {
                             versionEditKind = .ignore
                             versionText = updateCandidate?.candidateVersion ?? version
                             showingVersionEditor = true
                         }
                     } else {
-                        Button(waypointString("mods.clear_ignore"), systemImage: "eye") { onSetIgnore(nil) }
+                        Button(waypointString("mods.clear_ignore"), systemImage: "bell") { onSetIgnore(nil) }
                     }
+                    Button(waypointString("mods.edit_config"), systemImage: "slider.horizontal.3", action: onEditConfig)
                     Divider()
                     Button(waypointString("mods.remove_package"), systemImage: "trash", role: .destructive) {
                         showingRemoveConfirmation = true
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis")
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .menuStyle(.button)
                 .buttonStyle(.borderless)
@@ -629,13 +809,27 @@ private struct ProfileModRow: View {
                 .disabled(isRowBusy || hasPendingModToggles)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(.background.secondary)
+                if isInspected || isSelected {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Color.accentColor.opacity(0.08))
+                }
+            }
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(.separator.opacity(0.45), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(
+                    isInspected
+                        ? AnyShapeStyle(Color.accentColor)
+                        : AnyShapeStyle(SeparatorShapeStyle.separator.opacity(0.45)),
+                    lineWidth: isInspected ? 1.5 : 1
+                )
                 .allowsHitTesting(false)
         }
         .alert(versionEditorTitle, isPresented: $showingVersionEditor) {
@@ -669,98 +863,5 @@ private struct ProfileModRow: View {
 
     private var versionEditorTitle: String {
         waypointString(versionEditKind == .pin ? "mods.version_editor_pin_title" : "mods.version_editor_ignore_title")
-    }
-}
-
-private struct ProfileModDetailsPopover: View {
-    let packageID: String
-    let version: String
-    let source: ProfileModSource
-    let dependencies: [String]
-    let pinnedVersion: String?
-    let ignoredVersion: String?
-    let loadOrderIndex: UInt64?
-    let updateCandidate: ProfileModUpdateCandidate?
-    let profileID: String
-    let profileRevision: UInt64
-    let isWorking: Bool
-    let isUpdating: Bool
-    let onUpdate: (ProfileModUpdateCandidate, String, UInt64) -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(packageID)
-                    .font(.headline)
-                    .textSelection(.enabled)
-                Text(waypointString("mods.package_version", version))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-
-                Divider()
-
-                Label(
-                    profileModSourceLabel(source),
-                    systemImage: source.kind == "local" ? "archivebox" : "shippingbox"
-                )
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-                if let sha256 = source.sha256 {
-                    Text(waypointString("mods.source_sha256", sha256))
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let orderIndex = loadOrderIndex {
-                    Text(waypointString("mods.load_order_position", (orderIndex + 1).formatted()))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(waypointString("mods.load_order_unset"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Text(dependencies.isEmpty
-                    ? waypointString("mods.dependencies_none")
-                    : waypointString("mods.dependencies", dependencies.formatted()))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let pinnedVersion {
-                    Text(waypointString("mods.pin_status", pinnedVersion))
-                        .font(.callout)
-                }
-                if let ignoredVersion {
-                    Text(waypointString("mods.ignore_status", ignoredVersion))
-                        .font(.callout)
-                }
-
-                Divider()
-
-                if let updateCandidate {
-                    ProfileModUpdateControl(
-                        candidate: updateCandidate,
-                        profileID: profileID,
-                        profileRevision: profileRevision,
-                        isWorking: isWorking,
-                        isUpdating: isUpdating,
-                        onUpdate: onUpdate
-                    )
-                } else if source.kind == "local" {
-                    Label(waypointString("mods.local_update_unavailable"), systemImage: "info.circle")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-        }
-        .frame(minWidth: 400, maxWidth: 400, maxHeight: 420)
     }
 }
