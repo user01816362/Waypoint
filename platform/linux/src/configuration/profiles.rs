@@ -17,41 +17,31 @@ enum ConfigLoadOutcome {
 }
 
 pub(super) fn refresh_workspace(ws: &ConfigWorkspace) {
+    ws.dirty.clear();
     let expected_generation = ws.profile_generation.get().wrapping_add(1);
     ws.profile_generation.set(expected_generation);
     clear_box(&ws.package_rows);
     ws.package_buttons.borrow_mut().clear();
     clear_box(&ws.editor_host);
-    ws.set_status(&gettext("Loading profile configuration…"));
+    ws.set_status(&gettext("Loading preset configuration…"));
 
     let worker_manager = ws.manager.clone();
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let outcome = load_profile_configuration(&worker_manager);
-        let _ = sender.send(outcome);
-    });
-
     let ws_for_result = ws.clone();
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(outcome) => {
-                if ws_for_result.profile_generation.get() != expected_generation {
-                    return gtk::glib::ControlFlow::Break;
-                }
-                render_loaded_workspace(&ws_for_result, outcome);
-                gtk::glib::ControlFlow::Break
+    spawn_blocking_ui(
+        move || load_profile_configuration(&worker_manager),
+        move |outcome| {
+            if ws_for_result.profile_generation.get() != expected_generation {
+                return;
             }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                if ws_for_result.profile_generation.get() == expected_generation {
-                    ws_for_result.status.set_text(&gettext(
-                        "Configuration loading stopped before returning a result.",
-                    ));
-                }
-                gtk::glib::ControlFlow::Break
-            }
-        }
-    });
+            let Some(outcome) = outcome else {
+                ws_for_result.set_status(&gettext(
+                    "The Waypoint manager stopped before returning a result.",
+                ));
+                return;
+            };
+            render_loaded_workspace(&ws_for_result, outcome);
+        },
+    );
 }
 
 fn load_profile_configuration(manager: &ManagerClient) -> ConfigLoadOutcome {
@@ -112,36 +102,36 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
         ConfigLoadOutcome::NoActiveProfile => {
             ws.profile_label.set_text(&gettext("No active preset"));
             ws.status.set_text(&gettext(
-                "Select an active profile before editing configuration.",
+                "Select an active preset before editing configuration.",
             ));
             return;
         }
         ConfigLoadOutcome::InvalidProfileList => {
-            ws.set_status(&gettext("The manager returned an invalid profile list."));
+            ws.set_status(&gettext("The manager returned an invalid preset list."));
             return;
         }
         ConfigLoadOutcome::InvalidProfileIdentity => {
-            ws.set_status(&gettext("The active profile has an invalid identity."));
+            ws.set_status(&gettext("The active preset has an invalid identity."));
             return;
         }
         ConfigLoadOutcome::InvalidProfileName => {
-            ws.set_status(&gettext("The active profile has an invalid name."));
+            ws.set_status(&gettext("The active preset has an invalid name."));
             return;
         }
         ConfigLoadOutcome::InvalidProfileRevision => {
-            ws.set_status(&gettext("The active profile has an invalid revision."));
+            ws.set_status(&gettext("The active preset has an invalid revision."));
             return;
         }
         ConfigLoadOutcome::ProfilesError(error) => {
             ws.status.set_text(&interpolate_error(
-                &gettext("Could not load profiles"),
+                &gettext("Could not load presets"),
                 &error,
             ));
             return;
         }
         ConfigLoadOutcome::PackagesError(error) => {
             ws.status.set_text(&interpolate_error(
-                &gettext("Could not load profile packages"),
+                &gettext("Could not load preset packages"),
                 &error,
             ));
             return;
@@ -150,23 +140,23 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
 
     if snapshot.get("profile_id").and_then(Value::as_str) != Some(profile_id.as_str()) {
         ws.status.set_text(&gettext(
-            "The manager returned packages for a different profile.",
+            "The manager returned packages for a different preset.",
         ));
         return;
     }
     let Some(revision) = snapshot.get("revision").and_then(Value::as_u64) else {
-        ws.set_status(&gettext("The active profile has an invalid revision."));
+        ws.set_status(&gettext("The active preset has an invalid revision."));
         return;
     };
     if revision != profile_revision {
         ws.status.set_text(&gettext(
-            "The profile changed while loading. Refresh before editing.",
+            "The preset changed while loading. Refresh before editing.",
         ));
         return;
     }
     let Some(mods) = snapshot.get("mods").and_then(Value::as_array) else {
         ws.status.set_text(&gettext(
-            "The manager returned an invalid profile package list.",
+            "The manager returned an invalid preset package list.",
         ));
         return;
     };
@@ -177,7 +167,7 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
     ));
 
     if mods.is_empty() {
-        ws.set_status(&gettext("This profile has no packages to configure."));
+        ws.set_status(&gettext("This preset has no packages to configure."));
         return;
     }
 
@@ -288,14 +278,37 @@ fn build_package_row_button(
     let profile_name = profile_name.to_owned();
     let pkg = pkg.clone();
     button.connect_clicked(move |_| {
-        select_package_button(&ws_for_click, &pkg.package_id);
-        load_package_editor(
-            &ws_for_click,
-            profile_id.clone(),
-            profile_name.clone(),
-            Rc::clone(&revision),
-            pkg.clone(),
-        );
+        if ws_for_click.selected_package.borrow().as_deref() == Some(pkg.package_id.as_str()) {
+            if ws_for_click.split_view.is_collapsed() {
+                ws_for_click.split_view.set_show_sidebar(false);
+            }
+            return;
+        }
+        let open_selected = {
+            let ws_for_open = ws_for_click.clone();
+            let profile_id = profile_id.clone();
+            let profile_name = profile_name.clone();
+            let revision = Rc::clone(&revision);
+            let pkg = pkg.clone();
+            move || {
+                if ws_for_open.split_view.is_collapsed() {
+                    ws_for_open.split_view.set_show_sidebar(false);
+                }
+                select_package_button(&ws_for_open, &pkg.package_id);
+                load_package_editor(&ws_for_open, profile_id, profile_name, revision, pkg);
+            }
+        };
+        if ws_for_click.dirty.is_dirty() {
+            confirm_discard_unsaved(
+                &ws_for_click.parent,
+                &gettext("Discard unsaved changes?"),
+                &gettext("You have unsaved configuration edits. Switch to another package?"),
+                open_selected,
+                || {},
+            );
+        } else {
+            open_selected();
+        }
     });
     button
 }

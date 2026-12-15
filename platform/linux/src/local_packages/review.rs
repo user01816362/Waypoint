@@ -55,7 +55,7 @@ pub(super) fn preview_update_review(
                 refresh_after_review_check(
                     ws_for_response,
                     gettext(
-                        "The profile changed since updates were checked. Review the refreshed list.",
+                        "The preset changed since updates were checked. Review the refreshed list.",
                     ),
                 );
                 return;
@@ -142,7 +142,7 @@ pub(super) fn preview_update_review(
             if !ws_for_response.still_targets_active_page(&profile_for_response) {
                 refresh_after_review_check(
                     ws_for_response,
-                    gettext("The active profile or page changed while reviewing updates."),
+                    gettext("The active preset or page changed while reviewing updates."),
                 );
                 return;
             }
@@ -171,7 +171,7 @@ fn present_update_confirmation(
     if !ws.still_targets_active_page(&profile) {
         refresh_after_review_check(
             ws,
-            gettext("The active profile or page changed while reviewing updates."),
+            gettext("The active preset or page changed while reviewing updates."),
         );
         return;
     }
@@ -201,7 +201,7 @@ fn present_update_confirmation(
             if !ws_for_confirm.still_targets_active_page(&profile) {
                 refresh_after_review_check(
                     ws_for_confirm,
-                    gettext("The active profile or page changed while confirmation was open."),
+                    gettext("The active preset or page changed while confirmation was open."),
                 );
                 return;
             }

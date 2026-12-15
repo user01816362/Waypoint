@@ -23,7 +23,7 @@ pub(crate) fn copy_profile_share_code(manager: &ManagerClient, profile_id: &str,
 pub(crate) fn import_profile_code(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
 ) {
@@ -41,7 +41,7 @@ pub(crate) fn import_profile_code(
 
     let prompt = Label::builder()
         .label(gettext(
-            "Paste an offline Waypoint profile share code to preview it.",
+            "Paste an offline Waypoint preset share code to preview it.",
         ))
         .wrap(true)
         .xalign(0.0)
@@ -51,7 +51,7 @@ pub(crate) fn import_profile_code(
         .hexpand(true)
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Profile share code",
+        "Preset share code",
     ))]);
     let error_label = Label::builder().wrap(true).xalign(0.0).build();
     error_label.add_css_class("error");
@@ -103,58 +103,43 @@ pub(crate) fn import_profile_code(
         button.set_sensitive(false);
         error_label.set_text("");
 
-        let worker_manager = manager.clone();
-        let worker_code = code.clone();
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = sender.send(worker_manager.request(json!({
-                "type": "preview-profile-code",
-                "code": worker_code
-            })));
-        });
-
-        let button = button.downgrade();
+        let button_weak = button.downgrade();
         let error_label = error_label.clone();
         let dialog_weak = dialog_for_preview.clone();
         let parent = parent.clone();
-        let manager = manager.clone();
+        let manager_for_review = manager.clone();
         let list = list.clone();
         let status = status.clone();
         let workspace = workspace.clone();
-        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-            match receiver.try_recv() {
-                Ok(Ok(preview)) => {
+        async_bridge::request_async(
+            &manager,
+            json!({
+                "type": "preview-profile-code",
+                "code": code
+            }),
+            move |result| match result {
+                Ok(preview) => {
                     if let Some(dialog) = dialog_weak.upgrade() {
                         dialog.close();
                     }
                     render_share_code_review(
                         &parent,
-                        &manager,
+                        &manager_for_review,
                         &list,
                         &status,
                         &workspace,
-                        code.clone(),
+                        code,
                         preview,
                     );
-                    gtk::glib::ControlFlow::Break
                 }
-                Ok(Err(error)) => {
-                    if let Some(button) = button.upgrade() {
+                Err(error) => {
+                    if let Some(button) = button_weak.upgrade() {
                         button.set_sensitive(true);
                     }
                     error_label.set_text(&error);
-                    gtk::glib::ControlFlow::Break
                 }
-                Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                Err(TryRecvError::Disconnected) => {
-                    if let Some(button) = button.upgrade() {
-                        button.set_sensitive(true);
-                    }
-                    error_label.set_text(&gettext("Share code preview stopped unexpectedly."));
-                    gtk::glib::ControlFlow::Break
-                }
-            }
-        });
+            },
+        );
     });
 
     dialog.present();
@@ -176,7 +161,7 @@ pub(crate) fn choose_bundle_packages(
         manager,
         json!({"type": "export-profile", "profile_id": id}),
         status,
-        gettext("Preparing profile export…"),
+        gettext("Preparing preset export…"),
         move |result| {
             let document = match result {
                 Ok(value) => value["archive_json"]
@@ -191,7 +176,7 @@ pub(crate) fn choose_bundle_packages(
                 .as_ref()
                 .and_then(|v| v["profile"]["mods"].as_object())
             else {
-                feedback.set_text(&gettext("Manager returned an invalid profile archive."));
+                feedback.set_text(&gettext("Manager returned an invalid preset archive."));
                 return;
             };
             let window = gtk::Window::builder()
@@ -274,9 +259,9 @@ pub(crate) fn choose_bundle_packages(
                                 "archive_path": path
                             }),
                             &feedback,
-                            gettext("Saving profile archive…"),
+                            gettext("Saving preset archive…"),
                             move |result| match result {
-                                Ok(_) => finished.set_text(&gettext("Portable profile saved.")),
+                                Ok(_) => finished.set_text(&gettext("Portable preset saved.")),
                                 Err(error) => finished.set_text(&error),
                             },
                         );
@@ -304,7 +289,7 @@ pub(crate) fn export_profile(
         &manager,
         json!({"type": "export-profile", "profile_id": profile_id}),
         &status,
-        gettext("Preparing profile export…"),
+        gettext("Preparing preset export…"),
         move |result| {
             let archive = match result {
                 Ok(value) => value
@@ -318,11 +303,11 @@ pub(crate) fn export_profile(
             };
             let Some(archive) = archive else {
                 status_for_dialog
-                    .set_text(&gettext("Manager returned an invalid profile archive."));
+                    .set_text(&gettext("Manager returned an invalid preset archive."));
                 return;
             };
             let dialog = FileDialog::builder()
-                .title(gettext("Export profile"))
+                .title(gettext("Export preset"))
                 .build();
             dialog.set_initial_name(Some(&format!(
                 "Waypoint-{}.json",
@@ -335,42 +320,35 @@ pub(crate) fn export_profile(
                 move |result| match result {
                     Ok(file) => match file.path() {
                         Some(path) => {
-                            status.set_text(&gettext("Saving profile archive…"));
-                            let (sender, receiver) = mpsc::channel();
-                            thread::spawn(move || {
-                                let result = write_user_file_atomically(&path, archive.as_bytes())
-                                    .map_err(|error| error.to_string());
-                                let _ = sender.send(result);
-                            });
-                            gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-                                match receiver.try_recv() {
-                                    Ok(Ok(())) => {
-                                        status.set_text(&gettext("Profile exported."));
-                                        gtk::glib::ControlFlow::Break
+                            status.set_text(&gettext("Saving preset archive…"));
+                            let status_for_done = status.clone();
+                            async_bridge::spawn_blocking_ui(
+                                move || {
+                                    write_user_file_atomically(&path, archive.as_bytes())
+                                        .map_err(|error| error.to_string())
+                                },
+                                move |write_result| match write_result {
+                                    Some(Ok(())) => {
+                                        status_for_done.set_text(&gettext("Preset exported."));
                                     }
-                                    Ok(Err(detail)) => {
-                                        status.set_text(&interpolate(
-                                            gettext("Could not save profile: {detail}"),
-                                            &[("detail", &detail)],
+                                    Some(Err(detail)) => status_for_done.set_text(&interpolate(
+                                        gettext("Could not save preset: {detail}"),
+                                        &[("detail", &detail)],
+                                    )),
+                                    None => {
+                                        status_for_done.set_text(&gettext(
+                                            "Preset export stopped before completion.",
                                         ));
-                                        gtk::glib::ControlFlow::Break
                                     }
-                                    Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                                    Err(TryRecvError::Disconnected) => {
-                                        status.set_text(&gettext(
-                                            "Profile archive writing stopped before completion.",
-                                        ));
-                                        gtk::glib::ControlFlow::Break
-                                    }
-                                }
-                            });
+                                },
+                            );
                         }
                         None => status.set_text(&gettext(
                             "The selected export location is not a local file.",
                         )),
                     },
                     Err(error) => status.set_text(&interpolate(
-                        gettext("Profile export canceled or failed: {detail}"),
+                        gettext("Preset export canceled or failed: {detail}"),
                         &[("detail", &error.to_string())],
                     )),
                 },
@@ -382,17 +360,17 @@ pub(crate) fn export_profile(
 pub(crate) fn import_profile(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
 ) {
     if !list.is_sensitive() {
-        status.set_text(&gettext("A profile request is already in progress."));
+        status.set_text(&gettext("A preset request is already in progress."));
         return;
     }
     set_profiles_page_busy(list, true);
     let dialog = FileDialog::builder()
-        .title(gettext("Import profile"))
+        .title(gettext("Import preset"))
         .build();
     let manager = manager.clone();
     let list = list.clone();
@@ -418,7 +396,7 @@ pub(crate) fn import_profile(
                                 &manager,
                                 json!({"type": "preview-profile-bundle", "archive_path": path}),
                                 &status,
-                                gettext("Validating profile archive…"),
+                                gettext("Validating preset archive…"),
                                 move |result| match result {
                                     Ok(preview) => {
                                         let command = json!({
@@ -445,19 +423,16 @@ pub(crate) fn import_profile(
                             );
                             return;
                         }
-                        let (sender, receiver) = mpsc::channel();
-                        thread::spawn(move || {
-                            let _ = sender.send(read_profile_archive(&path));
-                        });
-                        status.set_text(&gettext("Reading profile archive…"));
+                        status.set_text(&gettext("Reading preset archive…"));
                         let manager = manager.clone();
                         let list = list.clone();
                         let status_for_read = status.clone();
                         let workspace = workspace.clone();
                         let parent = parent_for_callback.clone();
-                        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-                            match receiver.try_recv() {
-                                Ok(Ok(archive)) => {
+                        async_bridge::spawn_blocking_ui(
+                            move || read_profile_archive(&path),
+                            move |read_result| match read_result {
+                                Some(Ok(archive)) => {
                                     show_import_review(
                                         &parent,
                                         &manager,
@@ -466,33 +441,29 @@ pub(crate) fn import_profile(
                                         &workspace,
                                         archive,
                                     );
-                                    gtk::glib::ControlFlow::Break
                                 }
-                                Ok(Err(error)) => {
+                                Some(Err(error)) => {
                                     set_profiles_page_busy(&list, false);
                                     status_for_read.set_text(&error);
-                                    gtk::glib::ControlFlow::Break
                                 }
-                                Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                                Err(TryRecvError::Disconnected) => {
+                                None => {
                                     set_profiles_page_busy(&list, false);
                                     status_for_read.set_text(&gettext(
-                                        "Profile archive reading stopped before returning a result.",
+                                        "Preset import stopped before completion.",
                                     ));
-                                    gtk::glib::ControlFlow::Break
                                 }
-                            }
-                        });
+                            },
+                        );
                     }
                     None => {
                         set_profiles_page_busy(&list, false);
-                        status.set_text(&gettext("The selected profile file is not a local file."));
+                        status.set_text(&gettext("The selected preset file is not a local file."));
                     }
                 },
                 Err(error) => {
                     set_profiles_page_busy(&list, false);
                     status.set_text(&interpolate(
-                        gettext("Profile import canceled or failed: {detail}"),
+                        gettext("Preset import canceled or failed: {detail}"),
                         &[("detail", &error.to_string())],
                     ));
                 }

@@ -65,7 +65,7 @@ fn gtk_accelerator(value: &Value) -> Option<String> {
 pub(super) fn navigation_shortcut_title(action: &str) -> String {
     match action {
         "open-library" => gettext("Library"),
-        "open-profiles" => gettext("Profiles"),
+        "open-profiles" => gettext("Presets"),
         "open-mods" => gettext("Mods"),
         "open-configuration" => gettext("Configuration"),
         "open-activity" => gettext("Diagnostics & recovery"),
@@ -122,6 +122,7 @@ pub(super) fn shortcut_key(index: u32) -> Option<&'static str> {
 pub(super) fn navigation_shortcuts_with_choices(
     settings: &Value,
     choices: &[(String, DropDown)],
+    modifiers: &BTreeMap<String, Vec<String>>,
 ) -> Value {
     let mut shortcuts = settings
         .get("shortcuts")
@@ -136,12 +137,21 @@ pub(super) fn navigation_shortcuts_with_choices(
                 .get(action)
                 .and_then(Value::as_object)
                 .cloned()
-                .unwrap_or_else(|| {
-                    json!({"modifiers": ["control", "shift"]})
-                        .as_object()
-                        .cloned()
-                        .unwrap_or_default()
-                });
+                .unwrap_or_default();
+            if let Some(action_modifiers) = modifiers.get(action) {
+                shortcut.insert(
+                    "modifiers".to_owned(),
+                    Value::Array(
+                        action_modifiers
+                            .iter()
+                            .cloned()
+                            .map(Value::String)
+                            .collect(),
+                    ),
+                );
+            } else if !shortcut.contains_key("modifiers") {
+                shortcut.insert("modifiers".to_owned(), json!(["control", "shift"]));
+            }
             shortcut.insert("key".to_owned(), Value::String(key.to_owned()));
             shortcuts.insert(action.to_string(), Value::Object(shortcut));
         } else {

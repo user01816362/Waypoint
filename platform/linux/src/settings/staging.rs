@@ -6,12 +6,13 @@ pub(crate) fn render_staged_update(
     stage_button: &Button,
     status: &Label,
     details: &TextView,
+    on_staged: &Rc<dyn Fn()>,
 ) {
     stage_button.set_sensitive(false);
     let path = response.get("path").and_then(Value::as_str);
     let tag = response.get("tag").and_then(Value::as_str);
     let size_bytes = response.get("size_bytes").and_then(Value::as_u64);
-    let size = size_bytes.map(|size| format!("{size} B"));
+    let size = size_bytes.map(async_bridge::format_bytes);
     let sha256 = response.get("sha256").and_then(Value::as_str);
     let unknown = gettext("Unknown");
     let integrity = response
@@ -97,6 +98,42 @@ pub(crate) fn render_staged_update(
     status.set_text(&gettext(
         "Update package staged and SHA-256 verified. The running app was not changed.",
     ));
+    on_staged();
+}
+
+pub(super) fn format_recovered_staged_update(response: &Value) -> Option<(String, String)> {
+    let path = response.get("path").and_then(Value::as_str)?;
+    let tag = response.get("tag").and_then(Value::as_str)?;
+    let size_bytes = response.get("size_bytes").and_then(Value::as_u64)?;
+    let sha256 = response.get("sha256").and_then(Value::as_str)?;
+    let platform_target = response.get("platform_target").and_then(Value::as_str)?;
+    let integrity = response.get("integrity_status").and_then(Value::as_str)?;
+    let signature = response.get("signature_status").and_then(Value::as_str)?;
+    if path.trim().is_empty()
+        || integrity != "sha256-verified"
+        || signature != "unsigned"
+        || sha256.trim().is_empty()
+    {
+        return None;
+    }
+    let size = async_bridge::format_bytes(size_bytes);
+    let integrity_label = gettext("SHA-256 verified");
+    let signature_label = gettext("Unsigned");
+    let details = interpolate(
+        gettext(
+            "Recovered staged package: {path}\nRelease tag: {tag}\nPlatform target: {platform_target}\nPackage size: {size}\nVerified SHA-256: {sha256}\nIntegrity: {integrity}\nPublisher signature: {signature}\n\nWaypoint verified this previously staged package offline without installing it.",
+        ),
+        &[
+            ("path", path),
+            ("tag", tag),
+            ("platform_target", platform_target),
+            ("size", &size),
+            ("sha256", sha256),
+            ("integrity", &integrity_label),
+            ("signature", &signature_label),
+        ],
+    );
+    Some((path.to_owned(), details))
 }
 
 #[expect(
@@ -115,6 +152,8 @@ pub(crate) fn request_app_update_check(
     progress: &ProgressBar,
     status: &Label,
     details: &TextView,
+    downloads: DownloadNotifier,
+    on_staged: Rc<dyn Fn()>,
     allow_automatic_staging: bool,
 ) {
     let selected_channel = update_channel_name(update_channel.selected());
@@ -144,6 +183,8 @@ pub(crate) fn request_app_update_check(
         progress,
         status,
         details,
+        downloads,
+        on_staged,
     );
 }
 
@@ -163,6 +204,8 @@ pub(crate) fn confirm_app_update_stage(
     progress: &ProgressBar,
     status: &Label,
     details: &TextView,
+    downloads: DownloadNotifier,
+    on_staged: Rc<dyn Fn()>,
 ) {
     let selected_channel = update_channel_name(update_channel.selected());
     if selected_channel != saved_channel.borrow().as_str() {
@@ -286,6 +329,8 @@ pub(crate) fn confirm_app_update_stage(
             &progress,
             &status,
             &details,
+            downloads,
+            on_staged,
         );
     });
 }

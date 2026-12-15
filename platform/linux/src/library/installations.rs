@@ -182,8 +182,7 @@ pub(super) fn parse_installations(response: &Value) -> Result<Vec<InstallationRo
             || !valid_evidence
             || !valid_identity
             || identity_evidence.iter().collect::<BTreeSet<_>>().len() != identity_evidence.len()
-            || modded_launch_available
-            || compatibility_status != "unsupported"
+            || !matches!(compatibility_status, "unsupported" | "runtime-verified")
             || standard_launch_available != standard_launch_unavailable_reason.is_none()
             || standard_launch_unavailable_reason
                 .as_deref()
@@ -228,6 +227,7 @@ pub(super) fn parse_installations(response: &Value) -> Result<Vec<InstallationRo
             present,
             standard_launch_available,
             standard_launch_unavailable_reason,
+            modded_launch_available,
         });
     }
     if selected_count > 1 {

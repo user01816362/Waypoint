@@ -7,28 +7,15 @@ pub(crate) fn add_local_packages_section(
     stack: &adw::ViewStack,
     workspace: crate::WorkspaceContext,
     open_config: crate::OpenConfigAction,
+    downloads: crate::DownloadNotifier,
 ) -> Rc<dyn Fn()> {
     let main_pane = GtkBox::new(Orientation::Vertical, 10);
     main_pane.set_hexpand(true);
     main_pane.set_vexpand(true);
 
-    // 1. Game Hero + Profile Health Bar
+    // 1. Game Hero + Preset Health & Deployment Pills
     let hero_bar = GtkBox::new(Orientation::Horizontal, 10);
     hero_bar.set_hexpand(true);
-
-    let back_content = GtkBox::new(Orientation::Horizontal, 4);
-    back_content.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
-    back_content.append(&Label::new(Some(&gettext("Library"))));
-    let back_button = Button::builder().child(&back_content).build();
-    back_button.add_css_class("flat");
-    back_button.set_valign(gtk::Align::Center);
-    let back_stack = stack.downgrade();
-    back_button.connect_clicked(move |_| {
-        if let Some(stack) = back_stack.upgrade() {
-            stack.set_visible_child_name("library");
-        }
-    });
-    hero_bar.append(&back_button);
 
     let hero_text = GtkBox::new(Orientation::Vertical, 2);
     hero_text.set_hexpand(true);
@@ -63,10 +50,30 @@ pub(crate) fn add_local_packages_section(
         .visible(false)
         .valign(gtk::Align::Center)
         .build();
-    let health_label = gettext("Profile health");
+    let health_label = gettext("Preset health");
     health_button.update_property(&[gtk::accessible::Property::Label(&health_label)]);
     health_button.set_tooltip_text(Some(&health_label));
     hero_bar.append(&health_button);
+
+    let deploy_popover = gtk::Popover::new();
+    let deploy_content = GtkBox::new(Orientation::Vertical, 8);
+    deploy_content.set_margin_top(12);
+    deploy_content.set_margin_bottom(12);
+    deploy_content.set_margin_start(14);
+    deploy_content.set_margin_end(14);
+    deploy_content.set_size_request(320, -1);
+    deploy_popover.set_child(Some(&deploy_content));
+
+    let deploy_button = gtk::MenuButton::builder()
+        .popover(&deploy_popover)
+        .visible(false)
+        .valign(gtk::Align::Center)
+        .build();
+    let deploy_label = gettext("Game-folder deployment");
+    deploy_button.update_property(&[gtk::accessible::Property::Label(&deploy_label)]);
+    deploy_button.set_tooltip_text(Some(&deploy_label));
+    hero_bar.append(&deploy_button);
+
     main_pane.append(&hero_bar);
 
     // 2. Compact Toolbar
@@ -196,7 +203,7 @@ pub(crate) fn add_local_packages_section(
         Ok(manager) => manager,
         Err(error) => {
             hero_meta.set_text(&interpolate(
-                gettext("Profile data unavailable: {detail}"),
+                gettext("Preset data unavailable: {detail}"),
                 &[("detail", &error)],
             ));
             status.set_text(&gettext("Local package management is unavailable."));
@@ -211,22 +218,31 @@ pub(crate) fn add_local_packages_section(
         window: parent.clone(),
         workspace: workspace.clone(),
         open_config,
+        downloads,
         active_profile: Rc::new(RefCell::new(None)),
         load_order: Rc::new(RefCell::new(Vec::new())),
         mods: Rc::new(RefCell::new(Vec::new())),
         file_conflicts: Rc::new(RefCell::new(Vec::new())),
         health: Rc::new(RefCell::new(HealthSnapshot::default())),
+        deployment: Rc::new(RefCell::new(DeploymentSnapshot::default())),
         selected_ids: Rc::new(RefCell::new(BTreeSet::new())),
         inspected_id: Rc::new(RefCell::new(None)),
         eligible_updates: Rc::new(RefCell::new(Vec::new())),
         rendered_rows: Rc::new(RefCell::new(Vec::new())),
+        toggle_queue: Rc::new(RefCell::new(VecDeque::new())),
+        toggle_in_flight: Rc::new(Cell::new(false)),
+        pending_cascade_reload: Rc::new(Cell::new(false)),
         busy: Rc::new(Cell::new(false)),
+        pending_reload: Rc::new(Cell::new(false)),
         load_generation: Rc::new(Cell::new(0_u64)),
         hero_title,
         hero_meta,
         health_button,
         health_popover,
         health_content,
+        deploy_button,
+        deploy_popover,
+        deploy_content,
         search,
         filter,
         sort,
@@ -249,7 +265,10 @@ pub(crate) fn add_local_packages_section(
     };
 
     let ws_for_ctx = ws.clone();
-    workspace.on_change(Rc::new(move || ws_for_ctx.refresh_hero()));
+    workspace.on_change(Rc::new(move || {
+        ws_for_ctx.refresh_hero();
+        ws_for_ctx.refresh_deployment_status();
+    }));
 
     let ws_for_search = ws.clone();
     ws.search.connect_changed(move |_| {
@@ -266,49 +285,18 @@ pub(crate) fn add_local_packages_section(
 
     let ws_for_reload = ws.clone();
     let reload_profile: Rc<dyn Fn()> = Rc::new(move || {
-        if ws_for_reload.busy.get() {
+        if ws_for_reload.is_any_busy() {
+            ws_for_reload.pending_reload.set(true);
             return;
         }
         load_active_profile(&ws_for_reload, None);
     });
 
-    let pending_navigation_refresh = Rc::new(Cell::new(false));
     let reload_for_navigation = Rc::clone(&reload_profile);
-    let pending_for_navigation = Rc::clone(&pending_navigation_refresh);
-    let busy_for_navigation = Rc::clone(&ws.busy);
     stack.connect_visible_child_name_notify(move |stack| {
-        if stack.visible_child_name().as_deref() != Some("mods") {
-            return;
-        }
-        if !busy_for_navigation.get() {
+        if stack.visible_child_name().as_deref() == Some("mods") {
             reload_for_navigation();
-            return;
         }
-        if pending_for_navigation.replace(true) {
-            return;
-        }
-        let stack = stack.downgrade();
-        let busy = Rc::clone(&busy_for_navigation);
-        let pending = Rc::clone(&pending_for_navigation);
-        let reload = Rc::downgrade(&reload_for_navigation);
-        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-            let Some(stack) = stack.upgrade() else {
-                pending.set(false);
-                return gtk::glib::ControlFlow::Break;
-            };
-            if stack.visible_child_name().as_deref() != Some("mods") {
-                pending.set(false);
-                return gtk::glib::ControlFlow::Break;
-            }
-            if busy.get() {
-                return gtk::glib::ControlFlow::Continue;
-            }
-            pending.set(false);
-            if let Some(reload) = reload.upgrade() {
-                reload();
-            }
-            gtk::glib::ControlFlow::Break
-        });
     });
 
     let ws_for_refresh = ws.clone();
@@ -371,7 +359,7 @@ pub(crate) fn add_local_packages_section(
         }
         let Some(profile) = ws_for_import.active_profile.borrow().clone() else {
             ws_for_import.status.set_text(&gettext(
-                "Create and select a profile before importing a local package.",
+                "Create and select a preset before importing a local package.",
             ));
             return;
         };

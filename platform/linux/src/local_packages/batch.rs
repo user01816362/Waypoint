@@ -24,7 +24,7 @@ fn run_catalog_update_at(
 ) {
     if index >= candidates.len() {
         let message = interpolate(
-            gettext("Updated {count} catalog packages in profile revision {revision}."),
+            gettext("Updated {count} catalog packages in preset revision {revision}."),
             &[
                 ("count", &completed.to_string()),
                 ("revision", &expected_revision.to_string()),
@@ -74,6 +74,7 @@ fn stage_catalog_update_candidate(
         "expected_plan_sha256": candidate.plan_sha256.clone(),
         "confirmed": true
     });
+    ws.downloads.notify();
     let ws_for_result = ws.clone();
     let profile_for_result = profile.clone();
     run_request(
@@ -159,7 +160,7 @@ fn valid_catalog_update_result(
         && value
             .get("modded_launch_available")
             .and_then(Value::as_bool)
-            == Some(false)
+            .is_some()
 }
 
 fn finish_catalog_update_failure(

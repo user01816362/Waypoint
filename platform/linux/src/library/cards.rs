@@ -18,11 +18,17 @@ pub(super) fn render_installations(
         }
     };
     clear_installation_rows(rows);
-    let active_game_name = installations
+    let active_info = installations
         .iter()
         .find(|installation| installation.selected && installation.present)
-        .map(|installation| installation.display_name.clone());
-    rows.workspace.set_game(active_game_name);
+        .map(|installation| crate::ActiveInstallationInfo {
+            id: installation.id.clone(),
+            game_id: installation.game_id.clone(),
+            display_name: installation.display_name.clone(),
+            provider_product_id: installation.provider_product_id.clone(),
+            standard_launch_available: installation.standard_launch_available,
+        });
+    rows.workspace.set_active_installation(active_info);
 
     if installations.is_empty() {
         rows.grid.set_visible(false);
@@ -184,7 +190,7 @@ fn build_game_card(
     if !present {
         let missing_pill = Label::new(Some(&gettext("Missing")));
         missing_pill.add_css_class("waypoint-pill");
-        missing_pill.add_css_class("dimmed");
+        missing_pill.add_css_class("warning");
         missing_pill.set_valign(gtk::Align::Center);
         title_box.append(&missing_pill);
     } else if selected {
@@ -319,8 +325,14 @@ fn build_game_card(
         let status_for_select = status.clone();
         let rows_for_select = Rc::downgrade(rows);
         let button_for_select = refresh_button.clone();
+        let installation_info = crate::ActiveInstallationInfo {
+            id: id.clone(),
+            game_id: installation.game_id.clone(),
+            display_name: display_name.clone(),
+            provider_product_id: installation.provider_product_id.clone(),
+            standard_launch_available,
+        };
         let installation_id = id;
-        let name_for_select = display_name;
         manage.connect_clicked(move |button| {
             if selected {
                 if let Some(rows) = rows_for_select.upgrade() {
@@ -337,7 +349,7 @@ fn build_game_card(
             };
             let refresh_for_render = button_for_select.clone();
             let installation_id_for_validation = installation_id.clone();
-            let game_name = name_for_select.clone();
+            let info_for_select = installation_info.clone();
             submit_command(
                 &manager_for_select,
                 json!({
@@ -355,7 +367,10 @@ fn build_game_card(
                                 && response.get("selected").and_then(Value::as_bool)
                                     == Some(true) =>
                         {
-                            rows_for_render.workspace.set_game(Some(game_name));
+                            rows_for_render.workspace.set_profile(None);
+                            rows_for_render
+                                .workspace
+                                .set_active_installation(Some(info_for_select));
                             refresh_installations(
                                 &manager_for_render,
                                 &rows_for_render,
@@ -514,6 +529,54 @@ fn build_card_overflow_button(
         menu_box.append(&set_active);
     }
 
+    if installation.present {
+        let open_folder = Button::with_label(&gettext("Open Folder"));
+        open_folder.add_css_class("flat");
+        let path_for_open = std::path::PathBuf::from(&installation.path);
+        let status_for_open = status.clone();
+        let popover_for_open = popover.downgrade();
+        open_folder.connect_clicked(move |button| {
+            if let Some(popover) = popover_for_open.upgrade() {
+                popover.popdown();
+            }
+            let Some(window) = button.root().and_downcast::<ApplicationWindow>() else {
+                return;
+            };
+            let status_err = status_for_open.clone();
+            crate::dialogs::open_local_folder(&window, &path_for_open, move |result| {
+                if let Err(detail) = result {
+                    status_err.set_text(&format_message(
+                        gettext("Could not open game folder: {detail}"),
+                        &detail,
+                    ));
+                }
+            });
+        });
+        menu_box.append(&open_folder);
+
+        let launch_options = Button::with_label(&gettext("Launch Options…"));
+        launch_options.add_css_class("flat");
+        let manager_for_opts = manager.clone();
+        let id_for_opts = installation.id.clone();
+        let name_for_opts = installation.display_name.clone();
+        let popover_for_opts = popover.downgrade();
+        launch_options.connect_clicked(move |button| {
+            if let Some(popover) = popover_for_opts.upgrade() {
+                popover.popdown();
+            }
+            let Some(window) = button.root().and_downcast::<ApplicationWindow>() else {
+                return;
+            };
+            open_launch_options_dialog(
+                &window,
+                &manager_for_opts,
+                id_for_opts.clone(),
+                name_for_opts.clone(),
+            );
+        });
+        menu_box.append(&launch_options);
+    }
+
     let remove = Button::with_label(&gettext("Remove from Library"));
     remove.add_css_class("destructive-action");
     let manager_for_remove = manager.clone();
@@ -583,15 +646,19 @@ fn build_runtime_info_button(
     let runtime_box = GtkBox::new(Orientation::Vertical, 6);
     body.append(&runtime_box);
 
-    let compatibility_note = match installation.standard_launch_unavailable_reason.as_deref() {
-        Some("multiple-steam-installations") => gettext(
-            "Unsupported for modded launch · Multiple Steam installs prevent automatic Steam handoff.",
-        ),
-        Some("launcher-route-unavailable") => {
-            gettext("Unsupported for modded launch · No verified standard launch route.")
+    let compatibility_note = if installation.modded_launch_available {
+        gettext("Runtime-verified modded launch available.")
+    } else {
+        match installation.standard_launch_unavailable_reason.as_deref() {
+            Some("multiple-steam-installations") => gettext(
+                "Unsupported for modded launch · Multiple Steam installs prevent automatic Steam handoff.",
+            ),
+            Some("launcher-route-unavailable") => {
+                gettext("Unsupported for modded launch · No verified standard launch route.")
+            }
+            Some("installation-missing") => gettext("Installation folder is missing on disk."),
+            _ => gettext("Unsupported for modded launch · Standard Steam handoff available."),
         }
-        Some("installation-missing") => gettext("Installation folder is missing on disk."),
-        _ => gettext("Unsupported for modded launch · Standard Steam handoff available."),
     };
     let identity_status = match installation.identity_status.as_str() {
         "provider-reported" => gettext("Store reported (identity not verified)"),
@@ -652,50 +719,37 @@ fn build_runtime_info_button(
         loading.add_css_class("dimmed");
         runtime_box_for_show.append(&loading);
 
-        let worker_manager = manager.clone();
-        let worker_id = installation_id.clone();
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = sender.send(worker_manager.request(json!({
-                "type": "inspect-game-runtime",
-                "installation_id": worker_id
-            })));
-        });
-
         let weak_box = runtime_box_for_show.downgrade();
         let in_flight_for_result = Rc::clone(&in_flight);
-        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-            match receiver.try_recv() {
-                Ok(result) => {
-                    in_flight_for_result.set(false);
-                    let Some(target_box) = weak_box.upgrade() else {
-                        return gtk::glib::ControlFlow::Break;
-                    };
-                    clear_box(&target_box);
-                    match result {
-                        Ok(value) => render_runtime_inspection(&target_box, &value),
-                        Err(error) => {
-                            let err_label = Label::builder()
-                                .label(format_message(
-                                    gettext("Runtime inspection failed: {detail}"),
-                                    &error,
-                                ))
-                                .wrap(true)
-                                .xalign(0.0)
-                                .build();
-                            err_label.add_css_class("error");
-                            target_box.append(&err_label);
-                        }
+        crate::async_bridge::request_async(
+            &manager,
+            json!({
+                "type": "inspect-game-runtime",
+                "installation_id": installation_id
+            }),
+            move |result| {
+                in_flight_for_result.set(false);
+                let Some(target_box) = weak_box.upgrade() else {
+                    return;
+                };
+                clear_box(&target_box);
+                match result {
+                    Ok(value) => render_runtime_inspection(&target_box, &value),
+                    Err(error) => {
+                        let err_label = Label::builder()
+                            .label(format_message(
+                                gettext("Runtime inspection failed: {detail}"),
+                                &error,
+                            ))
+                            .wrap(true)
+                            .xalign(0.0)
+                            .build();
+                        err_label.add_css_class("error");
+                        target_box.append(&err_label);
                     }
-                    gtk::glib::ControlFlow::Break
                 }
-                Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                Err(TryRecvError::Disconnected) => {
-                    in_flight_for_result.set(false);
-                    gtk::glib::ControlFlow::Break
-                }
-            }
-        });
+            },
+        );
     });
 
     let button = gtk::MenuButton::builder()
@@ -799,12 +853,12 @@ fn render_runtime_inspection(container: &GtkBox, value: &Value) {
     if let Some(primary) = inspection
         .get("primary_executable")
         .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
+        .filter(|path| !path.is_empty())
     {
         append_info_row(container, &gettext("Primary executable"), primary);
     }
     if !evidence.is_empty() {
-        append_info_row(container, &gettext("Evidence"), &evidence);
+        append_info_row(container, &gettext("Detected evidence"), &evidence);
     }
 }
 
@@ -813,14 +867,14 @@ fn append_info_row(container: &GtkBox, heading: &str, value: &str) {
     let key_label = Label::builder().label(heading).xalign(0.0).build();
     key_label.add_css_class("caption");
     key_label.add_css_class("dimmed");
-    let val_label = Label::builder()
+    let value_label = Label::builder()
         .label(value)
         .wrap(true)
         .selectable(true)
         .xalign(0.0)
         .build();
     row.append(&key_label);
-    row.append(&val_label);
+    row.append(&value_label);
     container.append(&row);
 }
 

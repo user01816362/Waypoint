@@ -133,15 +133,17 @@ fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let archive_size = crate::async_bridge::format_bytes(archive_bytes);
+    let expanded_size = crate::async_bridge::format_bytes(expanded_bytes);
     let summary = Label::builder()
         .label(interpolate(
             gettext(
-                "File: {filename}\nArchive size: {archive_bytes} bytes\nExpanded size: {expanded_bytes} bytes\nSHA-256: {sha256}\nEntries: {entry_count}",
+                "File: {filename}\nArchive size: {archive_size}\nExpanded size: {expanded_size}\nSHA-256: {sha256}\nEntries: {entry_count}",
             ),
             &[
                 ("filename", filename),
-                ("archive_bytes", &archive_bytes.to_string()),
-                ("expanded_bytes", &expanded_bytes.to_string()),
+                ("archive_size", &archive_size),
+                ("expanded_size", &expanded_size),
                 ("sha256", digest),
                 ("entry_count", &entries.len().to_string()),
             ],
@@ -169,9 +171,10 @@ fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value
         entry_text.push_str(if is_directory { "▸ " } else { "  " });
         entry_text.push_str(relative);
         if !is_directory {
+            let entry_size = crate::async_bridge::format_bytes(bytes);
             entry_text.push_str(&interpolate(
-                gettext(" · {bytes} bytes"),
-                &[("bytes", &bytes.to_string())],
+                gettext(" · {size}"),
+                &[("size", &entry_size)],
             ));
         }
         entry_text.push('\n');
@@ -232,7 +235,7 @@ fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value
     layout.append(&version);
     let disabled_note = Label::builder()
         .label(gettext(
-            "The package will be stored with this profile as disabled. No game files are changed.",
+            "The package will be stored with this preset as disabled. No game files are changed.",
         ))
         .wrap(true)
         .xalign(0.0)
@@ -302,7 +305,7 @@ fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value
         button.set_sensitive(false);
         let details = interpolate(
             gettext(
-                "Import {package_id} version {version} into profile {profile}? It will remain disabled.",
+                "Import {package_id} version {version} into preset {profile}? It will remain disabled.",
             ),
             &[
                 ("package_id", &package_id),
@@ -341,7 +344,7 @@ fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value
                     command,
                     Some(add_for_confirm),
                     ws_for_confirm.status.clone(),
-                    gettext("Storing local package and updating the profile…"),
+                    gettext("Storing local package and updating the preset…"),
                     move |response| match response {
                         Ok(result)
                             if result.get("profile_id").and_then(Value::as_str)
@@ -375,10 +378,10 @@ fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value
                                 == Some(true)
                             {
                                 gettext(
-                                    "Package stored in the profile as disabled. Temporary cleanup is pending.",
+                                    "Package stored in the preset as disabled. Temporary cleanup is pending.",
                                 )
                             } else {
-                                gettext("Package stored in the profile as disabled.")
+                                gettext("Package stored in the preset as disabled.")
                             };
                             load_active_profile(&ws_for_reload, Some(message));
                         }
@@ -387,7 +390,7 @@ fn show_package_review(ws: &ModWorkspace, profile: &ActiveProfile, review: Value
                             load_active_profile(
                                 &ws_for_reload,
                                 Some(gettext(
-                                    "Manager returned an invalid package import result. Profile refreshed.",
+                                    "Manager returned an invalid package import result. Preset refreshed.",
                                 )),
                             );
                         }

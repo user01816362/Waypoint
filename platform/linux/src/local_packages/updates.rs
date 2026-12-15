@@ -94,18 +94,7 @@ pub(super) fn update_candidate_display(
             else {
                 return (gettext("Catalog update information is invalid."), None);
             };
-            let artifact = candidate.get("artifact").and_then(|artifact| {
-                let filename = artifact.get("filename")?.as_str()?.to_owned();
-                let size_bytes = artifact.get("size_bytes")?.as_u64()?;
-                let sha256 = artifact.get("sha256")?.as_str()?.to_owned();
-                (!filename.is_empty() && size_bytes > 0 && is_sha256(&sha256)).then_some(
-                    UpdateArtifact {
-                        filename,
-                        size_bytes,
-                        sha256,
-                    },
-                )
-            });
+            let artifact = candidate.get("artifact").and_then(parse_update_artifact);
             let description = interpolate(
                 gettext(
                     "Update available: {current} → {candidate} · {dependencies} dependencies · {freshness}",
@@ -118,14 +107,16 @@ pub(super) fn update_candidate_display(
                 ],
             );
             let description = if let Some(artifact) = &artifact {
+                let size_label = crate::async_bridge::format_bytes(artifact.size_bytes);
+                let checksum = artifact.checksum_display();
                 format!(
                     "{description}\n{}",
                     interpolate(
-                        gettext("Artifact: {filename} · {size} bytes · SHA-256 {sha256}"),
+                        gettext("Artifact: {filename} · {size} · SHA-256 {sha256}"),
                         &[
                             ("filename", &artifact.filename),
-                            ("size", &artifact.size_bytes.to_string()),
-                            ("sha256", &artifact.sha256),
+                            ("size", &size_label),
+                            ("sha256", &checksum),
                         ],
                     )
                 )

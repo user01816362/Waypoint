@@ -1,5 +1,73 @@
 use super::*;
 
+#[derive(Clone)]
+struct ProfileRowEntry {
+    widget: gtk::Widget,
+    search_text: String,
+    target: ProfileTargetUi,
+}
+
+#[derive(Clone)]
+pub(crate) struct ProfilesList {
+    container: GtkBox,
+    search: Entry,
+    scope: DropDown,
+    empty_label: Label,
+    rows: Rc<RefCell<Vec<ProfileRowEntry>>>,
+}
+
+impl ProfilesList {
+    fn new(container: GtkBox, search: Entry, scope: DropDown, empty_label: Label) -> Self {
+        Self {
+            container,
+            search,
+            scope,
+            empty_label,
+            rows: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    pub(crate) fn is_sensitive(&self) -> bool {
+        self.container.is_sensitive()
+    }
+
+    pub(crate) fn set_busy(&self, busy: bool) {
+        self.container.set_sensitive(!busy);
+    }
+
+    fn clear(&self) {
+        while let Some(child) = self.container.first_child() {
+            self.container.remove(&child);
+        }
+        self.rows.borrow_mut().clear();
+        self.empty_label.set_visible(false);
+    }
+
+    fn append_row(&self, widget: gtk::Widget, search_text: String, target: ProfileTargetUi) {
+        self.container.append(&widget);
+        self.rows.borrow_mut().push(ProfileRowEntry {
+            widget,
+            search_text: search_text.to_lowercase(),
+            target,
+        });
+    }
+
+    fn apply_filter(&self, workspace: &WorkspaceContext) {
+        let query = self.search.text().trim().to_lowercase();
+        let active_game_only = self.scope.selected() == 0;
+        let active_game_id = workspace.active_game_id();
+        let active_installation_id = workspace.active_installation_id();
+        apply_profiles_filter_index(
+            &self.rows.borrow(),
+            &self.empty_label,
+            &query,
+            active_game_only,
+            active_game_id.as_deref(),
+            active_installation_id.as_deref(),
+        );
+    }
+}
+
 pub(crate) fn add_profiles_page(
     stack: &ViewStack,
     manager: Result<ManagerClient, String>,
@@ -7,31 +75,65 @@ pub(crate) fn add_profiles_page(
     workspace: WorkspaceContext,
 ) {
     let content = page_content(
-        gettext("Profiles"),
+        gettext("Presets"),
         gettext("Manage isolated mod presets for your games."),
     );
     let status = Label::builder().wrap(true).xalign(0.0).build();
     status.add_css_class("dimmed");
     status.add_css_class("caption");
-    let list = GtkBox::new(Orientation::Vertical, 8);
-    let search = Entry::builder()
-        .placeholder_text(gettext("Search profiles"))
+    let list_box = GtkBox::new(Orientation::Vertical, 8);
+    let empty_label = Label::builder()
+        .label(gettext("No presets match this filter."))
+        .xalign(0.0)
+        .wrap(true)
+        .css_classes(["dimmed"])
+        .visible(false)
         .build();
-    search.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Search profiles",
-    ))]);
+
+    let search = Entry::builder()
+        .placeholder_text(gettext("Search presets"))
+        .hexpand(true)
+        .build();
+    search.update_property(&[gtk::accessible::Property::Label(&gettext("Search presets"))]);
+    let scope_labels = [gettext("Active Game"), gettext("All Games")];
+    let scope_refs = scope_labels.iter().map(String::as_str).collect::<Vec<_>>();
+    let scope_filter = DropDown::from_strings(&scope_refs);
+    scope_filter.set_selected(0);
+    scope_filter.update_property(&[gtk::accessible::Property::Label(&gettext("Game filter"))]);
+
+    let list = ProfilesList::new(
+        list_box.clone(),
+        search.clone(),
+        scope_filter.clone(),
+        empty_label.clone(),
+    );
+
     let list_for_search = list.clone();
-    search.connect_changed(move |_| apply_profiles_filter(&list_for_search));
+    let workspace_for_search = workspace.clone();
+    search.connect_changed(move |_| list_for_search.apply_filter(&workspace_for_search));
+
+    let list_for_scope = list.clone();
+    let workspace_for_scope = workspace.clone();
+    scope_filter.connect_selected_notify(move |_| {
+        list_for_scope.apply_filter(&workspace_for_scope);
+    });
+
+    let list_for_workspace = list.clone();
+    let workspace_for_listener = workspace.clone();
+    workspace.on_change(Rc::new(move || {
+        list_for_workspace.apply_filter(&workspace_for_listener);
+    }));
+
     let create = Button::with_label(&gettext("Create"));
     create.add_css_class("suggested-action");
     create.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Create a new profile",
+        "Create a new preset",
     ))]);
     let import_code = Button::with_label(&gettext("Import Share Code…"));
     let import_file = Button::with_label(&gettext("Import File…"));
     let refresh = Button::from_icon_name("view-refresh-symbolic");
     refresh.add_css_class("flat");
-    let refresh_label = gettext("Refresh profiles");
+    let refresh_label = gettext("Refresh presets");
     refresh.set_tooltip_text(Some(&refresh_label));
     refresh.update_property(&[gtk::accessible::Property::Label(&refresh_label)]);
     let mut manager_for_initial_refresh = None;
@@ -46,7 +148,7 @@ pub(crate) fn add_profiles_page(
             create.connect_clicked(move |button| {
                 if !list_for_create.is_sensitive() {
                     status_for_create
-                        .set_text(&gettext("A profile request is already in progress."));
+                        .set_text(&gettext("A preset request is already in progress."));
                     return;
                 }
                 let Some(window) = button.root().and_downcast::<ApplicationWindow>() else {
@@ -59,7 +161,7 @@ pub(crate) fn add_profiles_page(
                 let workspace_for_submit = workspace_for_create.clone();
                 ask_profile_name(
                     &window,
-                    &gettext("Create profile"),
+                    &gettext("Create preset"),
                     "",
                     &gettext("Create"),
                     move |name| {
@@ -70,7 +172,7 @@ pub(crate) fn add_profiles_page(
                             &status,
                             &window_for_submit,
                             &workspace_for_submit,
-                            gettext("Creating profile…"),
+                            gettext("Creating preset…"),
                             None,
                         )
                     },
@@ -84,7 +186,7 @@ pub(crate) fn add_profiles_page(
             let workspace_for_code = workspace.clone();
             import_code.connect_clicked(move |_| {
                 if !list_for_code.is_sensitive() {
-                    status_for_code.set_text(&gettext("A profile request is already in progress."));
+                    status_for_code.set_text(&gettext("A preset request is already in progress."));
                     return;
                 }
                 import_profile_code(
@@ -104,7 +206,7 @@ pub(crate) fn add_profiles_page(
             import_file.connect_clicked(move |_| {
                 if !list_for_import.is_sensitive() {
                     status_for_import
-                        .set_text(&gettext("A profile request is already in progress."));
+                        .set_text(&gettext("A preset request is already in progress."));
                     return;
                 }
                 import_profile(
@@ -158,6 +260,7 @@ pub(crate) fn add_profiles_page(
             import_code.set_sensitive(false);
             import_file.set_sensitive(false);
             refresh.set_sensitive(false);
+            scope_filter.set_sensitive(false);
         }
     }
 
@@ -167,19 +270,27 @@ pub(crate) fn add_profiles_page(
     actions.append(&import_file);
     actions.append(&refresh);
     content.append(&actions);
-    content.append(&search);
+
+    let filter_bar = responsive_row();
+    filter_bar.append(&search);
+    filter_bar.append(&scope_filter);
+    content.append(&filter_bar);
     content.append(&status);
+
+    let list_wrapper = GtkBox::new(Orientation::Vertical, 8);
+    list_wrapper.append(&list_box);
+    list_wrapper.append(&empty_label);
     let profile_list = ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&list)
+        .child(&list_wrapper)
         .build();
     content.append(&profile_list);
     stack.add_titled_with_icon(
         &content,
         Some("profiles"),
-        &gettext("Profiles"),
+        &gettext("Presets"),
         "system-users-symbolic",
     );
     if let Some(manager) = manager_for_initial_refresh {
@@ -187,20 +298,20 @@ pub(crate) fn add_profiles_page(
     }
 }
 
-pub(crate) fn set_profiles_page_busy(list: &GtkBox, busy: bool) {
-    list.set_sensitive(!busy);
+pub(crate) fn set_profiles_page_busy(list: &ProfilesList, busy: bool) {
+    list.set_busy(busy);
 }
 
 pub(crate) fn refresh_profiles(
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     window: &ApplicationWindow,
     workspace: &WorkspaceContext,
     completion_status: Option<String>,
 ) {
     if !list.is_sensitive() {
-        status.set_text(&gettext("A profile request is already in progress."));
+        status.set_text(&gettext("A preset request is already in progress."));
         return;
     }
     set_profiles_page_busy(list, true);
@@ -214,7 +325,7 @@ pub(crate) fn refresh_profiles(
         &manager,
         json!({"type": "list-profiles"}),
         &status.clone(),
-        gettext("Loading profiles…"),
+        gettext("Loading presets…"),
         move |result| {
             set_profiles_page_busy(&list, false);
             let manager = manager_for_completion;
@@ -224,24 +335,19 @@ pub(crate) fn refresh_profiles(
                         .as_array()
                         .is_some_and(|profiles| profiles.is_empty()) =>
                 {
-                    while let Some(child) = list.first_child() {
-                        list.remove(&child);
-                    }
+                    list.clear();
                     workspace.set_profile(None);
-                    window.set_title(Some(&gettext("Waypoint")));
                     status.set_text(
                         &completion_status
-                            .unwrap_or_else(|| gettext("No profiles yet. Create one to begin.")),
+                            .unwrap_or_else(|| gettext("No presets yet. Create one to begin.")),
                     );
                 }
                 Ok(profiles) => {
                     let Some(profiles) = profiles.as_array() else {
-                        status.set_text(&gettext("Manager returned an invalid profile list."));
+                        status.set_text(&gettext("Manager returned an invalid preset list."));
                         return;
                     };
-                    while let Some(child) = list.first_child() {
-                        list.remove(&child);
-                    }
+                    list.clear();
                     let active_profile_name = profiles
                         .iter()
                         .find(|profile| {
@@ -253,12 +359,11 @@ pub(crate) fn refresh_profiles(
                         .and_then(|profile| profile.get("name").and_then(Value::as_str))
                         .map(str::to_owned);
                     workspace.set_profile(active_profile_name);
-                    window.set_title(Some(&gettext("Waypoint")));
                     let summary = completion_status.unwrap_or_else(|| {
                         interpolate(
                             ngettext(
-                                "{count} profile",
-                                "{count} profiles",
+                                "{count} preset",
+                                "{count} presets",
                                 plural_count(profiles.len()),
                             ),
                             &[("count", &profiles.len().to_string())],
@@ -268,15 +373,7 @@ pub(crate) fn refresh_profiles(
                     for profile in profiles {
                         append_profile_card(&manager, &list, &status, &window, &workspace, profile);
                     }
-                    let no_results = Label::builder()
-                        .label(gettext("No profiles match this search."))
-                        .xalign(0.0)
-                        .wrap(true)
-                        .build();
-                    no_results.add_css_class("dimmed");
-                    no_results.set_visible(false);
-                    list.append(&no_results);
-                    apply_profiles_filter(&list);
+                    list.apply_filter(&workspace);
                 }
                 Err(error) => status.set_text(&error),
             }
@@ -286,7 +383,7 @@ pub(crate) fn refresh_profiles(
 
 fn append_profile_card(
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     window: &ApplicationWindow,
     workspace: &WorkspaceContext,
@@ -301,7 +398,7 @@ fn append_profile_card(
         .get("name")
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .unwrap_or_else(|| gettext("Unnamed profile"));
+        .unwrap_or_else(|| gettext("Unnamed preset"));
     let revision = profile
         .get("revision")
         .and_then(Value::as_u64)
@@ -328,7 +425,6 @@ fn append_profile_card(
     if is_active {
         row.add_css_class("waypoint-card-active");
     }
-    row.set_tooltip_text(Some(&name));
 
     let info_box = GtkBox::new(Orientation::Vertical, 4);
     info_box.set_hexpand(true);
@@ -376,7 +472,7 @@ fn append_profile_card(
     if !is_active {
         let use_btn = Button::with_label(&gettext("Use"));
         use_btn.add_css_class("suggested-action");
-        let select_accessible = interpolate(gettext("Use profile: {name}"), &[("name", &name)]);
+        let select_accessible = interpolate(gettext("Use preset: {name}"), &[("name", &name)]);
         use_btn.update_property(&[gtk::accessible::Property::Label(&select_accessible)]);
         let manager_for_select = manager.clone();
         let list_for_select = list.clone();
@@ -392,7 +488,7 @@ fn append_profile_card(
                 &status_for_select,
                 &window_for_select,
                 &workspace_for_select,
-                gettext("Selecting profile…"),
+                gettext("Selecting preset…"),
                 None,
             );
         });
@@ -468,7 +564,7 @@ fn append_profile_card(
             let source_id = profile_id.clone();
             ask_profile_name(
                 &window,
-                &gettext("Duplicate profile"),
+                &gettext("Duplicate preset"),
                 &interpolate(gettext("{name} Copy"), &[("name", &profile_name)]),
                 &gettext("Duplicate"),
                 move |new_name| {
@@ -479,7 +575,7 @@ fn append_profile_card(
                         &status,
                         &window_for_submit,
                         &workspace,
-                        gettext("Duplicating profile…"),
+                        gettext("Duplicating preset…"),
                         None,
                     );
                 },
@@ -570,7 +666,7 @@ fn append_profile_card(
             let id = profile_id.clone();
             ask_profile_name(
                 &window,
-                &gettext("Rename profile"),
+                &gettext("Rename preset"),
                 &old_name,
                 &gettext("Save"),
                 move |new_name| {
@@ -586,7 +682,7 @@ fn append_profile_card(
                         &status,
                         &window_for_submit,
                         &workspace,
-                        gettext("Saving profile name…"),
+                        gettext("Saving preset name…"),
                         None,
                     );
                 },
@@ -698,8 +794,8 @@ fn append_profile_card(
             confirm_action(
                 &window,
                 &confirmation_title,
-                &gettext("This removes the profile from Waypoint. Export it first if needed."),
-                &gettext("Delete profile"),
+                &gettext("This removes the preset from Waypoint. Export it first if needed."),
+                &gettext("Delete preset"),
                 move || {
                     submit_profile_change(
                         &manager,
@@ -713,7 +809,7 @@ fn append_profile_card(
                         &status,
                         &window_for_confirm,
                         &workspace,
-                        gettext("Deleting profile…"),
+                        gettext("Deleting preset…"),
                         None,
                     );
                 },
@@ -748,79 +844,84 @@ fn append_profile_card(
     action_menu.set_tooltip_text(Some(&action_menu_accessible_name));
     controls.append(&action_menu);
     row.append(&controls);
-    list.append(&row);
+
+    let search_text = format!("{name} {target_label}");
+    list.append_row(row.upcast(), search_text, target);
 }
 
-fn find_profiles_search_query(list: &GtkBox) -> String {
-    let mut ancestor = list.parent();
-    while let Some(widget) = ancestor {
-        if let Ok(content) = widget.clone().downcast::<GtkBox>() {
-            let mut child = content.first_child();
-            while let Some(item) = child {
-                child = item.next_sibling();
-                if let Ok(entry) = item.downcast::<Entry>() {
-                    return entry.text().to_string();
-                }
-            }
-        }
-        ancestor = widget.parent();
-    }
-    String::new()
-}
-
-fn apply_profiles_filter(list: &GtkBox) {
-    let query = find_profiles_search_query(list).trim().to_lowercase();
-
+fn apply_profiles_filter_index(
+    rows: &[ProfileRowEntry],
+    empty_label: &Label,
+    query: &str,
+    active_game_only: bool,
+    active_game_id: Option<&str>,
+    active_installation_id: Option<&str>,
+) {
     let mut visible_count = 0_usize;
-    let mut child = list.first_child();
-    while let Some(widget) = child {
-        child = widget.next_sibling();
-        if let Ok(row) = widget.clone().downcast::<adw::WrapBox>() {
-            let name = widget.tooltip_text().unwrap_or_default().to_string();
-            let matches = query.is_empty() || name.to_lowercase().contains(&query);
-            row.set_visible(matches);
-            if matches {
-                visible_count += 1;
+    let has_active_context = active_game_id.is_some() || active_installation_id.is_some();
+    for entry in rows {
+        let matches_query = query.is_empty() || entry.search_text.contains(query);
+        let matches_scope = if !active_game_only || !has_active_context {
+            true
+        } else {
+            match &entry.target {
+                ProfileTargetUi::Game { game_id } => {
+                    active_game_id.is_some_and(|active| active == game_id)
+                }
+                ProfileTargetUi::Installation { installation_id } => {
+                    active_installation_id.is_some_and(|active| active == installation_id)
+                }
+                ProfileTargetUi::Unassigned => false,
             }
-        } else if let Ok(message) = widget.downcast::<Label>() {
-            message.set_visible(!query.is_empty() && visible_count == 0);
+        };
+        let visible = matches_query && matches_scope;
+        entry.widget.set_visible(visible);
+        if visible {
+            visible_count += 1;
         }
     }
+    empty_label.set_visible(!rows.is_empty() && visible_count == 0);
 }
 
 #[cfg(test)]
 pub(crate) fn assert_profiles_filter_hides_non_matching_wrap_box_rows() {
-    let content = GtkBox::new(Orientation::Vertical, 8);
-    let search = Entry::new();
-    let list = GtkBox::new(Orientation::Vertical, 8);
-    let scrolled = ScrolledWindow::builder().child(&list).build();
-    content.append(&search);
-    content.append(&scrolled);
-
     let alpha = responsive_row();
-    alpha.set_tooltip_text(Some("Alpha Profile"));
     let beta = responsive_row();
-    beta.set_tooltip_text(Some("Beta Profile"));
     let empty = Label::new(Some("none"));
     empty.set_visible(false);
-    list.append(&alpha);
-    list.append(&beta);
-    list.append(&empty);
+    let rows = vec![
+        ProfileRowEntry {
+            widget: alpha.clone().upcast(),
+            search_text: "alpha preset".to_owned(),
+            target: ProfileTargetUi::Game {
+                game_id: "game-a".to_owned(),
+            },
+        },
+        ProfileRowEntry {
+            widget: beta.clone().upcast(),
+            search_text: "beta preset".to_owned(),
+            target: ProfileTargetUi::Game {
+                game_id: "game-b".to_owned(),
+            },
+        },
+    ];
 
-    search.set_text("alpha");
-    apply_profiles_filter(&list);
+    apply_profiles_filter_index(&rows, &empty, "alpha", false, None, None);
     assert!(alpha.is_visible());
     assert!(!beta.is_visible());
     assert!(!empty.is_visible());
 
-    search.set_text("gamma");
-    apply_profiles_filter(&list);
+    apply_profiles_filter_index(&rows, &empty, "gamma", false, None, None);
     assert!(!alpha.is_visible());
     assert!(!beta.is_visible());
     assert!(empty.is_visible());
 
-    search.set_text("");
-    apply_profiles_filter(&list);
+    apply_profiles_filter_index(&rows, &empty, "", true, Some("game-a"), None);
+    assert!(alpha.is_visible());
+    assert!(!beta.is_visible());
+    assert!(!empty.is_visible());
+
+    apply_profiles_filter_index(&rows, &empty, "", false, Some("game-a"), None);
     assert!(alpha.is_visible());
     assert!(beta.is_visible());
     assert!(!empty.is_visible());

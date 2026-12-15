@@ -38,6 +38,8 @@ pub(crate) fn start_app_update_request(
     progress: &ProgressBar,
     status: &Label,
     details: &TextView,
+    downloads: DownloadNotifier,
+    on_staged: Rc<dyn Fn()>,
 ) {
     let is_stage = matches!(kind, AppUpdateRequestKind::Stage);
     status.set_text(&if is_stage {
@@ -49,15 +51,26 @@ pub(crate) fn start_app_update_request(
     stage_button.set_sensitive(false);
     progress.set_fraction(0.0);
     progress.set_visible(true);
-    if !is_stage {
+    if is_stage {
+        downloads.notify();
+    } else {
         *current_update.borrow_mut() = None;
         details.buffer().set_text("");
     }
 
-    let manager_for_worker = manager.clone();
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(manager_for_worker.request(command));
+    let in_flight = Rc::new(Cell::new(true));
+    let pulse_active = Rc::clone(&in_flight);
+    let progress_for_pulse = progress.downgrade();
+    gtk::glib::timeout_add_local(Duration::from_millis(120), move || {
+        if !pulse_active.get() {
+            return gtk::glib::ControlFlow::Break;
+        }
+        if let Some(progress) = progress_for_pulse.upgrade() {
+            progress.pulse();
+            gtk::glib::ControlFlow::Continue
+        } else {
+            gtk::glib::ControlFlow::Break
+        }
     });
 
     let current_update = Rc::clone(&current_update);
@@ -67,67 +80,54 @@ pub(crate) fn start_app_update_request(
     let progress = progress.clone();
     let status = status.clone();
     let details = details.clone();
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(Ok(response)) => {
-                progress.set_visible(false);
-                progress.set_fraction(0.0);
-                check_button.set_sensitive(true);
-                match kind {
-                    AppUpdateRequestKind::Check {
-                        expected_channel,
-                        allow_automatic_staging,
-                    } => render_app_update_check(
-                        &manager_for_render,
-                        &response,
-                        expected_channel,
-                        allow_automatic_staging,
-                        &current_update,
-                        &saved_auto_download,
-                        &check_button,
-                        &stage_button,
-                        &progress,
-                        &status,
-                        &details,
-                    ),
-                    AppUpdateRequestKind::Stage => render_staged_update(
-                        &response,
-                        &current_update,
-                        &stage_button,
-                        &status,
-                        &details,
-                    ),
-                }
-                gtk::glib::ControlFlow::Break
-            }
-            Ok(Err(error)) => {
-                progress.set_visible(false);
-                progress.set_fraction(0.0);
-                check_button.set_sensitive(true);
+    async_bridge::request_async(manager, command, move |result| {
+        in_flight.set(false);
+        progress.set_visible(false);
+        progress.set_fraction(0.0);
+        check_button.set_sensitive(true);
+        match result {
+            Ok(response) => match kind {
+                AppUpdateRequestKind::Check {
+                    expected_channel,
+                    allow_automatic_staging,
+                } => render_app_update_check(
+                    &manager_for_render,
+                    &response,
+                    expected_channel,
+                    allow_automatic_staging,
+                    &current_update,
+                    &saved_auto_download,
+                    &check_button,
+                    &stage_button,
+                    &progress,
+                    &status,
+                    &details,
+                    downloads,
+                    on_staged,
+                ),
+                AppUpdateRequestKind::Stage => render_staged_update(
+                    &response,
+                    &current_update,
+                    &stage_button,
+                    &status,
+                    &details,
+                    &on_staged,
+                ),
+            },
+            Err(error) => {
                 stage_button.set_sensitive(current_update.borrow().is_some());
                 status.set_text(&interpolate(
                     if is_stage {
-                        gettext("Could not stage the app update: {detail}. Check for updates or retry.")
+                        gettext(
+                            "Could not stage the app update: {detail}. Check for updates or retry.",
+                        )
                     } else {
-                        gettext("Could not check for app updates: {detail}. Check your connection or retry.")
+                        gettext(
+                            "Could not check for app updates: {detail}. Check your connection or retry.",
+                        )
                     },
                     &[("detail", &error)],
                 ));
-                gtk::glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => {
-                progress.pulse();
-                gtk::glib::ControlFlow::Continue
-            }
-            Err(TryRecvError::Disconnected) => {
-                progress.set_visible(false);
-                progress.set_fraction(0.0);
-                check_button.set_sensitive(true);
-                stage_button.set_sensitive(current_update.borrow().is_some());
-                status.set_text(&gettext(
-                    "The app update operation stopped before returning a result.",
-                ));
-                gtk::glib::ControlFlow::Break
             }
         }
     });
@@ -149,6 +149,8 @@ fn render_app_update_check(
     progress: &ProgressBar,
     status: &Label,
     details: &TextView,
+    downloads: DownloadNotifier,
+    on_staged: Rc<dyn Fn()>,
 ) {
     match response.get("status").and_then(Value::as_str) {
         Some("up-to-date") => {
@@ -246,6 +248,8 @@ fn render_app_update_check(
                         progress,
                         status,
                         details,
+                        downloads,
+                        on_staged,
                     );
                 } else if *saved_auto_download.borrow() {
                     status.set_text(&gettext(
@@ -306,7 +310,7 @@ pub(crate) fn format_available_update(update: &Value) -> String {
     let size = asset
         .and_then(|asset| asset.get("size_bytes"))
         .and_then(Value::as_u64)
-        .map(|size| format!("{size} B"))
+        .map(async_bridge::format_bytes)
         .unwrap_or_else(|| gettext("Unavailable"));
     let expected_sha256 = asset
         .and_then(|asset| asset.get("sha256"))

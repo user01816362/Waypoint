@@ -12,12 +12,12 @@ pub(crate) fn change_profile_scope(
     revision: u64,
     current_target: &ProfileTargetUi,
     current_target_display_name: Option<&str>,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
 ) {
     if !list.is_sensitive() {
-        status.set_text(&gettext("A profile request is already in progress."));
+        status.set_text(&gettext("A preset request is already in progress."));
         return;
     }
     set_profiles_page_busy(list, true);
@@ -134,16 +134,16 @@ pub(crate) fn confirm_profile_scope_change(
     current_target_display_name: Option<&str>,
     target: ProfileTargetUi,
     target_display_name: Option<&str>,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
 ) {
     if !list.is_sensitive() {
-        status.set_text(&gettext("A profile request is already in progress."));
+        status.set_text(&gettext("A preset request is already in progress."));
         return;
     }
     if &target == current_target {
-        status.set_text(&gettext("This profile already has the selected scope."));
+        status.set_text(&gettext("This preset already has the selected scope."));
         return;
     }
 
@@ -155,11 +155,11 @@ pub(crate) fn confirm_profile_scope_change(
     );
     let detail = interpolate(
         gettext(
-            "This changes which installation owns the profile. Its data stays intact, and it is not copied. Move from {old_scope} to {new_scope}?",
+            "This changes which installation owns the preset. Its data stays intact, and it is not copied. Move from {old_scope} to {new_scope}?",
         ),
         &[("old_scope", &old_scope), ("new_scope", &new_scope)],
     );
-    let action = gettext("Move profile");
+    let action = gettext("Move preset");
     let manager_for_submit = manager.clone();
     let list_for_submit = list.clone();
     let status_for_submit = status.clone();
@@ -180,7 +180,7 @@ pub(crate) fn confirm_profile_scope_change(
             &status_for_submit,
             &parent_for_submit,
             &workspace_for_submit,
-            gettext("Changing profile scope…"),
+            gettext("Changing preset scope…"),
             None,
         );
     });
@@ -193,7 +193,7 @@ pub(crate) fn confirm_profile_scope_change(
 pub(crate) fn submit_profile_change(
     manager: &ManagerClient,
     command: Value,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     window: &ApplicationWindow,
     workspace: &WorkspaceContext,
@@ -201,7 +201,7 @@ pub(crate) fn submit_profile_change(
     success_message: Option<String>,
 ) {
     if !list.is_sensitive() {
-        status.set_text(&gettext("A profile request is already in progress."));
+        status.set_text(&gettext("A preset request is already in progress."));
         return;
     }
     set_profiles_page_busy(list, true);

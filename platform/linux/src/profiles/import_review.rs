@@ -3,7 +3,7 @@ use super::*;
 pub(crate) fn show_import_review(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
     archive: String,
@@ -23,7 +23,7 @@ pub(crate) fn show_import_review(
             "archive_json": archive
         }),
         &status,
-        gettext("Validating profile archive…"),
+        gettext("Validating preset archive…"),
         move |result| match result {
             Ok(preview) => render_import_review(
                 &parent,
@@ -45,7 +45,7 @@ pub(crate) fn show_import_review(
 pub(crate) fn render_share_code_review(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
     code: String,
@@ -61,7 +61,7 @@ pub(crate) fn render_share_code_review(
         .or_else(|| preview.get("profile_name"))
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .unwrap_or_else(|| gettext("Unnamed profile"));
+        .unwrap_or_else(|| gettext("Unnamed preset"));
     let mod_count = preview
         .get("mod_count")
         .and_then(Value::as_u64)
@@ -152,7 +152,7 @@ pub(crate) fn render_share_code_review(
         let collision_note = Label::builder()
             .label(interpolate(
                 gettext(
-                    "Profile ID {id} already exists (rev {revision}). Keep both or replace existing.",
+                    "Preset ID {id} already exists (rev {revision}). Keep both or replace existing.",
                 ),
                 &[("id", &profile_id), ("revision", &rev_text)],
             ))
@@ -251,9 +251,7 @@ pub(crate) fn render_share_code_review(
             let target = target.clone();
             let revision_text = revision.to_string();
             let confirmation = interpolate(
-                gettext(
-                    "Replace the existing profile at revision {revision} with this share code?",
-                ),
+                gettext("Replace the existing preset at revision {revision} with this share code?"),
                 &[("revision", &revision_text)],
             );
             confirm_action_with_cancel(
@@ -289,7 +287,7 @@ pub(crate) fn render_share_code_review(
 pub(crate) fn render_import_review(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
     archive: Value,
@@ -305,7 +303,7 @@ pub(crate) fn render_import_review(
         .get("name")
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .unwrap_or_else(|| gettext("Unnamed profile"));
+        .unwrap_or_else(|| gettext("Unnamed preset"));
     let mod_count = preview
         .get("mod_count")
         .and_then(Value::as_u64)
@@ -329,8 +327,8 @@ pub(crate) fn render_import_review(
     let detail = if let Some(revision) = existing_revision {
         interpolate(
             ngettext(
-                "{name} · {count} mod entry. Profile ID {id} already exists at revision {revision}. Choose whether to replace it or keep both.",
-                "{name} · {count} mod entries. Profile ID {id} already exists at revision {revision}. Choose whether to replace it or keep both.",
+                "{name} · {count} mod entry. Preset ID {id} already exists at revision {revision}. Choose whether to replace it or keep both.",
+                "{name} · {count} mod entries. Preset ID {id} already exists at revision {revision}. Choose whether to replace it or keep both.",
                 plural_count_u64(mod_count),
             ),
             &[
@@ -350,7 +348,7 @@ pub(crate) fn render_import_review(
             &[("name", &name), ("count", &mod_count.to_string())],
         )
     };
-    let heading = gettext("Review profile import");
+    let heading = gettext("Review preset import");
     let window = gtk::Window::builder()
         .title(heading)
         .transient_for(parent)
@@ -394,7 +392,7 @@ pub(crate) fn render_import_review(
         .xalign(0.0)
         .build();
     let archive_heading = Label::builder()
-        .label(gettext("Validated profile archive"))
+        .label(gettext("Validated preset archive"))
         .xalign(0.0)
         .build();
     archive_heading.add_css_class("heading");
@@ -403,7 +401,7 @@ pub(crate) fn render_import_review(
     archive_text.set_monospace(true);
     archive_text.set_wrap_mode(gtk::WrapMode::WordChar);
     archive_text.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Validated profile archive contents",
+        "Validated preset archive contents",
     ))]);
     let raw = preview
         .get("archive_json")
@@ -415,7 +413,15 @@ pub(crate) fn render_import_review(
         .and_then(|value| serde_json::to_string_pretty(&value).ok())
         .unwrap_or_else(|| raw.to_owned());
     if let Some(packages) = preview.get("packages") {
-        let contents = json!({"packages": packages, "total_bytes": preview["total_bytes"]});
+        let total_size = preview
+            .get("total_bytes")
+            .and_then(Value::as_u64)
+            .map(async_bridge::format_bytes)
+            .unwrap_or_else(|| gettext("Unknown"));
+        let contents = json!({
+            "packages": packages,
+            "total_size": total_size
+        });
         formatted_archive = format!(
             "{}\n{}\n{}",
             gettext("Only import packages from a source you trust."),
@@ -523,7 +529,7 @@ pub(crate) fn render_import_review(
             let revision_text = revision.to_string();
             let confirmation = interpolate(
                 gettext(
-                    "Replace the existing profile at revision {revision} with this inspected archive?",
+                    "Replace the existing preset at revision {revision} with this inspected archive?",
                 ),
                 &[("revision", &revision_text)],
             );
@@ -563,24 +569,24 @@ pub(crate) fn render_import_review(
 
 pub(crate) fn read_profile_archive(path: &std::path::Path) -> Result<String, String> {
     let metadata =
-        fs::metadata(path).map_err(|_| gettext("Could not read the selected profile file."))?;
+        fs::metadata(path).map_err(|_| gettext("Could not read the selected preset file."))?;
     if !metadata.is_file() || metadata.len() > MAX_PROFILE_ARCHIVE_BYTES {
         return Err(gettext(
-            "Choose a regular profile archive no larger than 8 MiB.",
+            "Choose a regular preset archive no larger than 8 MiB.",
         ));
     }
     let file =
-        fs::File::open(path).map_err(|_| gettext("Could not read the selected profile file."))?;
+        fs::File::open(path).map_err(|_| gettext("Could not read the selected preset file."))?;
     let mut bytes = Vec::with_capacity(MAX_PROFILE_ARCHIVE_BYTES as usize + 1);
     file.take(MAX_PROFILE_ARCHIVE_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| gettext("Could not read the selected profile file."))?;
+        .map_err(|_| gettext("Could not read the selected preset file."))?;
     if bytes.len() as u64 > MAX_PROFILE_ARCHIVE_BYTES {
         return Err(gettext(
-            "Choose a regular profile archive no larger than 8 MiB.",
+            "Choose a regular preset archive no larger than 8 MiB.",
         ));
     }
-    String::from_utf8(bytes).map_err(|_| gettext("Could not read the selected profile file."))
+    String::from_utf8(bytes).map_err(|_| gettext("Could not read the selected preset file."))
 }
 
 #[expect(
@@ -590,7 +596,7 @@ pub(crate) fn read_profile_archive(path: &std::path::Path) -> Result<String, Str
 fn commit_profile_import(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
     review_window: &gtk::Window,
@@ -618,10 +624,10 @@ fn commit_profile_import(
         &manager,
         archive,
         &status,
-        gettext("Importing profile…"),
+        gettext("Importing preset…"),
         move |result| match result {
             Ok(_) => {
-                let message = gettext("Profile import completed.");
+                let message = gettext("Preset import completed.");
                 status_for_completion.set_text(&message);
                 review_window.close();
                 set_profiles_page_busy(&list, false);
@@ -638,7 +644,7 @@ fn commit_profile_import(
                 set_profiles_page_busy(&list, false);
                 actions.set_sensitive(true);
                 let message = interpolate(
-                    gettext("Profile import failed: {detail}"),
+                    gettext("Preset import failed: {detail}"),
                     &[("detail", &error)],
                 );
                 result_status.set_text(&message);

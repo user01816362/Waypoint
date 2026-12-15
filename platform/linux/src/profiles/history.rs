@@ -7,7 +7,7 @@ use super::*;
 pub(crate) fn show_profile_history(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     profile_id: &str,
     profile_name: &str,
     current_revision: u64,
@@ -27,7 +27,7 @@ pub(crate) fn show_profile_history(
         &manager,
         json!({"type": "list-profile-history", "profile_id": profile_id}),
         &status,
-        gettext("Loading profile history…"),
+        gettext("Loading preset history…"),
         move |result| match result {
             Ok(history) => render_profile_history(
                 &parent,
@@ -52,7 +52,7 @@ pub(crate) fn show_profile_history(
 fn render_profile_history(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
-    list: &GtkBox,
+    list: &ProfilesList,
     profile_id: &str,
     profile_name: &str,
     current_revision: u64,
@@ -146,10 +146,10 @@ fn render_profile_history(
                                 "confirmed": true
                             }),
                             &status,
-                            gettext("Restoring profile revision…"),
+                            gettext("Restoring preset revision…"),
                             move |result| match result {
                                 Ok(_) => {
-                                    let message = gettext("Profile restored.");
+                                    let message = gettext("Preset restored.");
                                     status_for_completion.set_text(&message);
                                     window_for_completion.close();
                                     set_profiles_page_busy(&list_for_completion, false);

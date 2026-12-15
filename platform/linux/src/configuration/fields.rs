@@ -12,6 +12,7 @@ pub(super) fn reload_profile_configuration(
     original: Rc<RefCell<String>>,
     expected_revision: Rc<Cell<u64>>,
     saving: Rc<Cell<bool>>,
+    dirty: ConfigDirtyState,
     status: Label,
     state_label: gtk::glib::WeakRef<Label>,
     reset_button: gtk::glib::WeakRef<Button>,
@@ -31,30 +32,16 @@ pub(super) fn reload_profile_configuration(
     if let Some(button) = reload_button.upgrade() {
         button.set_sensitive(false);
     }
-    status.set_text(&gettext("Reloading saved profile JSON…"));
+    status.set_text(&gettext("Reloading saved preset JSON…"));
 
     let command = json!({
         "type": "list-profile-mods",
         "profile_id": profile_id,
     });
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(manager.request(command));
-    });
-    gtk::glib::timeout_add_local(Duration::from_millis(80), {
-        let status = status.clone();
-        let saving = Rc::clone(&saving);
-        let profile_id = profile_id.clone();
-        let package_id = package_id.clone();
-        let original = Rc::clone(&original);
-        let expected_revision = Rc::clone(&expected_revision);
-        let editor_buffer = editor_buffer.clone();
-        let state_label = state_label.clone();
-        let reset_button = reset_button.clone();
-        let save_button = save_button.clone();
-        let reload_button = reload_button.clone();
-        move || match receiver.try_recv() {
-            Ok(Ok(response)) => {
+    request_async(&manager, command, move |response| {
+        saving.set(false);
+        match response {
+            Ok(response) => {
                 let result = (|| {
                     if response.get("profile_id").and_then(Value::as_str)
                         != Some(profile_id.as_str())
@@ -74,16 +61,16 @@ pub(super) fn reload_profile_configuration(
                     }
                     Some((revision, has_override, config_json.to_owned()))
                 })();
-                saving.set(false);
                 if let Some((revision, has_override, config_json)) = result {
+                    *original.borrow_mut() = config_json.clone();
                     editor_buffer.set_text(&config_json);
-                    *original.borrow_mut() = config_json;
+                    dirty.clear();
                     expected_revision.set(revision);
                     if let Some(label) = state_label.upgrade() {
                         label.set_text(&if has_override {
-                            gettext("Profile override saved")
+                            gettext("Preset override saved")
                         } else {
-                            gettext("No profile override")
+                            gettext("No preset override")
                         });
                     }
                     if let Some(button) = reset_button.upgrade() {
@@ -91,79 +78,34 @@ pub(super) fn reload_profile_configuration(
                         button.set_sensitive(true);
                     }
                     status.set_text(&gettext(
-                        "Saved JSON reloaded from the current profile revision.",
+                        "Saved JSON reloaded from the current preset revision.",
                     ));
                 } else {
                     status.set_text(&gettext(
-                        "The current profile JSON could not be loaded. Your draft is still available.",
+                        "The current preset JSON could not be loaded. Your draft is still available.",
                     ));
                     if let Some(button) = reset_button.upgrade() {
                         button.set_sensitive(true);
                     }
                 }
-                if let Some(button) = save_button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                if let Some(button) = reload_button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                gtk::glib::ControlFlow::Break
             }
-            Ok(Err(error)) => {
-                saving.set(false);
+            Err(error) => {
                 if let Some(button) = reset_button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                if let Some(button) = save_button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                if let Some(button) = reload_button.upgrade() {
                     button.set_sensitive(true);
                 }
                 status.set_text(&interpolate_error(
-                    &gettext("Could not reload profile JSON"),
+                    &gettext("Could not reload preset JSON"),
                     &error,
                 ));
-                gtk::glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                saving.set(false);
-                if let Some(button) = reset_button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                if let Some(button) = save_button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                if let Some(button) = reload_button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                status.set_text(&gettext("Profile JSON reload worker stopped unexpectedly."));
-                gtk::glib::ControlFlow::Break
             }
         }
+        if let Some(button) = save_button.upgrade() {
+            button.set_sensitive(true);
+        }
+        if let Some(button) = reload_button.upgrade() {
+            button.set_sensitive(true);
+        }
     });
-}
-
-pub(super) fn confirmation_dialog(
-    title: &str,
-    detail: &str,
-    close_response: &str,
-    responses: &[(&str, String)],
-) -> AlertDialog {
-    let cancel = responses
-        .iter()
-        .position(|(id, _)| *id == close_response)
-        .unwrap_or(0) as i32;
-    let labels: Vec<&str> = responses.iter().map(|(_, label)| label.as_str()).collect();
-    let dialog = AlertDialog::builder()
-        .message(title)
-        .detail(detail)
-        .cancel_button(cancel)
-        .default_button(cancel)
-        .build();
-    dialog.set_buttons(&labels);
-    dialog
 }
 
 pub(super) fn interpolate_profile(template: &str, name: &str) -> String {
@@ -201,53 +143,34 @@ pub(super) fn edit_fields(
     fields_button.set_sensitive(false);
     status.set_text(&gettext("Loading configuration fields…"));
 
-    let worker_manager = manager.clone();
-    let worker_draft = draft.clone();
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(
-            worker_manager.request(json!({"type": "config-fields", "config_json": worker_draft})),
-        );
-    });
-
     let parent_weak = parent.downgrade();
-    let manager = manager.clone();
+    let manager_for_dialog = manager.clone();
     let buffer = buffer.clone();
     let status = status.clone();
     let fields_button = fields_button.downgrade();
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(result) => {
-                saving.set(false);
-                if let Some(button) = fields_button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                let Ok(response) = result else {
-                    status.set_text(&error);
-                    return gtk::glib::ControlFlow::Break;
-                };
-                let Some(fields) = response["fields"].as_array() else {
-                    status.set_text(&error);
-                    return gtk::glib::ControlFlow::Break;
-                };
-                status.set_text("");
-                let Some(parent) = parent_weak.upgrade() else {
-                    return gtk::glib::ControlFlow::Break;
-                };
-                present_fields_dialog(&parent, &manager, &buffer, draft.clone(), fields, &error);
-                gtk::glib::ControlFlow::Break
+    request_async(
+        manager,
+        json!({"type": "config-fields", "config_json": draft}),
+        move |result| {
+            saving.set(false);
+            if let Some(button) = fields_button.upgrade() {
+                button.set_sensitive(true);
             }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                saving.set(false);
-                if let Some(button) = fields_button.upgrade() {
-                    button.set_sensitive(true);
-                }
+            let Ok(response) = result else {
                 status.set_text(&error);
-                gtk::glib::ControlFlow::Break
-            }
-        }
-    });
+                return;
+            };
+            let Some(fields) = response["fields"].as_array() else {
+                status.set_text(&error);
+                return;
+            };
+            status.set_text("");
+            let Some(parent) = parent_weak.upgrade() else {
+                return;
+            };
+            present_fields_dialog(&parent, &manager_for_dialog, &buffer, draft, fields, &error);
+        },
+    );
 }
 
 fn present_fields_dialog(
@@ -276,7 +199,7 @@ fn present_fields_dialog(
         let name = field["name"].as_str().unwrap_or_default();
         let value = field["value"].as_str().unwrap_or_default();
         if field["kind"] == "boolean" {
-            let check = gtk::CheckButton::with_label(name);
+            let check = CheckButton::with_label(name);
             check.set_active(value == "true");
             rows.append(&check);
             readers.push(Box::new(move || check.is_active().to_string()));
@@ -315,49 +238,32 @@ fn present_fields_dialog(
         let values = readers.iter().map(|read| read()).collect::<Vec<_>>();
         button.set_sensitive(false);
         warning.set_text(&gettext("Applying configuration fields…"));
-        let worker_manager = manager.clone();
-        let worker_draft = draft.clone();
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = sender.send(worker_manager.request(
-                json!({"type": "config-fields", "config_json": worker_draft, "values": values}),
-            ));
-        });
-        let button = button.downgrade();
+        let button_weak = button.downgrade();
         let buffer = buffer.clone();
         let weak = weak.clone();
         let warning = warning.clone();
         let error = error.clone();
-        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-            match receiver.try_recv() {
-                Ok(result) => {
-                    if let Some(updated) = result
-                        .as_ref()
-                        .ok()
-                        .and_then(|data| data["config_json"].as_str())
-                    {
-                        buffer.set_text(updated);
-                        if let Some(window) = weak.upgrade() {
-                            window.close();
-                        }
-                    } else {
-                        if let Some(button) = button.upgrade() {
-                            button.set_sensitive(true);
-                        }
-                        warning.set_text(&error);
+        request_async(
+            &manager,
+            json!({"type": "config-fields", "config_json": draft, "values": values}),
+            move |result| {
+                if let Some(updated) = result
+                    .as_ref()
+                    .ok()
+                    .and_then(|data| data["config_json"].as_str())
+                {
+                    buffer.set_text(updated);
+                    if let Some(window) = weak.upgrade() {
+                        window.close();
                     }
-                    gtk::glib::ControlFlow::Break
-                }
-                Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                Err(TryRecvError::Disconnected) => {
-                    if let Some(button) = button.upgrade() {
+                } else {
+                    if let Some(button) = button_weak.upgrade() {
                         button.set_sensitive(true);
                     }
                     warning.set_text(&error);
-                    gtk::glib::ControlFlow::Break
                 }
-            }
-        });
+            },
+        );
     });
     window.present();
 }

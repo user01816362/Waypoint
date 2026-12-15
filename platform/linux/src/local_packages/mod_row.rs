@@ -58,8 +58,9 @@ pub(super) fn render_mod_list(ws: &ModWorkspace) {
 
     let load_order_len = ws.load_order.borrow().len();
     let health = ws.health.borrow().clone();
+    let allow_dnd = sort_mode == 0;
     for item in &items {
-        append_compact_mod_row(ws, item, load_order_len, &health);
+        append_compact_mod_row(ws, item, load_order_len, &health, allow_dnd);
     }
     ws.apply_search_filter();
 }
@@ -69,6 +70,7 @@ fn append_compact_mod_row(
     item: &ModItemData,
     load_order_len: usize,
     health: &HealthSnapshot,
+    allow_dnd: bool,
 ) {
     let row = GtkBox::new(Orientation::Horizontal, 8);
     row.add_css_class("card");
@@ -76,6 +78,24 @@ fn append_compact_mod_row(
     row.set_hexpand(true);
     if ws.inspected_id.borrow().as_deref() == Some(item.package_id.as_str()) {
         row.add_css_class("waypoint-card-active");
+    }
+
+    // 0. Drag handle when sorted by Load Order (native GTK 4 DragSource + DropTarget)
+    if allow_dnd {
+        if let Some(target_index) = item.load_order_index {
+            let drag_handle = gtk::Image::from_icon_name("list-drag-handle-symbolic");
+            drag_handle.add_css_class("dimmed");
+            drag_handle.set_valign(gtk::Align::Center);
+            drag_handle.set_tooltip_text(Some(&gettext("Drag to reorder load order")));
+            load_order::attach_load_order_dnd(
+                ws,
+                &row,
+                &drag_handle,
+                &item.package_id,
+                target_index,
+            );
+            row.append(&drag_handle);
+        }
     }
 
     // 1. Leading checkbox strictly for multi-select bulk actions
@@ -112,14 +132,14 @@ fn append_compact_mod_row(
     title.add_css_class("heading");
     center_box.append(&title);
 
-    let (subtitle_text, subtitle_css) = build_mod_subtitle(item, health);
+    let (subtitle_text, subtitle_css_name) = build_mod_subtitle(item, health);
     let subtitle = Label::builder()
         .label(&subtitle_text)
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .xalign(0.0)
         .build();
     subtitle.add_css_class("caption");
-    subtitle.add_css_class(subtitle_css);
+    subtitle.add_css_class(subtitle_css_name);
     center_box.append(&subtitle);
 
     let inspect_trigger = Button::builder()
@@ -217,18 +237,12 @@ fn append_compact_mod_row(
     let suppress_toggle = Rc::new(Cell::new(false));
     let ws_for_enabled = ws.clone();
     let id_for_enabled = item.package_id.clone();
-    let enabled_for_signal = Rc::clone(&enabled_state);
-    enabled_toggle.connect_state_set(move |switch, requested| {
-        if suppress_toggle.get() {
+    let suppress_for_signal = Rc::clone(&suppress_toggle);
+    enabled_toggle.connect_state_set(move |_, requested| {
+        if suppress_for_signal.get() {
             return gtk::glib::Propagation::Proceed;
         }
-        ws_for_enabled.toggle_enabled(
-            id_for_enabled.clone(),
-            requested,
-            switch.clone(),
-            Rc::clone(&suppress_toggle),
-            Rc::clone(&enabled_for_signal),
-        );
+        ws_for_enabled.enqueue_toggle(id_for_enabled.clone(), requested);
         gtk::glib::Propagation::Stop
     });
     row.append(&enabled_toggle);
@@ -241,12 +255,19 @@ fn append_compact_mod_row(
         package_id: item.package_id.clone(),
         terms: item.search_terms.clone(),
         enabled: enabled_state,
+        switch: enabled_toggle,
+        suppress: suppress_toggle,
         checkbox,
+        subtitle_label: subtitle,
+        subtitle_css: Rc::new(RefCell::new(subtitle_css_name)),
     });
     ws.rows.append(&row);
 }
 
-fn build_mod_subtitle(item: &ModItemData, health: &HealthSnapshot) -> (String, &'static str) {
+pub(super) fn build_mod_subtitle(
+    item: &ModItemData,
+    health: &HealthSnapshot,
+) -> (String, &'static str) {
     if item.conflict_count > 0 {
         let peers = item.conflicting_packages.join(", ");
         let text = if peers.is_empty() {
@@ -371,8 +392,8 @@ fn build_mod_overflow_menu(
         if let Some(popover) = popover_for_cfg.upgrade() {
             popover.popdown();
         }
-        ws_for_cfg.stack.set_visible_child_name("configuration");
         ws_for_cfg.open_config.trigger(pkg_for_cfg.clone());
+        ws_for_cfg.stack.set_visible_child_name("configuration");
     });
     menu_box.append(&config_btn);
 
@@ -568,7 +589,7 @@ fn confirm_single_mod_remove(ws: &ModWorkspace, package_id: &str) {
     };
     let details = interpolate(
         gettext(
-            "Remove {package_id} from this profile? Stored package data remains available in profile history.",
+            "Remove {package_id} from this preset? Stored package data remains available in preset history.",
         ),
         &[("package_id", package_id)],
     );
@@ -583,14 +604,14 @@ fn confirm_single_mod_remove(ws: &ModWorkspace, package_id: &str) {
     let window_for_dialog = ws.window.clone();
     confirm_action(
         &window_for_dialog,
-        &gettext("Remove package from profile?"),
+        &gettext("Remove package from preset?"),
         &details,
         &gettext("Remove"),
         move || {
             ws_for_confirm.mutate(
                 command,
-                gettext("Removing profile package…"),
-                gettext("Package removed from profile."),
+                gettext("Removing preset package…"),
+                gettext("Package removed from preset."),
             );
         },
     );
@@ -818,8 +839,8 @@ pub(super) fn render_inspector(ws: &ModWorkspace, package_id: Option<&str>) {
     let ws_for_cfg = ws.clone();
     let pkg_for_cfg = item.package_id.clone();
     edit_config.connect_clicked(move |_| {
-        ws_for_cfg.stack.set_visible_child_name("configuration");
         ws_for_cfg.open_config.trigger(pkg_for_cfg.clone());
+        ws_for_cfg.stack.set_visible_child_name("configuration");
     });
     let remove = Button::with_label(&gettext("Remove"));
     remove.add_css_class("destructive-action");

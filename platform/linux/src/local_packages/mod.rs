@@ -1,40 +1,40 @@
 mod batch;
+mod bulk_actions;
 mod import;
 mod import_panel;
 mod installed;
+mod load_order;
 mod mod_row;
 mod plans;
 mod review;
+mod toggles;
 mod updates;
 
-use batch::run_catalog_update_batch;
-use import::choose_local_package;
-pub(super) use import_panel::add_local_packages_section;
-use installed::load_active_profile;
-use installed::refresh_profile_health;
-use mod_row::render_inspector;
-use mod_row::render_mod_list;
-use plans::parse_reviewed_update;
-use review::preview_update_review;
-use updates::update_candidate_display;
-
-use adw::ApplicationWindow;
 use std::{
     cell::{Cell, RefCell},
     cmp::Reverse,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     rc::Rc,
-    sync::mpsc::{self, TryRecvError},
-    thread,
-    time::Duration,
 };
 
+use adw::ApplicationWindow;
+use batch::run_catalog_update_batch;
 use gettextrs::ngettext;
 use gtk::{
     Box as GtkBox, Button, CheckButton, DropDown, Entry, FileDialog, Label, Orientation,
     ScrolledWindow, Switch, TextView, prelude::*,
 };
+use import::choose_local_package;
+pub(super) use import_panel::add_local_packages_section;
+use installed::load_active_profile;
+use installed::refresh_profile_health;
+use mod_row::build_mod_subtitle;
+use mod_row::render_inspector;
+use mod_row::render_mod_list;
+use plans::parse_reviewed_update;
+use review::preview_update_review;
 use serde_json::{Value, json};
+use updates::update_candidate_display;
 
 use super::{ManagerClient, confirm_action, confirm_action_with_cancel, gettext, interpolate};
 
@@ -62,7 +62,20 @@ struct CatalogUpdateCandidate {
 struct UpdateArtifact {
     filename: String,
     size_bytes: u64,
-    sha256: String,
+    sha256: Option<String>,
+    checksum_status: String,
+}
+
+impl UpdateArtifact {
+    fn checksum_display(&self) -> String {
+        match self.sha256.as_deref() {
+            Some(digest) if !digest.is_empty() => digest.to_owned(),
+            _ if self.checksum_status == "computed-on-download" => {
+                gettext("Computed on download")
+            }
+            _ => gettext("Unknown"),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -132,12 +145,24 @@ struct HealthSnapshot {
     issues: Vec<HealthIssueData>,
 }
 
+#[derive(Clone, Default)]
+struct DeploymentSnapshot {
+    has_deployment: bool,
+    phase: Option<String>,
+    deployed_file_count: usize,
+    backup_count: usize,
+}
+
 struct RenderedRow {
     widget: GtkBox,
     package_id: String,
     terms: String,
     enabled: Rc<Cell<bool>>,
+    switch: Switch,
+    suppress: Rc<Cell<bool>>,
     checkbox: CheckButton,
+    subtitle_label: Label,
+    subtitle_css: Rc<RefCell<&'static str>>,
 }
 
 #[derive(Clone)]
@@ -147,22 +172,31 @@ struct ModWorkspace {
     window: ApplicationWindow,
     workspace: crate::WorkspaceContext,
     open_config: crate::OpenConfigAction,
+    downloads: crate::DownloadNotifier,
     active_profile: Rc<RefCell<Option<ActiveProfile>>>,
     load_order: Rc<RefCell<Vec<String>>>,
     mods: Rc<RefCell<Vec<ModItemData>>>,
     file_conflicts: Rc<RefCell<Vec<FileConflictData>>>,
     health: Rc<RefCell<HealthSnapshot>>,
+    deployment: Rc<RefCell<DeploymentSnapshot>>,
     selected_ids: Rc<RefCell<BTreeSet<String>>>,
     inspected_id: Rc<RefCell<Option<String>>>,
     eligible_updates: Rc<RefCell<Vec<CatalogUpdateCandidate>>>,
     rendered_rows: Rc<RefCell<Vec<RenderedRow>>>,
+    toggle_queue: Rc<RefCell<VecDeque<(String, bool)>>>,
+    toggle_in_flight: Rc<Cell<bool>>,
+    pending_cascade_reload: Rc<Cell<bool>>,
     busy: Rc<Cell<bool>>,
+    pending_reload: Rc<Cell<bool>>,
     load_generation: Rc<Cell<u64>>,
     hero_title: Label,
     hero_meta: Label,
     health_button: gtk::MenuButton,
     health_popover: gtk::Popover,
     health_content: GtkBox,
+    deploy_button: gtk::MenuButton,
+    deploy_popover: gtk::Popover,
+    deploy_content: GtkBox,
     search: Entry,
     filter: DropDown,
     sort: DropDown,
@@ -193,6 +227,9 @@ impl ModWorkspace {
         self.file_conflicts.borrow_mut().clear();
         *self.health.borrow_mut() = HealthSnapshot::default();
         self.selected_ids.borrow_mut().clear();
+        self.toggle_queue.borrow_mut().clear();
+        self.toggle_in_flight.set(false);
+        self.pending_cascade_reload.set(false);
         self.update_bulk_bar();
         self.search_empty.set_visible(false);
         self.update_all.set_sensitive(false);
@@ -279,32 +316,6 @@ impl ModWorkspace {
         );
     }
 
-    fn update_bulk_bar(&self) {
-        let count = self.selected_ids.borrow().len();
-        self.bulk_bar.set_visible(count > 0);
-        if count > 0 {
-            self.bulk_label.set_text(&interpolate(
-                gettext("{count} selected"),
-                &[("count", &count.to_string())],
-            ));
-        }
-        let sensitive = !self.busy.get() && count > 0;
-        self.bulk_enable.set_sensitive(sensitive);
-        self.bulk_disable.set_sensitive(sensitive);
-        self.bulk_remove.set_sensitive(sensitive);
-        self.bulk_clear.set_sensitive(sensitive);
-    }
-
-    fn clear_selection(&self) {
-        self.selected_ids.borrow_mut().clear();
-        for row in self.rendered_rows.borrow().iter() {
-            if row.checkbox.is_active() {
-                row.checkbox.set_active(false);
-            }
-        }
-        self.update_bulk_bar();
-    }
-
     fn inspect_package(&self, package_id: &str) {
         *self.inspected_id.borrow_mut() = Some(package_id.to_owned());
         self.highlight_inspected_row();
@@ -347,597 +358,43 @@ impl ModWorkspace {
         self.disable_all.set_sensitive(!busy && has_mods);
         let has_updates = !self.eligible_updates.borrow().is_empty();
         self.update_all.set_sensitive(!busy && has_updates);
+        self.deploy_button.set_sensitive(!busy);
         self.update_bulk_bar();
+        if !busy
+            && self.pending_reload.replace(false)
+            && self.stack.visible_child_name().as_deref() == Some("mods")
+        {
+            load_active_profile(self, None);
+        }
     }
 
     fn set_toggle_busy(&self, busy: bool) {
-        self.busy.set(busy);
+        self.toggle_in_flight.set(busy);
         let has_profile = self.active_profile.borrow().is_some();
         let has_mods = !self.mods.borrow().is_empty();
-        self.import.set_sensitive(!busy && has_profile);
-        self.refresh.set_sensitive(!busy);
-        self.enable_all.set_sensitive(!busy && has_mods);
-        self.disable_all.set_sensitive(!busy && has_mods);
+        let blocked = busy || self.busy.get();
+        self.import.set_sensitive(!blocked && has_profile);
+        self.refresh.set_sensitive(!blocked);
+        self.enable_all.set_sensitive(!blocked && has_mods);
+        self.disable_all.set_sensitive(!blocked && has_mods);
         let has_updates = !self.eligible_updates.borrow().is_empty();
-        self.update_all.set_sensitive(!busy && has_updates);
+        self.update_all.set_sensitive(!blocked && has_updates);
+        self.deploy_button.set_sensitive(!blocked);
         self.update_bulk_bar();
+        if !blocked
+            && self.pending_reload.replace(false)
+            && self.stack.visible_child_name().as_deref() == Some("mods")
+        {
+            load_active_profile(self, None);
+        }
     }
 
-    fn toggle_enabled(
-        &self,
-        package_id: String,
-        requested: bool,
-        switch: Switch,
-        suppress: Rc<Cell<bool>>,
-        enabled_state: Rc<Cell<bool>>,
-    ) {
-        let Some(profile) = self.active_profile.borrow().clone() else {
-            schedule_toggle_switch_revert(switch, suppress, enabled_state);
-            return;
-        };
-        if self.busy.replace(true) {
-            self.status
-                .set_text(&gettext("Wait for the current package change to finish."));
-            schedule_toggle_switch_revert(switch, suppress, enabled_state);
-            return;
-        }
-        let generation = self.load_generation.get();
-        self.set_toggle_busy(true);
-        switch.set_sensitive(false);
-
-        let ws = self.clone();
-        let pkg_for_preview = package_id.clone();
-        let command = json!({
-            "type": "preview-mod-toggle",
-            "profile_id": profile.id,
-            "package_id": package_id,
-            "enabled": requested,
-        });
-        run_request(
-            self.manager.clone(),
-            command,
-            None,
-            self.status.clone(),
-            gettext("Checking dependencies…"),
-            move |result| {
-                if ws.load_generation.get() != generation {
-                    ws.busy.set(false);
-                    return;
-                }
-                let preview = match result {
-                    Ok(preview) => preview,
-                    Err(error) => {
-                        sync_switch_state(&switch, &suppress, enabled_state.get());
-                        switch.set_sensitive(true);
-                        ws.set_toggle_busy(false);
-                        ws.status.set_text(&interpolate(
-                            gettext("Profile change failed: {detail}"),
-                            &[("detail", &error)],
-                        ));
-                        return;
-                    }
-                };
-                if preview.get("already_in_state").and_then(Value::as_bool) == Some(true) {
-                    enabled_state.set(requested);
-                    sync_switch_state(&switch, &suppress, requested);
-                    switch.set_sensitive(true);
-                    ws.set_toggle_busy(false);
-                    ws.status.set_text("");
-                    return;
-                }
-                let preview_revision = preview
-                    .get("revision")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(profile.revision);
-                let missing = string_array(&preview, "missing_dependencies");
-                if requested && !missing.is_empty() {
-                    sync_switch_state(&switch, &suppress, enabled_state.get());
-                    switch.set_sensitive(true);
-                    ws.set_toggle_busy(false);
-                    let deps = missing.join(", ");
-                    ws.status.set_text(&interpolate(
-                        gettext("Cannot enable {package}: missing dependencies ({deps})."),
-                        &[("package", &pkg_for_preview), ("deps", &deps)],
-                    ));
-                    return;
-                }
-                let deps_to_enable = string_array(&preview, "dependencies_to_enable");
-                let dependants_to_disable = string_array(&preview, "dependants_to_disable");
-                let affected = if requested {
-                    &deps_to_enable
-                } else {
-                    &dependants_to_disable
-                };
-                if affected.is_empty() {
-                    ws.commit_toggle(
-                        profile,
-                        preview_revision,
-                        pkg_for_preview,
-                        requested,
-                        false,
-                        switch,
-                        suppress,
-                        enabled_state,
-                        generation,
-                    );
-                    return;
-                }
-
-                let (title, detail, action_label) = if requested {
-                    (
-                        gettext("Enable required dependencies?"),
-                        interpolate(
-                            gettext("Enabling {package} will also enable: {affected}"),
-                            &[
-                                ("package", &pkg_for_preview),
-                                ("affected", &affected.join(", ")),
-                            ],
-                        ),
-                        gettext("Enable all"),
-                    )
-                } else {
-                    (
-                        gettext("Disable dependent mods?"),
-                        interpolate(
-                            gettext("Disabling {package} will also disable: {affected}"),
-                            &[
-                                ("package", &pkg_for_preview),
-                                ("affected", &affected.join(", ")),
-                            ],
-                        ),
-                        gettext("Disable all"),
-                    )
-                };
-
-                let ws_for_confirm = ws.clone();
-                let ws_for_cancel = ws.clone();
-                let switch_for_cancel = switch.clone();
-                let suppress_for_cancel = Rc::clone(&suppress);
-                let enabled_for_cancel = Rc::clone(&enabled_state);
-                let window_for_dialog = ws.window.clone();
-                confirm_action_with_cancel(
-                    &window_for_dialog,
-                    &title,
-                    &detail,
-                    &action_label,
-                    move || {
-                        ws_for_confirm.commit_toggle(
-                            profile,
-                            preview_revision,
-                            pkg_for_preview,
-                            requested,
-                            true,
-                            switch,
-                            suppress,
-                            enabled_state,
-                            generation,
-                        );
-                    },
-                    move || {
-                        sync_switch_state(
-                            &switch_for_cancel,
-                            &suppress_for_cancel,
-                            enabled_for_cancel.get(),
-                        );
-                        switch_for_cancel.set_sensitive(true);
-                        ws_for_cancel.set_toggle_busy(false);
-                        ws_for_cancel.status.set_text("");
-                    },
-                );
-            },
-        );
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "internal toggle commit passes switch handles and cascade flag"
-    )]
-    fn commit_toggle(
-        &self,
-        profile: ActiveProfile,
-        expected_revision: u64,
-        package_id: String,
-        requested: bool,
-        cascade: bool,
-        switch: Switch,
-        suppress: Rc<Cell<bool>>,
-        enabled_state: Rc<Cell<bool>>,
-        generation: u64,
-    ) {
-        let ws = self.clone();
-        let expected_profile = profile.id.clone();
-        let expected_package = package_id.clone();
-        let command = json!({
-            "type": "set-profile-mod-enabled",
-            "profile_id": profile.id,
-            "package_id": package_id,
-            "enabled": requested,
-            "expected_revision": expected_revision,
-            "cascade": cascade,
-        });
-        run_request(
-            self.manager.clone(),
-            command,
-            None,
-            self.status.clone(),
-            gettext("Updating mod state…"),
-            move |result| {
-                if ws.load_generation.get() != generation {
-                    ws.busy.set(false);
-                    return;
-                }
-                match result {
-                    Ok(value)
-                        if value.get("profile_id").and_then(Value::as_str)
-                            == Some(expected_profile.as_str())
-                            && value.get("package_id").and_then(Value::as_str)
-                                == Some(expected_package.as_str())
-                            && value.get("enabled").and_then(Value::as_bool) == Some(requested)
-                            && value.get("revision").and_then(Value::as_u64).is_some() =>
-                    {
-                        let revision = value
-                            .get("revision")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(expected_revision);
-                        let affected_count = value
-                            .get("affected_packages")
-                            .and_then(Value::as_array)
-                            .map_or(1, Vec::len);
-                        let updated = ActiveProfile {
-                            revision,
-                            ..profile
-                        };
-                        *ws.active_profile.borrow_mut() = Some(updated.clone());
-                        enabled_state.set(requested);
-                        sync_switch_state(&switch, &suppress, requested);
-                        switch.set_sensitive(true);
-                        ws.set_toggle_busy(false);
-
-                        let needs_reload = cascade
-                            || affected_count > 1
-                            || !ws.eligible_updates.borrow().is_empty()
-                            || !ws.file_conflicts.borrow().is_empty();
-                        let saved_message = if affected_count > 1 {
-                            interpolate(
-                                gettext("Updated {count} mods."),
-                                &[("count", &affected_count.to_string())],
-                            )
-                        } else {
-                            gettext("Mod state saved.")
-                        };
-                        if needs_reload {
-                            load_active_profile(&ws, Some(saved_message));
-                        } else {
-                            for item in ws.mods.borrow_mut().iter_mut() {
-                                if item.package_id == expected_package {
-                                    item.enabled = requested;
-                                }
-                            }
-                            ws.refresh_hero();
-                            ws.status.set_text(&saved_message);
-                            ws.apply_search_filter();
-                            refresh_profile_health(&ws, updated.id, generation, true);
-                        }
-                    }
-                    Ok(_) => {
-                        sync_switch_state(&switch, &suppress, enabled_state.get());
-                        switch.set_sensitive(true);
-                        ws.set_toggle_busy(false);
-                        load_active_profile(
-                            &ws,
-                            Some(gettext(
-                                "Manager returned an invalid profile change result. Profile refreshed.",
-                            )),
-                        );
-                    }
-                    Err(error) => {
-                        sync_switch_state(&switch, &suppress, enabled_state.get());
-                        switch.set_sensitive(true);
-                        ws.set_toggle_busy(false);
-                        ws.status.set_text(&interpolate(
-                            gettext("Profile change failed: {detail}"),
-                            &[("detail", &error)],
-                        ));
-                    }
-                }
-            },
-        );
-    }
-
-    fn set_all_enabled(&self, enabled: bool) {
-        let Some(profile) = self.active_profile.borrow().clone() else {
-            return;
-        };
-        if self.busy.replace(true) {
-            self.status
-                .set_text(&gettext("Wait for the current package change to finish."));
-            return;
-        }
-        self.set_operation_busy(true);
-        let ws = self.clone();
-        let pending = if enabled {
-            gettext("Enabling all mods…")
-        } else {
-            gettext("Disabling all mods…")
-        };
-        run_request(
-            self.manager.clone(),
-            json!({
-                "type": "set-all-profile-mods-enabled",
-                "profile_id": profile.id,
-                "enabled": enabled,
-                "expected_revision": profile.revision
-            }),
-            None,
-            self.status.clone(),
-            pending,
-            move |result| {
-                ws.set_operation_busy(false);
-                let message = match result {
-                    Ok(value) => {
-                        let changed = value
-                            .get("changed_packages")
-                            .and_then(Value::as_array)
-                            .map_or(0, Vec::len);
-                        let skipped = value
-                            .get("skipped_missing_dependencies")
-                            .and_then(Value::as_array)
-                            .map_or(0, Vec::len);
-                        if skipped > 0 {
-                            interpolate(
-                                gettext(
-                                    "Updated {changed} mods ({skipped} skipped: missing dependencies).",
-                                ),
-                                &[
-                                    ("changed", &changed.to_string()),
-                                    ("skipped", &skipped.to_string()),
-                                ],
-                            )
-                        } else if enabled {
-                            interpolate(
-                                gettext("Enabled {count} mods."),
-                                &[("count", &changed.to_string())],
-                            )
-                        } else {
-                            interpolate(
-                                gettext("Disabled {count} mods."),
-                                &[("count", &changed.to_string())],
-                            )
-                        }
-                    }
-                    Err(error) => interpolate(
-                        gettext("Profile change failed: {detail}"),
-                        &[("detail", &error)],
-                    ),
-                };
-                load_active_profile(&ws, Some(message));
-            },
-        );
-    }
-
-    fn reorder_mod(&self, package_id: &str, target_index: usize) {
-        let Some(profile) = self.active_profile.borrow().clone() else {
-            return;
-        };
-        if self.busy.replace(true) {
-            self.status
-                .set_text(&gettext("Wait for the current package change to finish."));
-            return;
-        }
-        self.set_operation_busy(true);
-        let ws = self.clone();
-        run_request(
-            self.manager.clone(),
-            json!({
-                "type": "reorder-profile-mod",
-                "profile_id": profile.id,
-                "package_id": package_id,
-                "target_index": target_index,
-                "expected_revision": profile.revision
-            }),
-            None,
-            self.status.clone(),
-            gettext("Updating load order…"),
-            move |result| {
-                ws.set_operation_busy(false);
-                let message = match result {
-                    Ok(_) => gettext("Load order updated."),
-                    Err(error) => interpolate(
-                        gettext("Could not update load order: {detail}"),
-                        &[("detail", &error)],
-                    ),
-                };
-                load_active_profile(&ws, Some(message));
-            },
-        );
-    }
-
-    fn run_bulk_toggle(&self, package_ids: Vec<String>, enabled: bool) {
-        if package_ids.is_empty() {
-            return;
-        }
-        let Some(profile) = self.active_profile.borrow().clone() else {
-            return;
-        };
-        if self.busy.replace(true) {
-            self.status
-                .set_text(&gettext("Wait for the current package change to finish."));
-            return;
-        }
-        self.set_operation_busy(true);
-        self.run_bulk_toggle_step(profile.id, profile.revision, package_ids, 0, enabled, 0);
-    }
-
-    fn run_bulk_toggle_step(
-        &self,
-        profile_id: String,
-        expected_revision: u64,
-        package_ids: Vec<String>,
-        index: usize,
-        enabled: bool,
-        completed: usize,
-    ) {
-        if index >= package_ids.len() {
-            self.set_operation_busy(false);
-            let message = if enabled {
-                interpolate(
-                    gettext("Enabled {count} selected mods."),
-                    &[("count", &completed.to_string())],
-                )
-            } else {
-                interpolate(
-                    gettext("Disabled {count} selected mods."),
-                    &[("count", &completed.to_string())],
-                )
-            };
-            load_active_profile(self, Some(message));
-            return;
-        }
-        let package_id = package_ids[index].clone();
-        let ws = self.clone();
-        run_request(
-            self.manager.clone(),
-            json!({
-                "type": "set-profile-mod-enabled",
-                "profile_id": profile_id,
-                "package_id": package_id,
-                "enabled": enabled,
-                "expected_revision": expected_revision,
-                "cascade": true
-            }),
-            None,
-            self.status.clone(),
-            gettext("Updating selected mods…"),
-            move |result| match result {
-                Ok(value) => {
-                    let next_rev = value
-                        .get("revision")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(expected_revision);
-                    ws.run_bulk_toggle_step(
-                        profile_id,
-                        next_rev,
-                        package_ids,
-                        index + 1,
-                        enabled,
-                        completed + 1,
-                    );
-                }
-                Err(error) => {
-                    ws.set_operation_busy(false);
-                    load_active_profile(
-                        &ws,
-                        Some(interpolate(
-                            gettext("Bulk update stopped: {detail}"),
-                            &[("detail", &error)],
-                        )),
-                    );
-                }
-            },
-        );
-    }
-
-    fn run_bulk_remove(&self, package_ids: Vec<String>) {
-        if package_ids.is_empty() {
-            return;
-        }
-        let Some(profile) = self.active_profile.borrow().clone() else {
-            return;
-        };
-        let package_ids = order_bulk_remove(package_ids, &self.mods.borrow());
-        let count = package_ids.len();
-        let detail = interpolate(
-            ngettext(
-                "Remove {count} selected mod from this profile? Stored files remain available in profile history.",
-                "Remove {count} selected mods from this profile? Stored files remain available in profile history.",
-                crate::plural_count(count),
-            ),
-            &[("count", &count.to_string())],
-        );
-        let ws_for_confirm = self.clone();
-        let window_for_dialog = self.window.clone();
-        confirm_action(
-            &window_for_dialog,
-            &gettext("Remove selected mods?"),
-            &detail,
-            &gettext("Remove"),
-            move || {
-                if ws_for_confirm.busy.replace(true) {
-                    return;
-                }
-                ws_for_confirm.set_operation_busy(true);
-                ws_for_confirm.run_bulk_remove_step(
-                    profile.id,
-                    profile.revision,
-                    package_ids,
-                    0,
-                    0,
-                );
-            },
-        );
-    }
-
-    fn run_bulk_remove_step(
-        &self,
-        profile_id: String,
-        expected_revision: u64,
-        package_ids: Vec<String>,
-        index: usize,
-        completed: usize,
-    ) {
-        if index >= package_ids.len() {
-            self.set_operation_busy(false);
-            let message = interpolate(
-                gettext("Removed {count} mods from profile."),
-                &[("count", &completed.to_string())],
-            );
-            load_active_profile(self, Some(message));
-            return;
-        }
-        let package_id = package_ids[index].clone();
-        let ws = self.clone();
-        run_request(
-            self.manager.clone(),
-            json!({
-                "type": "remove-profile-mod",
-                "profile_id": profile_id,
-                "package_id": package_id,
-                "expected_revision": expected_revision,
-                "confirmed": true
-            }),
-            None,
-            self.status.clone(),
-            gettext("Removing selected mods…"),
-            move |result| match result {
-                Ok(value) => {
-                    let next_rev = value
-                        .get("revision")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(expected_revision);
-                    ws.run_bulk_remove_step(
-                        profile_id,
-                        next_rev,
-                        package_ids,
-                        index + 1,
-                        completed + 1,
-                    );
-                }
-                Err(error) => {
-                    ws.set_operation_busy(false);
-                    load_active_profile(
-                        &ws,
-                        Some(interpolate(
-                            gettext("Bulk removal stopped: {detail}"),
-                            &[("detail", &error)],
-                        )),
-                    );
-                }
-            },
-        );
+    fn is_any_busy(&self) -> bool {
+        self.busy.get() || self.toggle_in_flight.get()
     }
 
     fn mutate(&self, command: Value, pending: String, success: String) {
-        if self.busy.replace(true) {
+        if self.is_any_busy() {
             self.status
                 .set_text(&gettext("Wait for the current package change to finish."));
             return;
@@ -978,17 +435,17 @@ impl ModWorkspace {
                     {
                         match value.get("store_cleanup_status").and_then(Value::as_str) {
                             Some("retained-profile-history") => gettext(
-                                "Package removed from this profile. Stored files are retained for profile history.",
+                                "Package removed from this preset. Stored files are retained for preset history.",
                             ),
-                            Some("not-local") => gettext("Package removed from this profile."),
+                            Some("not-local") => gettext("Package removed from this preset."),
                             _ => success,
                         }
                     }
                     Ok(_) => gettext(
-                        "Manager returned an invalid profile change result. Profile refreshed.",
+                        "Manager returned an invalid preset change result. Preset refreshed.",
                     ),
                     Err(error) => interpolate(
-                        gettext("Profile change failed: {detail}."),
+                        gettext("Preset change failed: {detail}."),
                         &[("detail", &error)],
                     ),
                 };
@@ -1002,26 +459,24 @@ impl ModWorkspace {
         if candidates.is_empty() {
             return;
         }
-        if self.busy.replace(true) {
+        if self.is_any_busy() {
             self.status
                 .set_text(&gettext("Wait for the current package change to finish."));
             return;
         }
         let Some(profile) = self.active_profile.borrow().clone() else {
-            self.busy.set(false);
             self.status.set_text(&gettext(
-                "Select an active profile before updating catalog packages.",
+                "Select an active preset before updating catalog packages.",
             ));
             return;
         };
         if candidates.iter().any(|candidate| {
             candidate.profile_id != profile.id || candidate.profile_revision != profile.revision
         }) {
-            self.set_operation_busy(false);
             load_active_profile(
                 self,
                 Some(gettext(
-                    "The profile changed since these updates were checked. Review the refreshed list.",
+                    "The preset changed since these updates were checked. Review the refreshed list.",
                 )),
             );
             return;
@@ -1030,64 +485,506 @@ impl ModWorkspace {
         self.set_operation_busy(true);
         preview_update_review(self.clone(), parent, profile, candidates);
     }
-}
 
-fn order_bulk_remove(package_ids: Vec<String>, mods: &[ModItemData]) -> Vec<String> {
-    let selected: BTreeSet<String> = package_ids.into_iter().collect();
-    let mut deps_in_selected: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut in_degree = BTreeMap::new();
-    for id in &selected {
-        in_degree.insert(id.clone(), 0_usize);
+    fn refresh_deployment_status(&self) {
+        let Some(installation_id) = self.workspace.active_installation_id() else {
+            self.deploy_button.set_visible(false);
+            return;
+        };
+        let ws = self.clone();
+        crate::async_bridge::request_async(
+            &self.manager,
+            json!({
+                "type": "get-deployment-status",
+                "installation_id": installation_id
+            }),
+            move |result| match result {
+                Ok(value) => {
+                    let snapshot = DeploymentSnapshot {
+                        has_deployment: value
+                            .get("has_deployment")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        phase: value
+                            .get("phase")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        deployed_file_count: value
+                            .get("deployed_file_count")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0) as usize,
+                        backup_count: value
+                            .get("backup_count")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0) as usize,
+                    };
+                    *ws.deployment.borrow_mut() = snapshot;
+                    ws.render_deploy_button_and_popover();
+                }
+                Err(_) => {
+                    ws.deploy_button.set_visible(false);
+                }
+            },
+        );
     }
 
-    for item in mods {
-        if !selected.contains(&item.package_id) {
-            continue;
+    fn render_deploy_button_and_popover(&self) {
+        let Some(installation_id) = self.workspace.active_installation_id() else {
+            self.deploy_button.set_visible(false);
+            return;
+        };
+        let snapshot = self.deployment.borrow().clone();
+        let interrupted = matches!(
+            snapshot.phase.as_deref(),
+            Some("staging" | "backed-up" | "deploying")
+        );
+
+        let (icon_name, label_text, css_class) = if interrupted {
+            (
+                "dialog-warning-symbolic",
+                gettext("Recovery Needed"),
+                Some("warning"),
+            )
+        } else if snapshot.has_deployment {
+            (
+                "emblem-ok-symbolic",
+                interpolate(
+                    gettext("Deployed ({count})"),
+                    &[("count", &snapshot.deployed_file_count.to_string())],
+                ),
+                Some("success"),
+            )
+        } else {
+            ("document-send-symbolic", gettext("Deploy"), None)
+        };
+
+        let pill = GtkBox::new(Orientation::Horizontal, 6);
+        let icon = gtk::Image::from_icon_name(icon_name);
+        let label = Label::new(Some(&label_text));
+        if let Some(css) = css_class {
+            icon.add_css_class(css);
+            label.add_css_class(css);
         }
-        let mut unique_deps = BTreeSet::new();
-        for dep in &item.dependencies {
-            if *dep == item.package_id
-                || !selected.contains(dep)
-                || !unique_deps.insert(dep.clone())
-            {
-                continue;
-            }
-            if let Some(count) = in_degree.get_mut(dep) {
-                *count += 1;
-            }
+        pill.append(&icon);
+        pill.append(&label);
+        self.deploy_button.set_child(Some(&pill));
+        self.deploy_button.set_visible(true);
+
+        clear_rows(&self.deploy_content);
+        let heading = Label::builder()
+            .label(gettext("Game-folder deployment"))
+            .xalign(0.0)
+            .css_classes(["heading"])
+            .build();
+        self.deploy_content.append(&heading);
+
+        let summary_text = if interrupted {
+            gettext(
+                "An interrupted deployment exists for this game folder. Recover it before deploying again.",
+            )
+        } else if snapshot.has_deployment {
+            interpolate(
+                ngettext(
+                    "{files} deployed file · {backups} vanilla backup stored",
+                    "{files} deployed files · {backups} vanilla backups stored",
+                    crate::plural_count(snapshot.deployed_file_count),
+                ),
+                &[
+                    ("files", &snapshot.deployed_file_count.to_string()),
+                    ("backups", &snapshot.backup_count.to_string()),
+                ],
+            )
+        } else {
+            gettext("No files from Waypoint are currently deployed to this game folder.")
+        };
+        let summary = Label::builder()
+            .label(summary_text)
+            .wrap(true)
+            .xalign(0.0)
+            .css_classes(["dimmed", "caption"])
+            .build();
+        self.deploy_content.append(&summary);
+
+        if interrupted {
+            let recover_btn = Button::with_label(&gettext("Recover Interrupted Deployment…"));
+            recover_btn.add_css_class("suggested-action");
+            let ws_for_recover = self.clone();
+            let id_for_recover = installation_id;
+            recover_btn.connect_clicked(move |_| {
+                ws_for_recover.deploy_popover.popdown();
+                ws_for_recover.confirm_recover_deployment(id_for_recover.clone());
+            });
+            self.deploy_content.append(&recover_btn);
+            return;
         }
-        let deps: Vec<String> = unique_deps.into_iter().collect();
-        deps_in_selected.insert(item.package_id.clone(), deps);
+
+        let deploy_label = if snapshot.has_deployment {
+            gettext("Re-deploy Active Preset…")
+        } else {
+            gettext("Deploy Preset to Game…")
+        };
+        let deploy_btn = Button::with_label(&deploy_label);
+        deploy_btn.add_css_class("suggested-action");
+        let has_profile = self.active_profile.borrow().is_some();
+        deploy_btn.set_sensitive(has_profile && !self.is_any_busy());
+        let ws_for_deploy = self.clone();
+        let id_for_deploy = installation_id.clone();
+        let replace_existing = snapshot.has_deployment;
+        deploy_btn.connect_clicked(move |_| {
+            ws_for_deploy.deploy_popover.popdown();
+            ws_for_deploy.preview_and_deploy(id_for_deploy.clone(), replace_existing);
+        });
+        self.deploy_content.append(&deploy_btn);
+
+        if snapshot.has_deployment {
+            let verify_btn = Button::with_label(&gettext("Verify Deployed Files"));
+            verify_btn.add_css_class("flat");
+            let ws_for_verify = self.clone();
+            let id_for_verify = installation_id.clone();
+            verify_btn.connect_clicked(move |_| {
+                ws_for_verify.deploy_popover.popdown();
+                ws_for_verify.verify_deployment(id_for_verify.clone());
+            });
+            self.deploy_content.append(&verify_btn);
+
+            let restore_btn = Button::with_label(&gettext("Restore Vanilla…"));
+            restore_btn.add_css_class("destructive-action");
+            let ws_for_restore = self.clone();
+            let id_for_restore = installation_id;
+            restore_btn.connect_clicked(move |_| {
+                ws_for_restore.deploy_popover.popdown();
+                ws_for_restore.confirm_restore_vanilla(id_for_restore.clone());
+            });
+            self.deploy_content.append(&restore_btn);
+        }
     }
 
-    let mut ready: BTreeSet<String> = in_degree
-        .iter()
-        .filter_map(|(id, &degree)| (degree == 0).then_some(id.clone()))
-        .collect();
-    let mut ordered = Vec::with_capacity(selected.len());
-    let mut placed = BTreeSet::new();
-    while let Some(id) = ready.pop_first() {
-        if !placed.insert(id.clone()) {
-            continue;
+    fn preview_and_deploy(&self, installation_id: String, replace_existing: bool) {
+        let Some(profile) = self.active_profile.borrow().clone() else {
+            return;
+        };
+        if self.is_any_busy() {
+            self.status
+                .set_text(&gettext("Wait for the current package change to finish."));
+            return;
         }
-        if let Some(deps) = deps_in_selected.get(&id) {
-            for dep in deps {
-                if let Some(degree) = in_degree.get_mut(dep) {
-                    *degree = degree.saturating_sub(1);
-                    if *degree == 0 {
-                        ready.insert(dep.clone());
+        self.set_operation_busy(true);
+        let ws = self.clone();
+        run_request(
+            self.manager.clone(),
+            json!({
+                "type": "preview-profile-deployment",
+                "profile_id": profile.id,
+                "installation_id": installation_id,
+                "expected_revision": profile.revision
+            }),
+            None,
+            self.status.clone(),
+            gettext("Preparing deployment preview…"),
+            move |result| {
+                ws.set_operation_busy(false);
+                let preview = match result {
+                    Ok(value) => value,
+                    Err(error) => {
+                        ws.status.set_text(&interpolate(
+                            gettext("Deployment preview failed: {detail}"),
+                            &[("detail", &error)],
+                        ));
+                        return;
+                    }
+                };
+                let file_count = preview
+                    .get("file_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                if file_count == 0 {
+                    let message = gettext("This preset has no enabled mod files to deploy.");
+                    ws.status.set_text(&message);
+                    return;
+                }
+                let total_bytes = preview
+                    .get("total_bytes")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let backup_count = preview
+                    .get("backup_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let config_count = preview
+                    .get("config_override_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let conflict_count = preview
+                    .get("conflict_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let size_text = crate::async_bridge::format_bytes(total_bytes);
+                let detail = interpolate(
+                    gettext(
+                        "Preset: {preset}\nFiles to deploy: {files} ({size})\nExisting files backed up: {backups}\nConfig overrides applied: {configs}\nOverlapping mod files resolved by load order: {conflicts}\n\nWaypoint backs up any overwritten vanilla files and records a recovery journal so you can restore vanilla at any time.",
+                    ),
+                    &[
+                        ("preset", &profile.name),
+                        ("files", &file_count.to_string()),
+                        ("size", &size_text),
+                        ("backups", &backup_count.to_string()),
+                        ("configs", &config_count.to_string()),
+                        ("conflicts", &conflict_count.to_string()),
+                    ],
+                );
+                let title = if replace_existing {
+                    gettext("Replace deployed files in game folder?")
+                } else {
+                    gettext("Deploy preset to game folder?")
+                };
+                let action = if replace_existing {
+                    gettext("Re-deploy")
+                } else {
+                    gettext("Deploy")
+                };
+                let ws_confirm = ws.clone();
+                let window_dialog = ws.window.clone();
+                confirm_action(&window_dialog, &title, &detail, &action, move || {
+                    ws_confirm.set_operation_busy(true);
+                    let ws_done = ws_confirm.clone();
+                    run_request(
+                        ws_confirm.manager.clone(),
+                        json!({
+                            "type": "deploy-profile-to-installation",
+                            "profile_id": profile.id,
+                            "installation_id": installation_id,
+                            "expected_revision": profile.revision,
+                            "replace_existing": replace_existing,
+                            "confirmed": true
+                        }),
+                        None,
+                        ws_confirm.status.clone(),
+                        gettext("Deploying preset files to game folder…"),
+                        move |deploy_result| {
+                            ws_done.set_operation_busy(false);
+                            match deploy_result {
+                                Ok(deployed) => {
+                                    let count = deployed
+                                        .get("deployed_file_count")
+                                        .and_then(Value::as_u64)
+                                        .unwrap_or(0);
+                                    ws_done.status.set_text(&interpolate(
+                                        ngettext(
+                                            "Deployed {count} file to the game folder.",
+                                            "Deployed {count} files to the game folder.",
+                                            crate::plural_count_u64(count),
+                                        ),
+                                        &[("count", &count.to_string())],
+                                    ));
+                                    ws_done.refresh_deployment_status();
+                                }
+                                Err(error) => {
+                                    ws_done.status.set_text(&interpolate(
+                                        gettext("Deployment failed: {detail}"),
+                                        &[("detail", &error)],
+                                    ));
+                                    ws_done.refresh_deployment_status();
+                                }
+                            }
+                        },
+                    );
+                });
+            },
+        );
+    }
+
+    fn verify_deployment(&self, installation_id: String) {
+        if self.is_any_busy() {
+            return;
+        }
+        self.set_operation_busy(true);
+        let ws = self.clone();
+        run_request(
+            self.manager.clone(),
+            json!({
+                "type": "verify-profile-deployment",
+                "installation_id": installation_id
+            }),
+            None,
+            self.status.clone(),
+            gettext("Verifying deployed game files…"),
+            move |result| {
+                ws.set_operation_busy(false);
+                match result {
+                    Ok(value) => {
+                        let intact = value
+                            .get("intact")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let missing = value
+                            .get("missing_files")
+                            .and_then(Value::as_array)
+                            .map_or(0, Vec::len);
+                        let modified = value
+                            .get("modified_files")
+                            .and_then(Value::as_array)
+                            .map_or(0, Vec::len);
+                        let missing_backups = value
+                            .get("missing_backups")
+                            .and_then(Value::as_array)
+                            .map_or(0, Vec::len);
+                        if intact {
+                            ws.status.set_text(&gettext(
+                                "Deployment verification passed: all deployed files and backups are intact.",
+                            ));
+                        } else {
+                            ws.status.set_text(&interpolate(
+                                gettext(
+                                    "Deployment check found differences: {missing} missing, {modified} modified, {backups} missing backups.",
+                                ),
+                                &[
+                                    ("missing", &missing.to_string()),
+                                    ("modified", &modified.to_string()),
+                                    ("backups", &missing_backups.to_string()),
+                                ],
+                            ));
+                        }
+                        ws.refresh_deployment_status();
+                    }
+                    Err(error) => {
+                        ws.status.set_text(&interpolate(
+                            gettext("Deployment verification failed: {detail}"),
+                            &[("detail", &error)],
+                        ));
                     }
                 }
-            }
-        }
-        ordered.push(id);
+            },
+        );
     }
-    for id in selected {
-        if !placed.contains(&id) {
-            ordered.push(id);
+
+    fn confirm_restore_vanilla(&self, installation_id: String) {
+        if self.is_any_busy() {
+            return;
         }
+        let ws_confirm = self.clone();
+        let window_dialog = self.window.clone();
+        confirm_action(
+            &window_dialog,
+            &gettext("Restore game folder to vanilla?"),
+            &gettext(
+                "This removes deployed mod files and restores all backed-up vanilla files. Any deployed files modified outside Waypoint are preserved.",
+            ),
+            &gettext("Restore Vanilla"),
+            move || {
+                ws_confirm.set_operation_busy(true);
+                let ws_done = ws_confirm.clone();
+                run_request(
+                    ws_confirm.manager.clone(),
+                    json!({
+                        "type": "restore-installation-vanilla",
+                        "installation_id": installation_id,
+                        "confirmed": true
+                    }),
+                    None,
+                    ws_confirm.status.clone(),
+                    gettext("Restoring game folder to vanilla…"),
+                    move |result| {
+                        ws_done.set_operation_busy(false);
+                        match result {
+                            Ok(value) => {
+                                let removed = value
+                                    .get("removed_files")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(0);
+                                let restored = value
+                                    .get("restored_backups")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(0);
+                                let preserved = value
+                                    .get("preserved_modified_files")
+                                    .and_then(Value::as_array)
+                                    .map_or(0, Vec::len);
+                                if preserved > 0 {
+                                    ws_done.status.set_text(&interpolate(
+                                        gettext(
+                                            "Removed {removed} deployed files and restored {restored} backups ({preserved} externally modified files preserved).",
+                                        ),
+                                        &[
+                                            ("removed", &removed.to_string()),
+                                            ("restored", &restored.to_string()),
+                                            ("preserved", &preserved.to_string()),
+                                        ],
+                                    ));
+                                } else {
+                                    ws_done.status.set_text(&interpolate(
+                                        gettext(
+                                            "Game folder restored to vanilla ({removed} deployed files removed, {restored} backups restored).",
+                                        ),
+                                        &[
+                                            ("removed", &removed.to_string()),
+                                            ("restored", &restored.to_string()),
+                                        ],
+                                    ));
+                                }
+                                ws_done.refresh_deployment_status();
+                            }
+                            Err(error) => {
+                                ws_done.status.set_text(&interpolate(
+                                    gettext("Vanilla restore failed: {detail}"),
+                                    &[("detail", &error)],
+                                ));
+                                ws_done.refresh_deployment_status();
+                            }
+                        }
+                    },
+                );
+            },
+        );
     }
-    ordered
+
+    fn confirm_recover_deployment(&self, installation_id: String) {
+        if self.is_any_busy() {
+            return;
+        }
+        let ws_confirm = self.clone();
+        let window_dialog = self.window.clone();
+        confirm_action(
+            &window_dialog,
+            &gettext("Recover interrupted deployment?"),
+            &gettext(
+                "Waypoint will roll back the incomplete deployment using its recovery journal and restore backed-up vanilla files.",
+            ),
+            &gettext("Recover"),
+            move || {
+                ws_confirm.set_operation_busy(true);
+                let ws_done = ws_confirm.clone();
+                run_request(
+                    ws_confirm.manager.clone(),
+                    json!({
+                        "type": "recover-installation-deployment",
+                        "installation_id": installation_id,
+                        "confirmed": true
+                    }),
+                    None,
+                    ws_confirm.status.clone(),
+                    gettext("Recovering interrupted deployment…"),
+                    move |result| {
+                        ws_done.set_operation_busy(false);
+                        match result {
+                            Ok(_) => {
+                                ws_done.status.set_text(&gettext(
+                                    "Interrupted deployment recovered cleanly.",
+                                ));
+                                ws_done.refresh_deployment_status();
+                            }
+                            Err(error) => {
+                                ws_done.status.set_text(&interpolate(
+                                    gettext("Deployment recovery failed: {detail}"),
+                                    &[("detail", &error)],
+                                ));
+                                ws_done.refresh_deployment_status();
+                            }
+                        }
+                    },
+                );
+            },
+        );
+    }
 }
 
 fn string_array(value: &Value, key: &str) -> Vec<String> {
@@ -1151,9 +1048,11 @@ fn update_review_detail(profile: &ActiveProfile, reviewed: &[ReviewedCatalogUpda
                             interpolate(gettext("previously {version}"), &[("version", version)])
                         },
                     );
+                    let size_text = crate::async_bridge::format_bytes(package.artifact.size_bytes);
+                    let checksum_text = package.artifact.checksum_display();
                     interpolate(
                         gettext(
-                            "  {catalog}/{package} {version} · {action} · {previous} · currently {enabled} · {filename} · {size} bytes · SHA-256 {sha256}",
+                            "  {catalog}/{package} {version} · {action} · {previous} · currently {enabled} · {filename} · {size} · SHA-256 {sha256}",
                         ),
                         &[
                             ("catalog", &package.catalog_id),
@@ -1163,8 +1062,8 @@ fn update_review_detail(profile: &ActiveProfile, reviewed: &[ReviewedCatalogUpda
                             ("previous", &previous),
                             ("enabled", &localized_enabled_state(package.enabled)),
                             ("filename", &package.artifact.filename),
-                            ("size", &package.artifact.size_bytes.to_string()),
-                            ("sha256", &package.artifact.sha256),
+                            ("size", &size_text),
+                            ("sha256", &checksum_text),
                         ],
                     )
                 })
@@ -1180,7 +1079,7 @@ fn update_review_detail(profile: &ActiveProfile, reviewed: &[ReviewedCatalogUpda
         .join("\n");
     interpolate(
         gettext(
-            "Profile: {profile}\nExact reviewed update plans and every resolved package artifact:\n{updates}\n\nWaypoint verifies artifacts and stores them in its private package store and profile. No game files are changed.",
+            "Preset: {profile}\nExact reviewed update plans and every resolved package artifact:\n{updates}\n\nWaypoint verifies artifacts and stores them in its private package store and preset. No game files are changed.",
         ),
         &[("profile", &profile.name), ("updates", &updates)],
     )
@@ -1279,48 +1178,23 @@ fn run_request(
     if let Some(button) = &pending_button {
         button.set_sensitive(false);
     }
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(manager.request(command));
-    });
-    let completed = Rc::new(RefCell::new(Some(completed)));
-    let completed_callback = completed.clone();
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(result) => {
-                if let Some(button) = &pending_button {
-                    button.set_sensitive(true);
-                }
-                if let Some(callback) = completed_callback.borrow_mut().take() {
-                    callback(result);
-                }
-                gtk::glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                if let Some(button) = &pending_button {
-                    button.set_sensitive(true);
-                }
-                if let Some(callback) = completed_callback.borrow_mut().take() {
-                    callback(Err(gettext(
-                        "Package request stopped before returning a result.",
-                    )));
-                }
-                gtk::glib::ControlFlow::Break
-            }
+    crate::async_bridge::request_async(&manager, command, move |result| {
+        if let Some(button) = &pending_button {
+            button.set_sensitive(true);
         }
+        completed(result);
     });
 }
 
 fn discard_local_package_review(manager: &ManagerClient, review_id: &str) {
-    let manager = manager.clone();
-    let review_id = review_id.to_owned();
-    thread::spawn(move || {
-        let _ = manager.request(json!({
+    crate::async_bridge::request_async(
+        manager,
+        json!({
             "type": "cancel-local-package-review",
             "review_id": review_id
-        }));
-    });
+        }),
+        |_| {},
+    );
 }
 
 fn clear_rows(rows: &GtkBox) {

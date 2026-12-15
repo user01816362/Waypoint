@@ -21,7 +21,7 @@ pub(super) fn message(code: &str) -> String {
         "schema_value" => gettext(
             "Check the required fields, types, limits and allowed values in waypoint.config.json.",
         ),
-        "profile_name" => gettext("Enter a profile name with 1 to 80 visible characters."),
+        "profile_name" => gettext("Enter a preset name with 1 to 80 visible characters."),
         "integrity" => {
             gettext("The files failed verification. Review the source and download a fresh copy.")
         }
@@ -43,23 +43,25 @@ pub(super) fn message(code: &str) -> String {
             "The selection or reviewed data changed. Refresh and review the operation again.",
         ),
         "profile_exists" => {
-            gettext("A profile with this name already exists. Choose another name.")
+            gettext("A preset with this name already exists. Choose another name.")
         }
         "confirmation" => gettext("Review and confirm the changes before continuing."),
         "archive_invalid" => {
             gettext("Check the archive format, contents and size before importing again.")
         }
         "source_conflict" => gettext(
-            "This mod ID belongs to another source in the profile. Review the installed mod first.",
+            "This mod ID belongs to another source in the preset. Review the installed mod first.",
         ),
         "pinned" => gettext("Clear the pinned version before choosing another release."),
         "ignored" => gettext("Resume updates for this version before installing it."),
         "catalog_error" => gettext("Check the catalog source and refresh its package data."),
-        "profile_error" => gettext("Check the profile and its storage location, then refresh."),
-        "package_error" => {
-            gettext("Check the package files and available space, then review Activity.")
-        }
+        "profile_error" => gettext("Check the preset and its storage location, then refresh."),
+        "package_error" => gettext(
+            "Check the package files and available space, then open Settings → Diagnostics.",
+        ),
         "update_error" => gettext("Check your connection and update channel, then try again."),
-        _ => gettext("Waypoint could not complete this action. Review Activity for details."),
+        _ => gettext(
+            "Waypoint could not complete this action. Open Settings → Diagnostics for details.",
+        ),
     }
 }

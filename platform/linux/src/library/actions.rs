@@ -24,7 +24,7 @@ pub(super) fn confirm_remove_installation(
     let rows = rows.clone();
     let status = status.clone();
     let refresh_button = refresh_button.clone();
-    gtk::glib::MainContext::default().spawn_local(async move {
+    gtk::glib::spawn_future_local(async move {
         let confirmed = dialog.choose_future(Some(&parent)).await.ok() == Some(1);
         if !confirmed {
             return;
@@ -80,6 +80,124 @@ pub(super) fn confirm_remove_installation(
     });
 }
 
+pub(crate) fn launch_active_installation(
+    manager: &ManagerClient,
+    workspace: &crate::WorkspaceContext,
+    launch_button: &Button,
+    window: &ApplicationWindow,
+) {
+    let Some(info) = workspace.active_installation() else {
+        return;
+    };
+    let Some(product_id) = info.provider_product_id else {
+        return;
+    };
+    launch_button.set_sensitive(false);
+    let button_for_uri = launch_button.clone();
+    let window_for_err = window.clone();
+    let manager_for_uri = manager.clone();
+    let installation_for_uri = info.id.clone();
+    let provider_product_id_for_uri = product_id.clone();
+    crate::async_bridge::request_async(
+        manager,
+        json!({
+            "type": "get-standard-launch-uri",
+            "installation_id": info.id
+        }),
+        move |result| match result {
+            Ok(response) => {
+                let valid_handoff = response.get("handoff_only").and_then(Value::as_bool)
+                    == Some(true)
+                    && response
+                        .get("game_process_tracked")
+                        .and_then(Value::as_bool)
+                        == Some(false)
+                    && response
+                        .get("modded_launch_available")
+                        .and_then(Value::as_bool)
+                        .is_some()
+                    && response.get("installation_id").and_then(Value::as_str)
+                        == Some(installation_for_uri.as_str())
+                    && response.get("provider_product_id").and_then(Value::as_str)
+                        == Some(provider_product_id_for_uri.as_str());
+                let uri = response.get("uri").and_then(Value::as_str);
+                if !valid_handoff
+                    || !uri.is_some_and(|uri| {
+                        is_supported_steam_uri(uri, &provider_product_id_for_uri)
+                    })
+                {
+                    button_for_uri.set_sensitive(true);
+                    show_launch_notice(
+                        &window_for_err,
+                        &gettext("Launch unavailable"),
+                        &gettext(
+                            "The manager returned an invalid standard launch route; no application was opened.",
+                        ),
+                    );
+                    return;
+                }
+                let uri = uri.unwrap_or_default().to_owned();
+                let manager_for_record = manager_for_uri.clone();
+                let installation_for_record = installation_for_uri.clone();
+                let button_for_record = button_for_uri.clone();
+                let window_for_record = window_for_err.clone();
+                gio::AppInfo::launch_default_for_uri_async(
+                    &uri,
+                    None::<&gio::AppLaunchContext>,
+                    None::<&gio::Cancellable>,
+                    move |handoff_result| {
+                        let handed_off = handoff_result.is_ok();
+                        let err_msg = handoff_result.err().map(|error| error.to_string());
+                        crate::async_bridge::request_async(
+                            &manager_for_record,
+                            json!({
+                                "type": "record-standard-launch-handoff",
+                                "installation_id": installation_for_record,
+                                "handed_off": handed_off
+                            }),
+                            move |_| {
+                                button_for_record.set_sensitive(true);
+                                if let Some(detail) = err_msg {
+                                    show_launch_notice(
+                                        &window_for_record,
+                                        &gettext("Could not open Steam"),
+                                        &format_message(
+                                            gettext(
+                                                "The system could not open the Steam launch request: {detail}",
+                                            ),
+                                            &detail,
+                                        ),
+                                    );
+                                }
+                            },
+                        );
+                    },
+                );
+            }
+            Err(error) => {
+                button_for_uri.set_sensitive(true);
+                show_launch_notice(
+                    &window_for_err,
+                    &gettext("Could not launch game"),
+                    &error,
+                );
+            }
+        },
+    );
+}
+
+fn show_launch_notice(window: &ApplicationWindow, heading: &str, body: &str) {
+    let dialog = adw::AlertDialog::builder()
+        .heading(heading)
+        .body(body)
+        .close_response("ok")
+        .default_response("ok")
+        .build();
+    let ok = gettext("OK");
+    dialog.add_responses(&[("ok", &ok)]);
+    dialog.present(Some(window));
+}
+
 pub(super) fn start_standard_handoff(
     manager: &ManagerClient,
     installation_id: String,
@@ -120,7 +238,7 @@ pub(super) fn start_standard_handoff(
                 && response
                     .get("modded_launch_available")
                     .and_then(Value::as_bool)
-                    == Some(false)
+                    .is_some()
                 && response.get("installation_id").and_then(Value::as_str)
                     == Some(installation_for_uri.as_str())
                 && response.get("provider_product_id").and_then(Value::as_str)
@@ -205,6 +323,282 @@ pub(super) fn start_standard_handoff(
             );
         },
     );
+}
+
+pub(super) fn open_launch_options_dialog(
+    parent: &ApplicationWindow,
+    manager: &ManagerClient,
+    installation_id: String,
+    display_name: String,
+) {
+    let toolbar = adw::ToolbarView::new();
+    let header = adw::HeaderBar::new();
+    let save_button = Button::with_label(&gettext("Save"));
+    save_button.add_css_class("suggested-action");
+    save_button.set_sensitive(false);
+    header.pack_end(&save_button);
+    toolbar.add_top_bar(&header);
+
+    let body = GtkBox::new(Orientation::Vertical, 14);
+    body.set_margin_top(16);
+    body.set_margin_bottom(20);
+    body.set_margin_start(18);
+    body.set_margin_end(18);
+
+    let status_label = Label::builder()
+        .label(gettext("Loading launch plan…"))
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["dimmed", "caption"])
+        .build();
+    body.append(&status_label);
+
+    let options_group = adw::PreferencesGroup::builder()
+        .title(gettext("Launch options"))
+        .description(gettext(
+            "Configure custom arguments and Proton DLL overrides for Steam.",
+        ))
+        .build();
+    let custom_args_row = adw::EntryRow::builder()
+        .title(gettext("Custom launch arguments"))
+        .build();
+    let custom_args_tip = gettext("Example: MANGOHUD=1 %command% --skip-intro");
+    custom_args_row.set_tooltip_text(Some(&custom_args_tip));
+    let proton_override_row = adw::EntryRow::builder()
+        .title(gettext("Proton WINEDLLOVERRIDES"))
+        .build();
+    options_group.add(&custom_args_row);
+    options_group.add(&proton_override_row);
+    body.append(&options_group);
+
+    let env_label = Label::builder()
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["dimmed", "caption"])
+        .build();
+    body.append(&env_label);
+
+    let preview_group = adw::PreferencesGroup::builder()
+        .title(gettext("Steam Launch Options Preview"))
+        .build();
+    let preview_box = GtkBox::new(Orientation::Vertical, 8);
+    preview_box.add_css_class("card");
+    preview_box.add_css_class("waypoint-card");
+    let preview_label = Label::builder()
+        .label("%command%")
+        .wrap(true)
+        .selectable(true)
+        .xalign(0.0)
+        .css_classes(["monospace"])
+        .build();
+    let copy_row = GtkBox::new(Orientation::Horizontal, 8);
+    let copy_inner = GtkBox::new(Orientation::Horizontal, 6);
+    copy_inner.append(&gtk::Image::from_icon_name("edit-copy-symbolic"));
+    copy_inner.append(&Label::new(Some(&gettext("Copy Steam Launch Options"))));
+    let copy_button = Button::builder().child(&copy_inner).build();
+    let copy_feedback = Label::builder()
+        .xalign(0.0)
+        .hexpand(true)
+        .css_classes(["dimmed", "caption"])
+        .build();
+    copy_row.append(&copy_button);
+    copy_row.append(&copy_feedback);
+    preview_box.append(&preview_label);
+    preview_box.append(&copy_row);
+    preview_group.add(&preview_box);
+    body.append(&preview_group);
+
+    let notes_label = Label::builder()
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["dimmed", "caption"])
+        .build();
+    body.append(&notes_label);
+
+    let scroller = ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&body)
+        .build();
+    toolbar.set_content(Some(&scroller));
+
+    let title = crate::interpolate(
+        gettext("Launch Options · {name}"),
+        &[("name", &display_name)],
+    );
+    let dialog = adw::Dialog::builder()
+        .title(title)
+        .content_width(560)
+        .content_height(520)
+        .child(&toolbar)
+        .build();
+
+    let preview_for_copy = preview_label.clone();
+    let feedback_for_copy = copy_feedback.clone();
+    copy_button.connect_clicked(move |button| {
+        let text = preview_for_copy.text();
+        if !text.is_empty() {
+            button.clipboard().set_text(&text);
+            feedback_for_copy.set_text(&gettext("Copied to clipboard."));
+        }
+    });
+
+    let apply_plan: Rc<dyn Fn(&Value)> = {
+        let custom_args_row = custom_args_row.clone();
+        let proton_override_row = proton_override_row.clone();
+        let env_label = env_label.clone();
+        let preview_label = preview_label.clone();
+        let notes_label = notes_label.clone();
+        let save_button = save_button.clone();
+        Rc::new(move |plan: &Value| {
+            let custom_args = plan
+                .pointer("/launch_options/custom_args")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let proton_override = plan
+                .pointer("/launch_options/proton_dll_override")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            custom_args_row.set_text(custom_args);
+            proton_override_row.set_text(proton_override);
+
+            let exec_env = plan
+                .get("execution_environment")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let proton_detected = plan
+                .get("proton_detected")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let suggested = plan
+                .get("suggested_dll_override")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let effective = plan
+                .get("effective_dll_override")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !suggested.is_empty() {
+                proton_override_row.set_tooltip_text(Some(&crate::interpolate(
+                    gettext("Suggested override: {value}"),
+                    &[("value", suggested)],
+                )));
+            }
+            let env_summary = if proton_detected {
+                if effective.is_empty() {
+                    crate::interpolate(
+                        gettext("Environment: {env} · Proton/Wine detected"),
+                        &[("env", exec_env)],
+                    )
+                } else {
+                    crate::interpolate(
+                        gettext(
+                            "Environment: {env} · Proton/Wine detected · Active WINEDLLOVERRIDES: {override}",
+                        ),
+                        &[("env", exec_env), ("override", effective)],
+                    )
+                }
+            } else {
+                crate::interpolate(gettext("Environment: {env}"), &[("env", exec_env)])
+            };
+            env_label.set_text(&env_summary);
+
+            let preview = plan
+                .get("steam_launch_options_preview")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("%command%");
+            preview_label.set_text(preview);
+
+            let notes = plan
+                .get("notes")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            notes_label.set_text(&notes);
+            notes_label.set_visible(!notes.is_empty());
+            save_button.set_sensitive(true);
+        })
+    };
+
+    let apply_for_load = Rc::clone(&apply_plan);
+    let status_for_load = status_label.clone();
+    crate::async_bridge::request_async(
+        manager,
+        json!({
+            "type": "get-launch-plan",
+            "installation_id": installation_id
+        }),
+        move |result| match result {
+            Ok(plan) => {
+                apply_for_load(&plan);
+                status_for_load.set_text(&gettext(
+                    "Paste the Steam Launch Options preview into Steam Properties → General.",
+                ));
+            }
+            Err(error) => {
+                status_for_load.set_text(&format_message(
+                    gettext("Could not load launch plan: {detail}"),
+                    &error,
+                ));
+            }
+        },
+    );
+
+    let manager_for_save = manager.clone();
+    let args_for_save = custom_args_row;
+    let override_for_save = proton_override_row;
+    let status_for_save = status_label;
+    let apply_for_save = apply_plan;
+    save_button.connect_clicked(move |button| {
+        button.set_sensitive(false);
+        status_for_save.set_text(&gettext("Saving launch options…"));
+        let custom_args = args_for_save.text().to_string();
+        let override_text = override_for_save.text().trim().to_owned();
+        let proton_dll_override = if override_text.is_empty() {
+            Value::Null
+        } else {
+            Value::String(override_text)
+        };
+        let button_done = button.clone();
+        let status_done = status_for_save.clone();
+        let apply_done = Rc::clone(&apply_for_save);
+        crate::async_bridge::request_async(
+            &manager_for_save,
+            json!({
+                "type": "set-installation-launch-options",
+                "installation_id": installation_id,
+                "custom_args": custom_args,
+                "proton_dll_override": proton_dll_override
+            }),
+            move |result| {
+                button_done.set_sensitive(true);
+                match result {
+                    Ok(value) => {
+                        if let Some(plan) = value.get("launch_plan") {
+                            apply_done(plan);
+                        }
+                        status_done.set_text(&gettext("Launch options saved."));
+                    }
+                    Err(error) => {
+                        status_done.set_text(&format_message(
+                            gettext("Could not save launch options: {detail}"),
+                            &error,
+                        ));
+                    }
+                }
+            },
+        );
+    });
+
+    dialog.present(Some(parent));
 }
 
 fn is_supported_steam_uri(uri: &str, expected_app_id: &str) -> bool {

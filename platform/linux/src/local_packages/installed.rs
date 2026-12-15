@@ -9,6 +9,7 @@ pub(super) fn load_active_profile(ws: &ModWorkspace, status_after_refresh: Optio
     ws.refresh.set_sensitive(false);
     ws.reset_for_reload();
     ws.hero_meta.set_text(&gettext("Loading active preset…"));
+    ws.refresh_deployment_status();
 
     let ws_for_result = ws.clone();
     run_request(
@@ -16,7 +17,7 @@ pub(super) fn load_active_profile(ws: &ModWorkspace, status_after_refresh: Optio
         json!({"type": "open-mods"}),
         None,
         ws.status.clone(),
-        gettext("Loading profiles…"),
+        gettext("Loading presets…"),
         move |response| {
             if ws_for_result.load_generation.get() != generation {
                 return;
@@ -30,7 +31,7 @@ pub(super) fn load_active_profile(ws: &ModWorkspace, status_after_refresh: Optio
                         ws_for_result.refresh_hero();
                         ws_for_result
                             .status
-                            .set_text(&gettext("Manager returned an invalid profile list."));
+                            .set_text(&gettext("Manager returned an invalid preset list."));
                         return;
                     }
                 },
@@ -39,7 +40,7 @@ pub(super) fn load_active_profile(ws: &ModWorkspace, status_after_refresh: Optio
                     ws_for_result.workspace.set_profile(None);
                     ws_for_result.refresh_hero();
                     ws_for_result.status.set_text(&interpolate(
-                        gettext("Could not read profiles: {detail}"),
+                        gettext("Could not read presets: {detail}"),
                         &[("detail", &error)],
                     ));
                     return;
@@ -65,7 +66,7 @@ pub(super) fn load_active_profile(ws: &ModWorkspace, status_after_refresh: Optio
                 ws_for_result.close_inspector();
                 ws_for_result.refresh_hero();
                 ws_for_result.status.set_text(&gettext(
-                    "No active preset. Create and select a profile first.",
+                    "No active preset. Create and select a preset first.",
                 ));
                 return;
             };
@@ -101,30 +102,30 @@ fn load_profile_mods(
                 Ok(value) => value,
                 Err(error) => {
                     ws_for_result.status.set_text(&interpolate(
-                        gettext("Could not read profile packages: {detail}"),
+                        gettext("Could not read preset packages: {detail}"),
                         &[("detail", &error)],
                     ));
                     return;
                 }
             };
             let Some(mods) = value.get("mods").and_then(Value::as_array) else {
-                ws_for_result.status.set_text(&gettext(
-                    "Manager returned an invalid profile package list.",
-                ));
+                ws_for_result
+                    .status
+                    .set_text(&gettext("Manager returned an invalid preset package list."));
                 return;
             };
             let Some(revision) = value.get("revision").and_then(Value::as_u64) else {
                 ws_for_result
                     .status
-                    .set_text(&gettext("Manager returned an invalid profile revision."));
+                    .set_text(&gettext("Manager returned an invalid preset revision."));
                 return;
             };
             if value.get("profile_id").and_then(Value::as_str) != Some(profile.id.as_str())
                 || mods.iter().any(|item| !profile_mod_is_valid(item))
             {
-                ws_for_result.status.set_text(&gettext(
-                    "Manager returned an invalid profile package list.",
-                ));
+                ws_for_result
+                    .status
+                    .set_text(&gettext("Manager returned an invalid preset package list."));
                 return;
             }
 
@@ -156,6 +157,7 @@ fn load_profile_mods(
             let has_mods = !ws_for_result.mods.borrow().is_empty();
             ws_for_result.enable_all.set_sensitive(has_mods);
             ws_for_result.disable_all.set_sensitive(has_mods);
+            ws_for_result.render_deploy_button_and_popover();
 
             render_mod_list(&ws_for_result);
 
@@ -186,51 +188,68 @@ pub(super) fn refresh_profile_health(
     expected_generation: u64,
     reload_on_conflict_change: bool,
 ) {
-    let worker_manager = ws.manager.clone();
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(worker_manager.request(json!({
+    let ws_for_result = ws.clone();
+    crate::async_bridge::request_async(
+        &ws.manager,
+        json!({
             "type": "analyze-profile-health",
             "profile_id": profile_id
-        })));
-    });
-    let ws_for_result = ws.clone();
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(Ok(value)) => {
-                if ws_for_result.load_generation.get() != expected_generation {
-                    return gtk::glib::ControlFlow::Break;
-                }
-                let snapshot = parse_health_snapshot(&value);
-                let new_conflict_count = snapshot.file_conflict_count;
-                *ws_for_result.health.borrow_mut() = snapshot;
-                render_health_button_and_popover(&ws_for_result);
-                if ws_for_result.busy.get() {
-                    return gtk::glib::ControlFlow::Break;
-                }
-                let current_conflict_count = ws_for_result
-                    .file_conflicts
-                    .borrow()
-                    .iter()
-                    .filter(|conflict| !conflict.identical_content)
-                    .count();
-                if reload_on_conflict_change && new_conflict_count != current_conflict_count {
-                    let existing = ws_for_result.status.text().to_string();
-                    let preserved = (!existing.is_empty()).then_some(existing);
-                    load_active_profile(&ws_for_result, preserved);
-                    return gtk::glib::ControlFlow::Break;
-                }
-                render_mod_list(&ws_for_result);
-                let inspected = ws_for_result.inspected_id.borrow().clone();
-                if let Some(id) = inspected.as_deref() {
-                    render_inspector(&ws_for_result, Some(id));
-                }
-                gtk::glib::ControlFlow::Break
+        }),
+        move |result| {
+            let Ok(value) = result else {
+                return;
+            };
+            if ws_for_result.load_generation.get() != expected_generation {
+                return;
             }
-            Ok(Err(_)) | Err(TryRecvError::Disconnected) => gtk::glib::ControlFlow::Break,
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            let snapshot = parse_health_snapshot(&value);
+            let new_conflict_count = snapshot.file_conflict_count;
+            *ws_for_result.health.borrow_mut() = snapshot;
+            render_health_button_and_popover(&ws_for_result);
+            if ws_for_result.is_any_busy() {
+                return;
+            }
+            let current_conflict_count = ws_for_result
+                .file_conflicts
+                .borrow()
+                .iter()
+                .filter(|conflict| !conflict.identical_content)
+                .count();
+            if reload_on_conflict_change && new_conflict_count != current_conflict_count {
+                let existing = ws_for_result.status.text().to_string();
+                let preserved = (!existing.is_empty()).then_some(existing);
+                load_active_profile(&ws_for_result, preserved);
+                return;
+            }
+            update_rendered_rows_health_in_place(&ws_for_result);
+            let inspected = ws_for_result.inspected_id.borrow().clone();
+            if let Some(id) = inspected.as_deref() {
+                render_inspector(&ws_for_result, Some(id));
+            }
+        },
+    );
+}
+
+fn update_rendered_rows_health_in_place(ws: &ModWorkspace) {
+    let health = ws.health.borrow().clone();
+    let mods = ws.mods.borrow();
+    let by_id: BTreeMap<&str, &ModItemData> = mods
+        .iter()
+        .map(|item| (item.package_id.as_str(), item))
+        .collect();
+    for row in ws.rendered_rows.borrow().iter() {
+        let Some(item) = by_id.get(row.package_id.as_str()) else {
+            continue;
+        };
+        let (subtitle_text, next_css) = build_mod_subtitle(item, &health);
+        row.subtitle_label.set_text(&subtitle_text);
+        let mut current_css = row.subtitle_css.borrow_mut();
+        if *current_css != next_css {
+            row.subtitle_label.remove_css_class(*current_css);
+            row.subtitle_label.add_css_class(next_css);
+            *current_css = next_css;
         }
-    });
+    }
 }
 
 fn render_health_button_and_popover(ws: &ModWorkspace) {
@@ -286,7 +305,7 @@ fn render_health_button_and_popover(ws: &ModWorkspace) {
 
     clear_rows(&ws.health_content);
     let heading = Label::builder()
-        .label(gettext("Profile health"))
+        .label(gettext("Preset health"))
         .xalign(0.0)
         .build();
     heading.add_css_class("heading");

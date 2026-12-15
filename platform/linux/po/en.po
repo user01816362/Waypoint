@@ -7,10 +7,10 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Waypoint\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 22:11+0300\n"
-"PO-Revision-Date: 2026-12-15 22:04+0300\n"
+"POT-Creation-Date: 2026-12-16 01:59+0300\n"
+"PO-Revision-Date: 2026-12-16 01:28+0300\n"
 "Last-Translator: Automatically generated\n"
-"Language-Team: English\n"
+"Language-Team: none\n"
 "Language: en\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -39,53 +39,134 @@ msgstr "Manager"
 msgid "Information"
 msgstr "Information"
 
-msgid "Profile created"
-msgstr "Profile created"
+msgid "Checked for Waypoint app updates"
+msgstr "Checked for Waypoint app updates"
 
-msgid "Active profile changed"
-msgstr "Active profile changed"
+msgid "App update operation failed"
+msgstr "App update operation failed"
 
-msgid "Profile duplicated"
-msgstr "Profile duplicated"
+msgid "Waypoint app update staged and verified"
+msgstr "Waypoint app update staged and verified"
 
-msgid "Profile renamed"
-msgstr "Profile renamed"
+msgid "Catalog cache unavailable"
+msgstr "Catalog cache unavailable"
 
-msgid "Profile deleted"
-msgstr "Profile deleted"
+msgid "Catalog source disabled"
+msgstr "Catalog source disabled"
 
-msgid "Profile restored"
-msgstr "Profile restored"
+msgid "Catalog source enabled"
+msgstr "Catalog source enabled"
 
-msgid "Profile exported"
-msgstr "Profile exported"
+msgid "Catalog package download failed"
+msgstr "Catalog package download failed"
 
-msgid "Profile imported"
-msgstr "Profile imported"
+msgid "Catalog packages downloaded and staged"
+msgstr "Catalog packages downloaded and staged"
 
-msgid "Settings saved"
-msgstr "Settings saved"
+msgid "Catalog refresh failed"
+msgstr "Catalog refresh failed"
 
-msgid "Setup opened or resumed"
-msgstr "Setup opened or resumed"
+msgid "Catalog refreshed"
+msgstr "Catalog refreshed"
 
-msgid "Setup step completed"
-msgstr "Setup step completed"
+msgid "Custom catalog source added"
+msgstr "Custom catalog source added"
 
-msgid "Setup skipped for now"
-msgstr "Setup skipped for now"
+msgid "Custom catalog source removed"
+msgstr "Custom catalog source removed"
 
-msgid "Setup reset"
-msgstr "Setup reset"
+msgid "Skipped malformed diagnostic log lines"
+msgstr "Skipped malformed diagnostic log lines"
 
-msgid "Setup installation selection changed"
-msgstr "Setup installation selection changed"
+msgid "Download cancelled"
+msgstr "Download cancelled"
 
-msgid "Setup profile selected"
-msgstr "Setup profile selected"
+msgid "Epic Games manifest directory could not be read"
+msgstr "Epic Games manifest directory could not be read"
 
-msgid "Setup changes reviewed"
-msgstr "Setup changes reviewed"
+msgid "Epic Games manifest entry limit reached"
+msgstr "Epic Games manifest entry limit reached"
+
+msgid "Epic Games manifest file could not be read"
+msgstr "Epic Games manifest file could not be read"
+
+msgid "Epic Games manifest data is invalid"
+msgstr "Epic Games manifest data is invalid"
+
+msgid "Skipped an invalid Epic Games manifest record"
+msgstr "Skipped an invalid Epic Games manifest record"
+
+msgid "Could not update library from Epic Games"
+msgstr "Could not update library from Epic Games"
+
+msgid "Game installation scan completed"
+msgstr "Game installation scan completed"
+
+msgid "Game folder added to library"
+msgstr "Game folder added to library"
+
+msgid "Game removed from library"
+msgstr "Game removed from library"
+
+msgid "Active game changed"
+msgstr "Active game changed"
+
+msgid "Game library registry is unavailable"
+msgstr "Game library registry is unavailable"
+
+msgid "Heroic Epic metadata is invalid"
+msgstr "Heroic Epic metadata is invalid"
+
+msgid "Heroic Epic metadata could not be read"
+msgstr "Heroic Epic metadata could not be read"
+
+msgid "Heroic GOG metadata is invalid"
+msgstr "Heroic GOG metadata is invalid"
+
+msgid "Heroic GOG metadata could not be read"
+msgstr "Heroic GOG metadata could not be read"
+
+msgid "Could not update library from Heroic"
+msgstr "Could not update library from Heroic"
+
+msgid "Preset deployed to game folder"
+msgstr "Preset deployed to game folder"
+
+msgid "Game-folder deployment failed"
+msgstr "Game-folder deployment failed"
+
+msgid "Interrupted game-folder deployment recovered"
+msgstr "Interrupted game-folder deployment recovered"
+
+msgid "Launch options saved"
+msgstr "Launch options saved"
+
+msgid "Game folder restored to vanilla"
+msgstr "Game folder restored to vanilla"
+
+msgid "Local package import failed"
+msgstr "Local package import failed"
+
+msgid "Local package imported"
+msgstr "Local package imported"
+
+msgid "Could not save imported package to preset"
+msgstr "Could not save imported package to preset"
+
+msgid "Removed mod copy retained for preset history"
+msgstr "Removed mod copy retained for preset history"
+
+msgid "Manager operation failed"
+msgstr "Manager operation failed"
+
+msgid "Manager state lock recovered"
+msgstr "Manager state lock recovered"
+
+msgid "Included Waypoint catalog source updated"
+msgstr "Included Waypoint catalog source updated"
+
+msgid "Package recovery operation failed"
+msgstr "Package recovery operation failed"
 
 msgid "Incomplete package staging discarded"
 msgstr "Incomplete package staging discarded"
@@ -93,8 +174,143 @@ msgstr "Incomplete package staging discarded"
 msgid "Interrupted package removal restored"
 msgstr "Interrupted package removal restored"
 
-msgid "Manager operation failed"
-msgstr "Manager operation failed"
+msgid "Portable preset bundle exported"
+msgstr "Portable preset bundle exported"
+
+msgid "Portable preset bundle imported"
+msgstr "Portable preset bundle imported"
+
+msgid "Preset duplicated"
+msgstr "Preset duplicated"
+
+msgid "Preset share code exported"
+msgstr "Preset share code exported"
+
+msgid "Preset share code imported"
+msgstr "Preset share code imported"
+
+msgid "Mod configuration file reset to default"
+msgstr "Mod configuration file reset to default"
+
+msgid "Mod configuration file saved"
+msgstr "Mod configuration file saved"
+
+msgid "Preset created"
+msgstr "Preset created"
+
+msgid "Preset deleted"
+msgstr "Preset deleted"
+
+msgid "Preset exported"
+msgstr "Preset exported"
+
+msgid "Preset folder sync checked"
+msgstr "Preset folder sync checked"
+
+msgid "Preset folder sync conflict resolved"
+msgstr "Preset folder sync conflict resolved"
+
+msgid "Preset imported"
+msgstr "Preset imported"
+
+msgid "Preset load order changed"
+msgstr "Preset load order changed"
+
+msgid "Mod JSON override cleared"
+msgstr "Mod JSON override cleared"
+
+msgid "Mod JSON override saved"
+msgstr "Mod JSON override saved"
+
+msgid "Mod disabled in preset"
+msgstr "Mod disabled in preset"
+
+msgid "Mod enabled in preset"
+msgstr "Mod enabled in preset"
+
+msgid "Mod ignored version updated"
+msgstr "Mod ignored version updated"
+
+msgid "Mod version pin updated"
+msgstr "Mod version pin updated"
+
+msgid "Mod removed from preset"
+msgstr "Mod removed from preset"
+
+msgid "All mods disabled in preset"
+msgstr "All mods disabled in preset"
+
+msgid "All eligible mods enabled in preset"
+msgstr "All eligible mods enabled in preset"
+
+msgid "Selected mods disabled in preset"
+msgstr "Selected mods disabled in preset"
+
+msgid "Selected mods enabled in preset"
+msgstr "Selected mods enabled in preset"
+
+msgid "Selected mods removed from preset"
+msgstr "Selected mods removed from preset"
+
+msgid "Preset renamed"
+msgstr "Preset renamed"
+
+msgid "Preset revision restored"
+msgstr "Preset revision restored"
+
+msgid "Active preset changed"
+msgstr "Active preset changed"
+
+msgid "Preset game scope changed"
+msgstr "Preset game scope changed"
+
+msgid "Settings saved"
+msgstr "Settings saved"
+
+msgid "Setup step completed"
+msgstr "Setup step completed"
+
+msgid "Setup game selection changed"
+msgstr "Setup game selection changed"
+
+msgid "Setup preset selected"
+msgstr "Setup preset selected"
+
+msgid "Setup reset"
+msgstr "Setup reset"
+
+msgid "Setup opened or resumed"
+msgstr "Setup opened or resumed"
+
+msgid "Setup changes reviewed"
+msgstr "Setup changes reviewed"
+
+msgid "Setup skipped for now"
+msgstr "Setup skipped for now"
+
+msgid "Staged app update verified offline"
+msgstr "Staged app update verified offline"
+
+msgid "Standard Steam launch handed off"
+msgstr "Standard Steam launch handed off"
+
+msgid "Standard Steam launch handoff failed"
+msgstr "Standard Steam launch handoff failed"
+
+msgid "Steam app manifest could not be read"
+msgstr "Steam app manifest could not be read"
+
+msgid "Steam library list could not be read"
+msgstr "Steam library list could not be read"
+
+msgid "Steam library folder could not be read"
+msgstr "Steam library folder could not be read"
+
+msgid "Steam library scan failed"
+msgstr "Steam library scan failed"
+
+msgid "Unused stored packages pruned"
+msgstr "Unused stored packages pruned"
 
 msgid "Manager operation"
 msgstr "Manager operation"
@@ -105,8 +321,8 @@ msgstr "Catalog"
 msgid "Package"
 msgstr "Package"
 
-msgid "Profile"
-msgstr "Profile"
+msgid "Preset"
+msgstr "Preset"
 
 msgid "Loader"
 msgstr "Loader"
@@ -142,8 +358,8 @@ msgid "Mods"
 msgstr "Mods"
 
 #, rust-format
-msgid "{title} · {done} of {total} bytes"
-msgstr "{title} · {done} of {total} bytes"
+msgid "{title} · {done} of {total}"
+msgstr "{title} · {done} of {total}"
 
 msgid "Diagnostics & recovery"
 msgstr "Diagnostics & recovery"
@@ -307,8 +523,8 @@ msgid "Package: {package} {version}"
 msgstr "Package: {package} {version}"
 
 #, rust-format
-msgid "Owned data: {bytes} bytes"
-msgstr "Owned data: {bytes} bytes"
+msgid "Owned data: {size}"
+msgstr "Owned data: {size}"
 
 #, rust-format
 msgid "Owned files: {count}"
@@ -339,8 +555,11 @@ msgstr "Recovery action completed."
 msgid "Recovery request failed: {detail}"
 msgstr "Recovery request failed: {detail}"
 
-msgid "Recovery request stopped before returning a result."
-msgstr "Recovery request stopped before returning a result."
+msgid "The Waypoint manager stopped before returning a result."
+msgstr "The Waypoint manager stopped before returning a result."
+
+msgid "Installed"
+msgstr "Installed"
 
 msgid "All catalogs"
 msgstr "All catalogs"
@@ -348,72 +567,29 @@ msgstr "All catalogs"
 msgid "Catalog source"
 msgstr "Catalog source"
 
-msgid "Installed"
-msgstr "Installed"
-
-msgid ""
-"Add HTTPS catalog sources you trust. Waypoint never enables third-party "
-"catalogs automatically."
-msgstr ""
-"Add HTTPS catalog sources you trust. Waypoint never enables third-party "
-"catalogs automatically."
-
-msgid "Catalog sources"
-msgstr "Catalog sources"
-
-msgid "No catalog sources have been added."
-msgstr "No catalog sources have been added."
-
-msgid "Enable catalog"
-msgstr "Enable catalog"
-
-msgid "Refresh catalog"
-msgstr "Refresh catalog"
-
-msgid "Remove catalog"
-msgstr "Remove catalog"
-
-msgid "Add a catalog source"
-msgstr "Add a catalog source"
-
-msgid "Source ID"
-msgstr "Source ID"
-
-msgid "Catalog source ID"
-msgstr "Catalog source ID"
-
-msgid "Source name"
-msgstr "Source name"
-
-msgid "Catalog source name"
-msgstr "Catalog source name"
-
-msgid "HTTPS index URL"
-msgstr "HTTPS index URL"
-
-msgid "Catalog index HTTPS URL"
-msgstr "Catalog index HTTPS URL"
-
-msgid "Add source"
-msgstr "Add source"
-
-msgid "Browse packages"
-msgstr "Browse packages"
-
 msgid "Search names, authors, descriptions, or IDs"
 msgstr "Search names, authors, descriptions, or IDs"
 
 msgid "Search catalog packages"
 msgstr "Search catalog packages"
 
+msgid "Active Game"
+msgstr "Active Game"
+
+msgid "All Games"
+msgstr "All Games"
+
+msgid "Game scope"
+msgstr "Game scope"
+
 msgid "All packages"
 msgstr "All packages"
 
-msgid "In active profile"
-msgstr "In active profile"
+msgid "In active preset"
+msgstr "In active preset"
 
-msgid "Not in active profile"
-msgstr "Not in active profile"
+msgid "Not in active preset"
+msgstr "Not in active preset"
 
 msgid "Package filter"
 msgstr "Package filter"
@@ -424,19 +600,61 @@ msgstr "Search"
 msgid "Search cached catalog information or refresh a source first."
 msgstr "Search cached catalog information or refresh a source first."
 
-msgid "Selected package details"
-msgstr "Selected package details"
-
-msgid "Available versions and package details"
-msgstr "Available versions and package details"
-
-msgid ""
-"Verified catalog packages are stored in Waypoint's private package store."
-msgstr ""
-"Verified catalog packages are stored in Waypoint's private package store."
-
 msgid "Browse"
 msgstr "Browse"
+
+msgid "Catalog Sources"
+msgstr "Catalog Sources"
+
+msgid ""
+"Add HTTPS catalog sources you trust. Waypoint never enables third-party "
+"catalogs automatically."
+msgstr ""
+"Add HTTPS catalog sources you trust. Waypoint never enables third-party "
+"catalogs automatically."
+
+msgid "Add Community Catalog"
+msgstr "Add Community Catalog"
+
+msgid "Add Custom Catalog"
+msgstr "Add Custom Catalog"
+
+msgid ""
+"Connect any trusted HTTPS Waypoint JSON index or Thunderstore community API "
+"endpoint."
+msgstr ""
+"Connect any trusted HTTPS Waypoint JSON index or Thunderstore community API "
+"endpoint."
+
+msgid "Source ID"
+msgstr "Source ID"
+
+msgid "Source Name"
+msgstr "Source Name"
+
+msgid "HTTPS Index URL"
+msgstr "HTTPS Index URL"
+
+msgid "Auto-detect"
+msgstr "Auto-detect"
+
+msgid "Waypoint JSON"
+msgstr "Waypoint JSON"
+
+msgid "Thunderstore"
+msgstr "Thunderstore"
+
+msgid "Catalog Format"
+msgstr "Catalog Format"
+
+msgid "Add Source"
+msgstr "Add Source"
+
+msgid "Save catalog source"
+msgstr "Save catalog source"
+
+msgid "You can enable and refresh it after adding."
+msgstr "You can enable and refresh it after adding."
 
 msgid "Sources"
 msgstr "Sources"
@@ -466,49 +684,6 @@ msgstr "Manager returned an invalid catalog source result."
 msgid "Catalog source added."
 msgstr "Catalog source added."
 
-msgid "Updating catalog source…"
-msgstr "Updating catalog source…"
-
-msgid "Catalog source updated."
-msgstr "Catalog source updated."
-
-msgid "Refreshing catalog metadata…"
-msgstr "Refreshing catalog metadata…"
-
-msgid "Catalog refresh failed. Existing cached data was preserved."
-msgstr "Catalog refresh failed. Existing cached data was preserved."
-
-msgid "Manager returned an invalid catalog refresh result."
-msgstr "Manager returned an invalid catalog refresh result."
-
-#, rust-format
-msgid "Catalog refreshed: {count} packages."
-msgstr "Catalog refreshed: {count} packages."
-
-msgid "Only user-added catalog sources can be removed."
-msgstr "Only user-added catalog sources can be removed."
-
-msgid "Remove catalog source?"
-msgstr "Remove catalog source?"
-
-msgid "This removes the source and its cached package metadata from Waypoint."
-msgstr "This removes the source and its cached package metadata from Waypoint."
-
-msgid "Remove"
-msgstr "Remove"
-
-msgid "Removing catalog source…"
-msgstr "Removing catalog source…"
-
-msgid "Manager returned an invalid catalog removal result."
-msgstr "Manager returned an invalid catalog removal result."
-
-msgid "Catalog source removed."
-msgstr "Catalog source removed."
-
-msgid "Select a package to review its metadata."
-msgstr "Select a package to review its metadata."
-
 msgid "Searching cached catalog metadata…"
 msgstr "Searching cached catalog metadata…"
 
@@ -532,28 +707,23 @@ msgstr "No packages match this search. Refresh a source or change the filters."
 msgid "Catalog manager is unavailable: {detail}"
 msgstr "Catalog manager is unavailable: {detail}"
 
-#, rust-format
-msgid "Download {name} {version} to profile"
-msgstr "Download {name} {version} to profile"
+msgid "Computed on download"
+msgstr "Computed on download"
 
-#, rust-format
-msgid "Download {name} {version} and add it to a profile"
-msgstr "Download {name} {version} and add it to a profile"
+msgid "Checking the active preset…"
+msgstr "Checking the active preset…"
 
-msgid "Checking the active profile…"
-msgstr "Checking the active profile…"
+msgid "Manager returned an invalid preset list."
+msgstr "Manager returned an invalid preset list."
 
-msgid "Manager returned an invalid profile list."
-msgstr "Manager returned an invalid profile list."
+msgid "Create or select a preset before adding catalog packages."
+msgstr "Create or select a preset before adding catalog packages."
 
-msgid "Create or select a profile before adding catalog packages."
-msgstr "Create or select a profile before adding catalog packages."
+msgid "Manager returned an invalid active preset."
+msgstr "Manager returned an invalid active preset."
 
-msgid "Manager returned an invalid active profile."
-msgstr "Manager returned an invalid active profile."
-
-msgid "Resolving the exact dependency plan for this profile…"
-msgstr "Resolving the exact dependency plan for this profile…"
+msgid "Resolving the exact dependency plan for this preset…"
+msgstr "Resolving the exact dependency plan for this preset…"
 
 msgid "The manager returned an invalid package plan."
 msgstr "The manager returned an invalid package plan."
@@ -570,18 +740,6 @@ msgstr "Keep"
 msgid "Unknown action"
 msgstr "Unknown action"
 
-#, rust-format
-msgid ""
-"• {package} {version} · {action} · previous: {previous} · enabled after "
-"install: {enabled}\n"
-"  Dependencies: {dependencies}\n"
-"  Artifact: {filename} · {size} bytes · SHA-256: {sha}"
-msgstr ""
-"• {package} {version} · {action} · previous: {previous} · enabled after "
-"install: {enabled}\n"
-"  Dependencies: {dependencies}\n"
-"  Artifact: {filename} · {size} bytes · SHA-256: {sha}"
-
 msgid "Yes"
 msgstr "Yes"
 
@@ -590,31 +748,43 @@ msgstr "No"
 
 #, rust-format
 msgid ""
+"• {package} {version} · {action} · previous: {previous} · enabled after "
+"install: {enabled}\n"
+"  Dependencies: {dependencies}\n"
+"  Artifact: {filename} · {size} · SHA-256: {sha}"
+msgstr ""
+"• {package} {version} · {action} · previous: {previous} · enabled after "
+"install: {enabled}\n"
+"  Dependencies: {dependencies}\n"
+"  Artifact: {filename} · {size} · SHA-256: {sha}"
+
+#, rust-format
+msgid ""
 "Catalog: {catalog}\n"
-"Profile: {profile} · revision {revision}\n"
+"Preset: {profile} · revision {revision}\n"
 "Exact dependency plan:\n"
 "{packages}\n"
-"Selected release artifact: {filename} · {size} bytes · SHA-256 {sha256}\n"
+"Selected release artifact: {filename} · {size} · SHA-256 {sha256}\n"
 "Reviewed plan SHA-256: {plan_sha256}\n"
 "\n"
 "Waypoint verifies each archive and keeps it in its private package store. No "
-"game files are changed; modded launch remains unavailable."
+"game files are changed until you deploy."
 msgstr ""
 "Catalog: {catalog}\n"
-"Profile: {profile} · revision {revision}\n"
+"Preset: {profile} · revision {revision}\n"
 "Exact dependency plan:\n"
 "{packages}\n"
-"Selected release artifact: {filename} · {size} bytes · SHA-256 {sha256}\n"
+"Selected release artifact: {filename} · {size} · SHA-256 {sha256}\n"
 "Reviewed plan SHA-256: {plan_sha256}\n"
 "\n"
 "Waypoint verifies each archive and keeps it in its private package store. No "
-"game files are changed; modded launch remains unavailable."
+"game files are changed until you deploy."
 
 msgid "Review catalog package download"
 msgstr "Review catalog package download"
 
-msgid "Download and add to profile"
-msgstr "Download and add to profile"
+msgid "Install to preset"
+msgstr "Install to preset"
 
 msgid "Downloading and verifying package artifacts…"
 msgstr "Downloading and verifying package artifacts…"
@@ -622,31 +792,23 @@ msgstr "Downloading and verifying package artifacts…"
 msgid "Manager returned an invalid catalog download result."
 msgstr "Manager returned an invalid catalog download result."
 
-msgid "Refreshing profile package state…"
-msgstr "Refreshing profile package state…"
+msgid "Refreshing preset package state…"
+msgstr "Refreshing preset package state…"
 
-msgid "Packages were staged, but the refreshed profile response was invalid."
-msgstr "Packages were staged, but the refreshed profile response was invalid."
+msgid "Packages were staged, but the refreshed preset response was invalid."
+msgstr "Packages were staged, but the refreshed preset response was invalid."
 
 #, rust-format
 msgid ""
 "Verified {packages} package entries ({downloaded} downloaded, {reused} "
-"reused) in profile revision {revision}. No game files were changed."
+"reused) in preset revision {revision}."
 msgstr ""
 "Verified {packages} package entries ({downloaded} downloaded, {reused} "
-"reused) in profile revision {revision}. No game files were changed."
+"reused) in preset revision {revision}."
 
 #, rust-format
 msgid "Catalog request failed: {detail}"
 msgstr "Catalog request failed: {detail}"
-
-msgid ""
-"Could not load package details. Review the status message and try again."
-msgstr ""
-"Could not load package details. Review the status message and try again."
-
-msgid "Catalog request stopped before returning a result."
-msgstr "Catalog request stopped before returning a result."
 
 msgid "Catalogs changed. Search again to refresh package results."
 msgstr "Catalogs changed. Search again to refresh package results."
@@ -663,31 +825,35 @@ msgstr "Clock skew"
 msgid "No cache"
 msgstr "No cache"
 
-msgid "Included source"
-msgstr "Included source"
-
-msgid "User-added source"
-msgstr "User-added source"
-
-msgid "Unknown source origin"
-msgstr "Unknown source origin"
+msgid "Deprecated"
+msgstr "Deprecated"
 
 #, rust-format
-msgid "{name} by {author} · {catalog} · {origin} · {freshness}"
-msgstr "{name} by {author} · {catalog} · {origin} · {freshness}"
+msgid "by {author}"
+msgstr "by {author}"
+
+msgid "Inspect…"
+msgstr "Inspect…"
 
 #, rust-format
-msgid "Review package {name}"
-msgstr "Review package {name}"
+msgid "Inspect package {name}"
+msgstr "Inspect package {name}"
 
 msgid "Loading package details…"
 msgstr "Loading package details…"
 
-msgid "Manager returned invalid package details."
-msgstr "Manager returned invalid package details."
+#, rust-format
+msgid "Could not load package details: {detail}"
+msgstr "Could not load package details: {detail}"
 
-msgid "User-added source; review its owner and metadata"
-msgstr "User-added source; review its owner and metadata"
+msgid "Included source"
+msgstr "Included source"
+
+msgid "Custom source"
+msgstr "Custom source"
+
+msgid "Unknown source"
+msgstr "Unknown source"
 
 msgid "Fresh cache"
 msgstr "Fresh cache"
@@ -695,36 +861,53 @@ msgstr "Fresh cache"
 msgid "Stale cache"
 msgstr "Stale cache"
 
-msgid "System clock differs from cache timestamp"
-msgstr "System clock differs from cache timestamp"
-
 msgid "No cached metadata"
 msgstr "No cached metadata"
 
 #, rust-format
-msgid ""
-"{name}\n"
-"ID: {id}\n"
-"By {author}\n"
-"Source: {catalog}\n"
-"{origin} · {freshness}\n"
-"\n"
-"{description}"
-msgstr ""
-"{name}\n"
-"ID: {id}\n"
-"By {author}\n"
-"Source: {catalog}\n"
-"{origin} · {freshness}\n"
-"\n"
-"{description}"
+msgid "By {author}"
+msgstr "By {author}"
 
 #, rust-format
-msgid "Version {version}"
-msgstr "Version {version}"
+msgid "Package page: {url}"
+msgstr "Package page: {url}"
+
+msgid "Package version"
+msgstr "Package version"
+
+msgid "Install"
+msgstr "Install"
+
+#, rust-format
+msgid "Download size: {size} · File: {filename}"
+msgstr "Download size: {size} · File: {filename}"
 
 msgid "No downloadable release artifact is available for this Linux system."
 msgstr "No downloadable release artifact is available for this Linux system."
+
+msgid "Technical Details"
+msgstr "Technical Details"
+
+msgid "Checksum, artifact URL, dependencies, and targets"
+msgstr "Checksum, artifact URL, dependencies, and targets"
+
+msgid "SHA-256"
+msgstr "SHA-256"
+
+msgid "Artifact URL"
+msgstr "Artifact URL"
+
+msgid "Platform Target"
+msgstr "Platform Target"
+
+msgid "Dependencies"
+msgstr "Dependencies"
+
+msgid "Conflicts"
+msgstr "Conflicts"
+
+msgid "Listed Targets"
+msgstr "Listed Targets"
 
 msgid "Dependency plan is ready"
 msgstr "Dependency plan is ready"
@@ -735,115 +918,15 @@ msgstr "Dependency plan is blocked"
 msgid "Dependency plan was not evaluated"
 msgstr "Dependency plan was not evaluated"
 
-msgid "Dependency plan preview"
-msgstr "Dependency plan preview"
+msgid "Dependency Preview"
+msgstr "Dependency Preview"
 
-msgid "Unavailable"
-msgstr "Unavailable"
-
-msgid "Cache state:"
-msgstr "Cache state:"
-
-msgid "Catalog metadata could not be validated."
-msgstr "Catalog metadata could not be validated."
-
-msgid "The selected catalog is disabled or unavailable."
-msgstr "The selected catalog is disabled or unavailable."
-
-msgid "The selected package version is no longer available."
-msgstr "The selected package version is no longer available."
-
-msgid "Required package is missing from enabled catalog sources:"
-msgstr "Required package is missing from enabled catalog sources:"
-
-msgid "No compatible release is available for:"
-msgstr "No compatible release is available for:"
-
-msgid ""
-"Multiple enabled catalog sources provide this package. Disable the unwanted "
-"source under Catalog Sources, then refresh this preview:"
-msgstr ""
-"Multiple enabled catalog sources provide this package. Disable the unwanted "
-"source under Catalog Sources, then refresh this preview:"
-
-msgid "The planned packages conflict:"
-msgstr "The planned packages conflict:"
-
-msgid "Dependency cycle detected at:"
-msgstr "Dependency cycle detected at:"
-
-msgid "The dependency plan is too large to preview safely."
-msgstr "The dependency plan is too large to preview safely."
-
-msgid "The preview limit has been reached."
-msgstr "The preview limit has been reached."
-
-msgid ""
-"This preview resolves cached dependency metadata only; it does not verify "
-"platform artifacts, active-profile conflicts, or game compatibility."
-msgstr ""
-"This preview resolves cached dependency metadata only; it does not verify "
-"platform artifacts, active-profile conflicts, or game compatibility."
-
-msgid "Dependencies"
-msgstr "Dependencies"
-
-msgid "Conflicts"
-msgstr "Conflicts"
-
-msgid "Not specified"
-msgstr "Not specified"
+msgid "Manager returned invalid package details."
+msgstr "Manager returned invalid package details."
 
 #, rust-format
-msgid ""
-"Source-listed target: {game} · {operating_system} · {architecture} · builds: "
-"{builds} · runtimes: {runtimes}"
-msgstr ""
-"Source-listed target: {game} · {operating_system} · {architecture} · builds: "
-"{builds} · runtimes: {runtimes}"
-
-#, rust-format
-msgid "Artifact: {filename}"
-msgstr "Artifact: {filename}"
-
-#, rust-format
-msgid "Platform: {operating_system} · {architecture}"
-msgstr "Platform: {operating_system} · {architecture}"
-
-#, rust-format
-msgid "Size: {size} bytes"
-msgstr "Size: {size} bytes"
-
-#, rust-format
-msgid "SHA-256: {sha256}"
-msgstr "SHA-256: {sha256}"
-
-#, rust-format
-msgid "Download URL: {url}"
-msgstr "Download URL: {url}"
-
-#, rust-format
-msgid "Version {version} technical details"
-msgstr "Version {version} technical details"
-
-msgid "Release notes, dependencies, targets, and artifacts"
-msgstr "Release notes, dependencies, targets, and artifacts"
-
-#, rust-format
-msgid "Readme: {url}"
-msgstr "Readme: {url}"
-
-msgid ""
-"Catalog metadata is supplied by the selected source. Waypoint can verify and "
-"store package archives in a profile; game installation and modded launch "
-"require a runtime-verified game integration."
-msgstr ""
-"Catalog metadata is supplied by the selected source. Waypoint can verify and "
-"store package archives in a profile; game installation and modded launch "
-"require a runtime-verified game integration."
-
-msgid "Package details loaded."
-msgstr "Package details loaded."
+msgid "{count} downloads"
+msgstr "{count} downloads"
 
 msgid "Catalog sources loaded."
 msgstr "Catalog sources loaded."
@@ -858,55 +941,129 @@ msgstr "Manager returned an invalid catalog source list."
 msgid "{name} (disabled)"
 msgstr "{name} (disabled)"
 
-msgid ""
-"Choose a catalog to inspect its origin, cache freshness, and package count."
-msgstr ""
-"Choose a catalog to inspect its origin, cache freshness, and package count."
+msgid "No catalog sources have been added."
+msgstr "No catalog sources have been added."
+
+msgid "Configured Catalogs"
+msgstr "Configured Catalogs"
 
 msgid "none"
 msgstr "none"
 
-msgid "In progress this session"
-msgstr "In progress this session"
+msgid "Refreshing"
+msgstr "Refreshing"
 
-msgid "Succeeded this session"
-msgstr "Succeeded this session"
+msgid "Refreshed"
+msgstr "Refreshed"
 
-msgid "Failed this session"
-msgstr "Failed this session"
+msgid "Refresh failed"
+msgstr "Refresh failed"
 
-msgid "Not checked this session"
-msgstr "Not checked this session"
+msgid "Not checked"
+msgstr "Not checked"
 
-#, rust-format
-msgid "{label}: {status} · {time}"
-msgstr "{label}: {status} · {time}"
+msgid "Included"
+msgstr "Included"
 
-msgid "Last refresh this session"
-msgstr "Last refresh this session"
+msgid "Custom"
+msgstr "Custom"
 
 #, rust-format
 msgid ""
-"{name} · {id}\n"
-"{provenance}\n"
-"{freshness} · {count} cached packages\n"
-"{refresh}\n"
+"{provenance} · {freshness} · {count} packages · {status}\n"
 "{url}"
 msgstr ""
-"{name} · {id}\n"
-"{provenance}\n"
-"{freshness} · {count} cached packages\n"
-"{refresh}\n"
+"{provenance} · {freshness} · {count} packages · {status}\n"
 "{url}"
 
-msgid "Disable catalog"
-msgstr "Disable catalog"
+msgid "Refresh catalog"
+msgstr "Refresh catalog"
 
-msgid "Loading configuration files…"
-msgstr "Loading configuration files…"
+msgid "Refreshing catalog metadata…"
+msgstr "Refreshing catalog metadata…"
 
-msgid "JSON Override"
-msgstr "JSON Override"
+msgid "Catalog refresh failed. Existing cached data was preserved."
+msgstr "Catalog refresh failed. Existing cached data was preserved."
+
+msgid "Manager returned an invalid catalog refresh result."
+msgstr "Manager returned an invalid catalog refresh result."
+
+#, rust-format
+msgid "Catalog refreshed: {count} packages."
+msgstr "Catalog refreshed: {count} packages."
+
+msgid "Remove catalog"
+msgstr "Remove catalog"
+
+msgid "Remove catalog source?"
+msgstr "Remove catalog source?"
+
+msgid "This removes the source and its cached package metadata from Waypoint."
+msgstr "This removes the source and its cached package metadata from Waypoint."
+
+msgid "Remove"
+msgstr "Remove"
+
+msgid "Removing catalog source…"
+msgstr "Removing catalog source…"
+
+msgid "Manager returned an invalid catalog removal result."
+msgstr "Manager returned an invalid catalog removal result."
+
+msgid "Catalog source removed."
+msgstr "Catalog source removed."
+
+#, rust-format
+msgid "Enable {name}"
+msgstr "Enable {name}"
+
+msgid "Updating catalog source…"
+msgstr "Updating catalog source…"
+
+msgid "Catalog source updated."
+msgstr "Catalog source updated."
+
+msgid "Loading community catalogs…"
+msgstr "Loading community catalogs…"
+
+#, rust-format
+msgid "Could not load community catalogs: {detail}"
+msgstr "Could not load community catalogs: {detail}"
+
+msgid "No community catalog presets are available."
+msgstr "No community catalog presets are available."
+
+msgid "Added"
+msgstr "Added"
+
+#, rust-format
+msgid ""
+"Add {name} ({url}) as a Thunderstore catalog source? Waypoint will fetch "
+"package metadata from this HTTPS endpoint when you refresh it."
+msgstr ""
+"Add {name} ({url}) as a Thunderstore catalog source? Waypoint will fetch "
+"package metadata from this HTTPS endpoint when you refresh it."
+
+msgid "Add community catalog?"
+msgstr "Add community catalog?"
+
+msgid "Adding community catalog…"
+msgstr "Adding community catalog…"
+
+msgid "Community catalog added. Refresh it to browse packages."
+msgstr "Community catalog added. Refresh it to browse packages."
+
+msgid "Open Config Folder"
+msgstr "Open Config Folder"
+
+msgid "Edit JSON"
+msgstr "Edit JSON"
+
+msgid "Discard unsaved changes?"
+msgstr "Discard unsaved changes?"
+
+msgid "You have unsaved configuration edits. Switch to the JSON editor?"
+msgstr "You have unsaved configuration edits. Switch to the JSON editor?"
 
 msgid "Configuration file"
 msgstr "Configuration file"
@@ -914,17 +1071,49 @@ msgstr "Configuration file"
 msgid "Raw Text"
 msgstr "Raw Text"
 
+msgid "Revert"
+msgstr "Revert"
+
 msgid "Reset to Default"
 msgstr "Reset to Default"
 
 msgid "Save"
 msgstr "Save"
 
+msgid "Sync to Game Folder"
+msgstr "Sync to Game Folder"
+
+msgid ""
+"Assign this preset to an available game installation to sync edits directly "
+"to its config folder."
+msgstr ""
+"Assign this preset to an available game installation to sync edits directly "
+"to its config folder."
+
+msgid ""
+"Only files under BepInEx/config, UserData, or config can be synced directly "
+"to the game folder."
+msgstr ""
+"Only files under BepInEx/config, UserData, or config can be synced directly "
+"to the game folder."
+
+msgid "You have unsaved configuration edits. Switch to another file?"
+msgstr "You have unsaved configuration edits. Switch to another file?"
+
+msgid "Switching between Form and Raw Text will discard your unsaved edits."
+msgstr "Switching between Form and Raw Text will discard your unsaved edits."
+
+msgid "Unsaved edits reverted."
+msgstr "Unsaved edits reverted."
+
 msgid "No changes to save."
 msgstr "No changes to save."
 
 msgid "Saving configuration file…"
 msgstr "Saving configuration file…"
+
+msgid "Configuration saved and synced to game folder."
+msgstr "Configuration saved and synced to game folder."
 
 msgid "Configuration saved."
 msgstr "Configuration saved."
@@ -934,9 +1123,6 @@ msgstr "Saved configuration could not be parsed."
 
 msgid "Could not save configuration"
 msgstr "Could not save configuration"
-
-msgid "Configuration save stopped unexpectedly."
-msgstr "Configuration save stopped unexpectedly."
 
 msgid "Reset configuration file?"
 msgstr "Reset configuration file?"
@@ -956,8 +1142,14 @@ msgstr "The manager returned an invalid configuration reset result."
 msgid "Could not reset configuration"
 msgstr "Could not reset configuration"
 
-msgid "Configuration reset stopped unexpectedly."
-msgstr "Configuration reset stopped unexpectedly."
+msgid "Game Folder"
+msgstr "Game Folder"
+
+msgid "Synced with Game Folder"
+msgstr "Synced with Game Folder"
+
+msgid "Out of sync with Game Folder"
+msgstr "Out of sync with Game Folder"
 
 msgid "Modified"
 msgstr "Modified"
@@ -972,15 +1164,69 @@ msgstr "General"
 msgid "Default:"
 msgstr "Default:"
 
+msgid "Loading configuration files…"
+msgstr "Loading configuration files…"
+
+msgid "Select a game in Library to open its configuration folder."
+msgstr "Select a game in Library to open its configuration folder."
+
+msgid "Opening configuration folder…"
+msgstr "Opening configuration folder…"
+
+msgid "The manager returned an invalid configuration folder path."
+msgstr "The manager returned an invalid configuration folder path."
+
+msgid "Could not open configuration folder"
+msgstr "Could not open configuration folder"
+
+msgid "Reloading saved preset JSON…"
+msgstr "Reloading saved preset JSON…"
+
+msgid "Preset override saved"
+msgstr "Preset override saved"
+
+msgid "No preset override"
+msgstr "No preset override"
+
+msgid "Saved JSON reloaded from the current preset revision."
+msgstr "Saved JSON reloaded from the current preset revision."
+
+msgid ""
+"The current preset JSON could not be loaded. Your draft is still available."
+msgstr ""
+"The current preset JSON could not be loaded. Your draft is still available."
+
+msgid "Could not reload preset JSON"
+msgstr "Could not reload preset JSON"
+
+msgid ""
+"Use a JSON object with simple fields. Check numbers and field sizes, or edit "
+"the JSON directly."
+msgstr ""
+"Use a JSON object with simple fields. Check numbers and field sizes, or edit "
+"the JSON directly."
+
+msgid "Loading configuration fields…"
+msgstr "Loading configuration fields…"
+
+msgid "Edit fields"
+msgstr "Edit fields"
+
+msgid "Apply to draft"
+msgstr "Apply to draft"
+
+msgid "Applying configuration fields…"
+msgstr "Applying configuration fields…"
+
 #, rust-format
 msgid "{name} · JSON configuration"
 msgstr "{name} · JSON configuration"
 
-msgid "Profile override saved"
-msgstr "Profile override saved"
+msgid "Back to .cfg"
+msgstr "Back to .cfg"
 
-msgid "No profile override"
-msgstr "No profile override"
+msgid "You have unsaved JSON edits. Switch back to .cfg editing?"
+msgstr "You have unsaved JSON edits. Switch back to .cfg editing?"
 
 #, rust-format
 msgid "Stored in preset {profile}."
@@ -996,11 +1242,8 @@ msgstr "Clear override"
 msgid "Reload"
 msgstr "Reload"
 
-msgid "Edit fields"
-msgstr "Edit fields"
-
-msgid "Save to profile"
-msgstr "Save to profile"
+msgid "Save to preset"
+msgstr "Save to preset"
 
 msgid "Discard unsaved configuration and reload?"
 msgstr "Discard unsaved configuration and reload?"
@@ -1008,76 +1251,37 @@ msgstr "Discard unsaved configuration and reload?"
 msgid "This replaces the draft with the current saved JSON."
 msgstr "This replaces the draft with the current saved JSON."
 
-msgid "Keep editing"
-msgstr "Keep editing"
-
 msgid "Configuration must be no larger than 1 MiB."
 msgstr "Configuration must be no larger than 1 MiB."
 
 msgid "Invalid JSON"
 msgstr "Invalid JSON"
 
-msgid "Saving profile configuration…"
-msgstr "Saving profile configuration…"
+msgid "Saving preset configuration…"
+msgstr "Saving preset configuration…"
 
 msgid "The manager returned an invalid configuration save result."
 msgstr "The manager returned an invalid configuration save result."
 
-msgid "Configuration save worker stopped unexpectedly."
-msgstr "Configuration save worker stopped unexpectedly."
-
-msgid "Clear this profile override?"
-msgstr "Clear this profile override?"
+msgid "Clear this preset override?"
+msgstr "Clear this preset override?"
 
 msgid ""
-"Remove this package's saved JSON configuration override from the profile."
+"Remove this package's saved JSON configuration override from the preset."
 msgstr ""
-"Remove this package's saved JSON configuration override from the profile."
+"Remove this package's saved JSON configuration override from the preset."
 
-msgid "Clearing profile override…"
-msgstr "Clearing profile override…"
+msgid "Clearing preset override…"
+msgstr "Clearing preset override…"
 
-msgid "Profile override cleared."
-msgstr "Profile override cleared."
+msgid "Preset override cleared."
+msgstr "Preset override cleared."
 
 msgid "Could not clear configuration"
 msgstr "Could not clear configuration"
 
-msgid "Configuration reset worker stopped unexpectedly."
-msgstr "Configuration reset worker stopped unexpectedly."
-
-msgid "Reloading saved profile JSON…"
-msgstr "Reloading saved profile JSON…"
-
-msgid "Saved JSON reloaded from the current profile revision."
-msgstr "Saved JSON reloaded from the current profile revision."
-
-msgid ""
-"The current profile JSON could not be loaded. Your draft is still available."
-msgstr ""
-"The current profile JSON could not be loaded. Your draft is still available."
-
-msgid "Could not reload profile JSON"
-msgstr "Could not reload profile JSON"
-
-msgid "Profile JSON reload worker stopped unexpectedly."
-msgstr "Profile JSON reload worker stopped unexpectedly."
-
-msgid ""
-"Use a JSON object with simple fields. Check numbers and field sizes, or edit "
-"the JSON directly."
-msgstr ""
-"Use a JSON object with simple fields. Check numbers and field sizes, or edit "
-"the JSON directly."
-
-msgid "Loading configuration fields…"
-msgstr "Loading configuration fields…"
-
-msgid "Apply to draft"
-msgstr "Apply to draft"
-
-msgid "Applying configuration fields…"
-msgstr "Applying configuration fields…"
+msgid "Show package list"
+msgstr "Show package list"
 
 msgid "Configuration"
 msgstr "Configuration"
@@ -1088,54 +1292,57 @@ msgstr "Edit .cfg/.ini files and JSON overrides."
 msgid "Refresh configuration list"
 msgstr "Refresh configuration list"
 
+msgid "You have unsaved configuration edits. Refresh and discard them?"
+msgstr "You have unsaved configuration edits. Refresh and discard them?"
+
+msgid "You have unsaved configuration edits. Switch to another package?"
+msgstr "You have unsaved configuration edits. Switch to another package?"
+
 msgid "Configuration manager unavailable"
 msgstr "Configuration manager unavailable"
 
-msgid "Loading profile configuration…"
-msgstr "Loading profile configuration…"
-
-msgid "Configuration loading stopped before returning a result."
-msgstr "Configuration loading stopped before returning a result."
+msgid "Loading preset configuration…"
+msgstr "Loading preset configuration…"
 
 msgid "No active preset"
 msgstr "No active preset"
 
-msgid "Select an active profile before editing configuration."
-msgstr "Select an active profile before editing configuration."
+msgid "Select an active preset before editing configuration."
+msgstr "Select an active preset before editing configuration."
 
-msgid "The manager returned an invalid profile list."
-msgstr "The manager returned an invalid profile list."
+msgid "The manager returned an invalid preset list."
+msgstr "The manager returned an invalid preset list."
 
-msgid "The active profile has an invalid identity."
-msgstr "The active profile has an invalid identity."
+msgid "The active preset has an invalid identity."
+msgstr "The active preset has an invalid identity."
 
-msgid "The active profile has an invalid name."
-msgstr "The active profile has an invalid name."
+msgid "The active preset has an invalid name."
+msgstr "The active preset has an invalid name."
 
-msgid "The active profile has an invalid revision."
-msgstr "The active profile has an invalid revision."
+msgid "The active preset has an invalid revision."
+msgstr "The active preset has an invalid revision."
 
-msgid "Could not load profiles"
-msgstr "Could not load profiles"
+msgid "Could not load presets"
+msgstr "Could not load presets"
 
-msgid "Could not load profile packages"
-msgstr "Could not load profile packages"
+msgid "Could not load preset packages"
+msgstr "Could not load preset packages"
 
-msgid "The manager returned packages for a different profile."
-msgstr "The manager returned packages for a different profile."
+msgid "The manager returned packages for a different preset."
+msgstr "The manager returned packages for a different preset."
 
-msgid "The profile changed while loading. Refresh before editing."
-msgstr "The profile changed while loading. Refresh before editing."
+msgid "The preset changed while loading. Refresh before editing."
+msgstr "The preset changed while loading. Refresh before editing."
 
-msgid "The manager returned an invalid profile package list."
-msgstr "The manager returned an invalid profile package list."
+msgid "The manager returned an invalid preset package list."
+msgstr "The manager returned an invalid preset package list."
 
 #, rust-format
 msgid "Preset: {name}"
 msgstr "Preset: {name}"
 
-msgid "This profile has no packages to configure."
-msgstr "This profile has no packages to configure."
+msgid "This preset has no packages to configure."
+msgstr "This preset has no packages to configure."
 
 msgid "The manager returned a package without an identity."
 msgstr "The manager returned a package without an identity."
@@ -1149,8 +1356,14 @@ msgstr "The manager returned an invalid configuration state."
 msgid "The manager returned invalid package configuration."
 msgstr "The manager returned invalid package configuration."
 
-msgid "Profile name"
-msgstr "Profile name"
+msgid "Preset name"
+msgstr "Preset name"
+
+msgid "Keep Editing"
+msgstr "Keep Editing"
+
+msgid "Discard"
+msgstr "Discard"
 
 msgid "Waypoint could not read the request. Check your entries and try again."
 msgstr "Waypoint could not read the request. Check your entries and try again."
@@ -1184,8 +1397,8 @@ msgstr ""
 "Check the required fields, types, limits and allowed values in "
 "waypoint.config.json."
 
-msgid "Enter a profile name with 1 to 80 visible characters."
-msgstr "Enter a profile name with 1 to 80 visible characters."
+msgid "Enter a preset name with 1 to 80 visible characters."
+msgstr "Enter a preset name with 1 to 80 visible characters."
 
 msgid ""
 "The files failed verification. Review the source and download a fresh copy."
@@ -1231,8 +1444,8 @@ msgstr ""
 "The selection or reviewed data changed. Refresh and review the operation "
 "again."
 
-msgid "A profile with this name already exists. Choose another name."
-msgstr "A profile with this name already exists. Choose another name."
+msgid "A preset with this name already exists. Choose another name."
+msgstr "A preset with this name already exists. Choose another name."
 
 msgid "Review and confirm the changes before continuing."
 msgstr "Review and confirm the changes before continuing."
@@ -1241,10 +1454,10 @@ msgid "Check the archive format, contents and size before importing again."
 msgstr "Check the archive format, contents and size before importing again."
 
 msgid ""
-"This mod ID belongs to another source in the profile. Review the installed "
+"This mod ID belongs to another source in the preset. Review the installed "
 "mod first."
 msgstr ""
-"This mod ID belongs to another source in the profile. Review the installed "
+"This mod ID belongs to another source in the preset. Review the installed "
 "mod first."
 
 msgid "Clear the pinned version before choosing another release."
@@ -1256,17 +1469,25 @@ msgstr "Resume updates for this version before installing it."
 msgid "Check the catalog source and refresh its package data."
 msgstr "Check the catalog source and refresh its package data."
 
-msgid "Check the profile and its storage location, then refresh."
-msgstr "Check the profile and its storage location, then refresh."
+msgid "Check the preset and its storage location, then refresh."
+msgstr "Check the preset and its storage location, then refresh."
 
-msgid "Check the package files and available space, then review Activity."
-msgstr "Check the package files and available space, then review Activity."
+msgid ""
+"Check the package files and available space, then open Settings → "
+"Diagnostics."
+msgstr ""
+"Check the package files and available space, then open Settings → "
+"Diagnostics."
 
 msgid "Check your connection and update channel, then try again."
 msgstr "Check your connection and update channel, then try again."
 
-msgid "Waypoint could not complete this action. Review Activity for details."
-msgstr "Waypoint could not complete this action. Review Activity for details."
+msgid ""
+"Waypoint could not complete this action. Open Settings → Diagnostics for "
+"details."
+msgstr ""
+"Waypoint could not complete this action. Open Settings → Diagnostics for "
+"details."
 
 msgid "Remove this installation from the library?"
 msgstr "Remove this installation from the library?"
@@ -1300,12 +1521,8 @@ msgstr ""
 msgid "Could not remove this library entry: {detail}"
 msgstr "Could not remove this library entry: {detail}"
 
-msgid "Preparing the standard game launcher handoff…"
-msgstr "Preparing the standard game launcher handoff…"
-
-#, rust-format
-msgid "Could not prepare the standard launch: {detail}"
-msgstr "Could not prepare the standard launch: {detail}"
+msgid "Launch unavailable"
+msgstr "Launch unavailable"
 
 msgid ""
 "The manager returned an invalid standard launch route; no application was "
@@ -1313,6 +1530,26 @@ msgid ""
 msgstr ""
 "The manager returned an invalid standard launch route; no application was "
 "opened."
+
+msgid "Could not open Steam"
+msgstr "Could not open Steam"
+
+#, rust-format
+msgid "The system could not open the Steam launch request: {detail}"
+msgstr "The system could not open the Steam launch request: {detail}"
+
+msgid "Could not launch game"
+msgstr "Could not launch game"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Preparing the standard game launcher handoff…"
+msgstr "Preparing the standard game launcher handoff…"
+
+#, rust-format
+msgid "Could not prepare the standard launch: {detail}"
+msgstr "Could not prepare the standard launch: {detail}"
 
 msgid ""
 "Opening the game through Steam. This handoff does not confirm that the game "
@@ -1332,16 +1569,81 @@ msgstr ""
 "game started."
 
 #, rust-format
-msgid "The system could not open the Steam launch request: {detail}"
-msgstr "The system could not open the Steam launch request: {detail}"
-
-#, rust-format
 msgid "{result} Waypoint returned an invalid handoff recording result."
 msgstr "{result} Waypoint returned an invalid handoff recording result."
 
 #, rust-format
 msgid "{result} Waypoint could not record this handoff result: {detail}"
 msgstr "{result} Waypoint could not record this handoff result: {detail}"
+
+msgid "Loading launch plan…"
+msgstr "Loading launch plan…"
+
+msgid "Launch options"
+msgstr "Launch options"
+
+msgid "Configure custom arguments and Proton DLL overrides for Steam."
+msgstr "Configure custom arguments and Proton DLL overrides for Steam."
+
+msgid "Custom launch arguments"
+msgstr "Custom launch arguments"
+
+msgid "Example: MANGOHUD=1 %command% --skip-intro"
+msgstr "Example: MANGOHUD=1 %command% --skip-intro"
+
+msgid "Proton WINEDLLOVERRIDES"
+msgstr "Proton WINEDLLOVERRIDES"
+
+msgid "Steam Launch Options Preview"
+msgstr "Steam Launch Options Preview"
+
+msgid "Copy Steam Launch Options"
+msgstr "Copy Steam Launch Options"
+
+#, rust-format
+msgid "Launch Options · {name}"
+msgstr "Launch Options · {name}"
+
+msgid "Copied to clipboard."
+msgstr "Copied to clipboard."
+
+#, rust-format
+msgid "Suggested override: {value}"
+msgstr "Suggested override: {value}"
+
+#, rust-format
+msgid "Environment: {env} · Proton/Wine detected"
+msgstr "Environment: {env} · Proton/Wine detected"
+
+#, rust-format
+msgid ""
+"Environment: {env} · Proton/Wine detected · Active WINEDLLOVERRIDES: "
+"{override}"
+msgstr ""
+"Environment: {env} · Proton/Wine detected · Active WINEDLLOVERRIDES: "
+"{override}"
+
+#, rust-format
+msgid "Environment: {env}"
+msgstr "Environment: {env}"
+
+msgid "Paste the Steam Launch Options preview into Steam Properties → General."
+msgstr ""
+"Paste the Steam Launch Options preview into Steam Properties → General."
+
+#, rust-format
+msgid "Could not load launch plan: {detail}"
+msgstr "Could not load launch plan: {detail}"
+
+msgid "Saving launch options…"
+msgstr "Saving launch options…"
+
+msgid "Launch options saved."
+msgstr "Launch options saved."
+
+#, rust-format
+msgid "Could not save launch options: {detail}"
+msgstr "Could not save launch options: {detail}"
 
 msgid "The manager returned an invalid installation list."
 msgstr "The manager returned an invalid installation list."
@@ -1430,12 +1732,25 @@ msgstr "Set Active"
 msgid "{name} is now the active installation."
 msgstr "{name} is now the active installation."
 
+msgid "Open Folder"
+msgstr "Open Folder"
+
+#, rust-format
+msgid "Could not open game folder: {detail}"
+msgstr "Could not open game folder: {detail}"
+
+msgid "Launch Options…"
+msgstr "Launch Options…"
+
 msgid "Could not open the removal confirmation."
 msgstr "Could not open the removal confirmation."
 
 #, rust-format
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
+
+msgid "Runtime-verified modded launch available."
+msgstr "Runtime-verified modded launch available."
 
 msgid ""
 "Unsupported for modded launch · Multiple Steam installs prevent automatic "
@@ -1545,8 +1860,8 @@ msgstr "Detected loaders"
 msgid "Primary executable"
 msgstr "Primary executable"
 
-msgid "Evidence"
-msgstr "Evidence"
+msgid "Detected evidence"
+msgstr "Detected evidence"
 
 msgid "Library"
 msgstr "Library"
@@ -1628,12 +1943,9 @@ msgstr "Could not add this game folder: {detail}"
 msgid "Could not load game installations: {detail}"
 msgstr "Could not load game installations: {detail}"
 
-msgid "The Waypoint manager stopped before returning a result."
-msgstr "The Waypoint manager stopped before returning a result."
-
 #, rust-format
-msgid "Updated {count} catalog packages in profile revision {revision}."
-msgstr "Updated {count} catalog packages in profile revision {revision}."
+msgid "Updated {count} catalog packages in preset revision {revision}."
+msgstr "Updated {count} catalog packages in preset revision {revision}."
 
 #, rust-format
 msgid "Staging {package} {version} ({current} of {total})…"
@@ -1653,6 +1965,98 @@ msgid ""
 msgstr ""
 "Updated {completed} of {total} catalog packages before {package} {version} "
 "failed: {detail}."
+
+#, rust-format
+msgid "{count} selected"
+msgstr "{count} selected"
+
+msgid "Enabling selected mods…"
+msgstr "Enabling selected mods…"
+
+msgid "Disabling selected mods…"
+msgstr "Disabling selected mods…"
+
+#, rust-format
+msgid ""
+"Remove {count} selected mod from this preset? Stored files remain available "
+"in preset history."
+msgid_plural ""
+"Remove {count} selected mods from this preset? Stored files remain available "
+"in preset history."
+msgstr[0] ""
+"Remove {count} selected mod from this preset? Stored files remain available "
+"in preset history."
+msgstr[1] ""
+"Remove {count} selected mods from this preset? Stored files remain available "
+"in preset history."
+
+msgid "Remove selected mods?"
+msgstr "Remove selected mods?"
+
+msgid "Removing selected mods…"
+msgstr "Removing selected mods…"
+
+msgid "Wait for the current package change to finish."
+msgstr "Wait for the current package change to finish."
+
+#, rust-format
+msgid "Bulk operation failed: {detail}"
+msgstr "Bulk operation failed: {detail}"
+
+#, rust-format
+msgid ""
+"Enabled {changed} mods ({deps} dependencies included, {skipped} skipped)."
+msgstr ""
+"Enabled {changed} mods ({deps} dependencies included, {skipped} skipped)."
+
+#, rust-format
+msgid "Enabled {changed} mods ({deps} dependencies included)."
+msgstr "Enabled {changed} mods ({deps} dependencies included)."
+
+#, rust-format
+msgid "Enabled {changed} mods ({skipped} skipped)."
+msgstr "Enabled {changed} mods ({skipped} skipped)."
+
+#, rust-format
+msgid "Enabled {count} mod."
+msgid_plural "Enabled {count} mods."
+msgstr[0] "Enabled {count} mod."
+msgstr[1] "Enabled {count} mods."
+
+#, rust-format
+msgid ""
+"Disabled {changed} mods ({deps} dependents included, {skipped} skipped)."
+msgstr ""
+"Disabled {changed} mods ({deps} dependents included, {skipped} skipped)."
+
+#, rust-format
+msgid "Disabled {changed} mods ({deps} dependents included)."
+msgstr "Disabled {changed} mods ({deps} dependents included)."
+
+#, rust-format
+msgid "Disabled {changed} mods ({skipped} skipped)."
+msgstr "Disabled {changed} mods ({skipped} skipped)."
+
+#, rust-format
+msgid "Disabled {count} mod."
+msgid_plural "Disabled {count} mods."
+msgstr[0] "Disabled {count} mod."
+msgstr[1] "Disabled {count} mods."
+
+#, rust-format
+msgid "Removed {changed} mods ({skipped} skipped: required by dependent mods)."
+msgstr ""
+"Removed {changed} mods ({skipped} skipped: required by dependent mods)."
+
+#, rust-format
+msgid "Removed {changed} mods ({skipped} skipped)."
+msgstr "Removed {changed} mods ({skipped} skipped)."
+
+#, rust-format
+msgid "Removed {count} mod from preset."
+msgid_plural "Removed {count} mods from preset."
+msgstr[0] "Removed {count} mod from preset."
+msgstr[1] "Removed {count} mods from preset."
 
 msgid "Choose a local mod"
 msgstr "Choose a local mod"
@@ -1683,14 +2087,14 @@ msgstr "Review local package"
 #, rust-format
 msgid ""
 "File: {filename}\n"
-"Archive size: {archive_bytes} bytes\n"
-"Expanded size: {expanded_bytes} bytes\n"
+"Archive size: {archive_size}\n"
+"Expanded size: {expanded_size}\n"
 "SHA-256: {sha256}\n"
 "Entries: {entry_count}"
 msgstr ""
 "File: {filename}\n"
-"Archive size: {archive_bytes} bytes\n"
-"Expanded size: {expanded_bytes} bytes\n"
+"Archive size: {archive_size}\n"
+"Expanded size: {expanded_size}\n"
 "SHA-256: {sha256}\n"
 "Entries: {entry_count}"
 
@@ -1698,8 +2102,8 @@ msgid "Invalid path"
 msgstr "Invalid path"
 
 #, rust-format
-msgid " · {bytes} bytes"
-msgstr " · {bytes} bytes"
+msgid " · {size}"
+msgstr " · {size}"
 
 msgid "Inspected package archive entries"
 msgstr "Inspected package archive entries"
@@ -1713,14 +2117,11 @@ msgstr "Package ID (lowercase letters, digits, and hyphens)"
 msgid "Package ID"
 msgstr "Package ID"
 
-msgid "Package version"
-msgstr "Package version"
-
 msgid ""
-"The package will be stored with this profile as disabled. No game files are "
+"The package will be stored with this preset as disabled. No game files are "
 "changed."
 msgstr ""
-"The package will be stored with this profile as disabled. No game files are "
+"The package will be stored with this preset as disabled. No game files are "
 "changed."
 
 msgid "Import disabled package"
@@ -1728,10 +2129,10 @@ msgstr "Import disabled package"
 
 #, rust-format
 msgid ""
-"Import {package_id} version {version} into profile {profile}? It will remain "
+"Import {package_id} version {version} into preset {profile}? It will remain "
 "disabled."
 msgstr ""
-"Import {package_id} version {version} into profile {profile}? It will remain "
+"Import {package_id} version {version} into preset {profile}? It will remain "
 "disabled."
 
 msgid "Confirm local package import"
@@ -1740,19 +2141,18 @@ msgstr "Confirm local package import"
 msgid "Import package"
 msgstr "Import package"
 
-msgid "Storing local package and updating the profile…"
-msgstr "Storing local package and updating the profile…"
+msgid "Storing local package and updating the preset…"
+msgstr "Storing local package and updating the preset…"
 
-msgid ""
-"Package stored in the profile as disabled. Temporary cleanup is pending."
+msgid "Package stored in the preset as disabled. Temporary cleanup is pending."
 msgstr ""
-"Package stored in the profile as disabled. Temporary cleanup is pending."
+"Package stored in the preset as disabled. Temporary cleanup is pending."
 
-msgid "Package stored in the profile as disabled."
-msgstr "Package stored in the profile as disabled."
+msgid "Package stored in the preset as disabled."
+msgstr "Package stored in the preset as disabled."
 
-msgid "Manager returned an invalid package import result. Profile refreshed."
-msgstr "Manager returned an invalid package import result. Profile refreshed."
+msgid "Manager returned an invalid package import result. Preset refreshed."
+msgstr "Manager returned an invalid package import result. Preset refreshed."
 
 #, rust-format
 msgid "Package import failed: {detail}."
@@ -1761,8 +2161,11 @@ msgstr "Package import failed: {detail}."
 msgid "Loading active preset…"
 msgstr "Loading active preset…"
 
-msgid "Profile health"
-msgstr "Profile health"
+msgid "Preset health"
+msgstr "Preset health"
+
+msgid "Game-folder deployment"
+msgstr "Game-folder deployment"
 
 msgid "Search mods…"
 msgstr "Search mods…"
@@ -1826,37 +2229,37 @@ msgid "No mods match this filter."
 msgstr "No mods match this filter."
 
 #, rust-format
-msgid "Profile data unavailable: {detail}"
-msgstr "Profile data unavailable: {detail}"
+msgid "Preset data unavailable: {detail}"
+msgstr "Preset data unavailable: {detail}"
 
 msgid "Local package management is unavailable."
 msgstr "Local package management is unavailable."
 
-msgid "Create and select a profile before importing a local package."
-msgstr "Create and select a profile before importing a local package."
+msgid "Create and select a preset before importing a local package."
+msgstr "Create and select a preset before importing a local package."
 
-msgid "Loading profiles…"
-msgstr "Loading profiles…"
+msgid "Loading presets…"
+msgstr "Loading presets…"
 
 #, rust-format
-msgid "Could not read profiles: {detail}"
-msgstr "Could not read profiles: {detail}"
+msgid "Could not read presets: {detail}"
+msgstr "Could not read presets: {detail}"
 
-msgid "No active preset. Create and select a profile first."
-msgstr "No active preset. Create and select a profile first."
+msgid "No active preset. Create and select a preset first."
+msgstr "No active preset. Create and select a preset first."
 
 msgid "Loading mods…"
 msgstr "Loading mods…"
 
 #, rust-format
-msgid "Could not read profile packages: {detail}"
-msgstr "Could not read profile packages: {detail}"
+msgid "Could not read preset packages: {detail}"
+msgstr "Could not read preset packages: {detail}"
 
-msgid "Manager returned an invalid profile package list."
-msgstr "Manager returned an invalid profile package list."
+msgid "Manager returned an invalid preset package list."
+msgstr "Manager returned an invalid preset package list."
 
-msgid "Manager returned an invalid profile revision."
-msgstr "Manager returned an invalid profile revision."
+msgid "Manager returned an invalid preset revision."
+msgstr "Manager returned an invalid preset revision."
 
 #, rust-format
 msgid "{count} issue"
@@ -1921,6 +2324,16 @@ msgstr "Catalog package · {catalog}"
 msgid "Unknown package source"
 msgstr "Unknown package source"
 
+msgid "Updating load order…"
+msgstr "Updating load order…"
+
+msgid "Load order updated."
+msgstr "Load order updated."
+
+#, rust-format
+msgid "Could not update load order: {detail}"
+msgstr "Could not update load order: {detail}"
+
 #, rust-format
 msgid "{game} · {profile}"
 msgstr "{game} · {profile}"
@@ -1938,151 +2351,204 @@ msgstr[1] "{enabled}/{total} mods enabled"
 msgid "Update All ({count})"
 msgstr "Update All ({count})"
 
-#, rust-format
-msgid "{count} selected"
-msgstr "{count} selected"
-
-msgid "Wait for the current package change to finish."
-msgstr "Wait for the current package change to finish."
-
-msgid "Checking dependencies…"
-msgstr "Checking dependencies…"
-
-#, rust-format
-msgid "Profile change failed: {detail}"
-msgstr "Profile change failed: {detail}"
-
-#, rust-format
-msgid "Cannot enable {package}: missing dependencies ({deps})."
-msgstr "Cannot enable {package}: missing dependencies ({deps})."
-
-msgid "Enable required dependencies?"
-msgstr "Enable required dependencies?"
-
-#, rust-format
-msgid "Enabling {package} will also enable: {affected}"
-msgstr "Enabling {package} will also enable: {affected}"
-
-msgid "Enable all"
-msgstr "Enable all"
-
-msgid "Disable dependent mods?"
-msgstr "Disable dependent mods?"
-
-#, rust-format
-msgid "Disabling {package} will also disable: {affected}"
-msgstr "Disabling {package} will also disable: {affected}"
-
-msgid "Disable all"
-msgstr "Disable all"
-
-msgid "Updating mod state…"
-msgstr "Updating mod state…"
-
-#, rust-format
-msgid "Updated {count} mods."
-msgstr "Updated {count} mods."
-
-msgid "Mod state saved."
-msgstr "Mod state saved."
-
-msgid "Manager returned an invalid profile change result. Profile refreshed."
-msgstr "Manager returned an invalid profile change result. Profile refreshed."
-
-msgid "Enabling all mods…"
-msgstr "Enabling all mods…"
-
-msgid "Disabling all mods…"
-msgstr "Disabling all mods…"
-
-#, rust-format
-msgid "Updated {changed} mods ({skipped} skipped: missing dependencies)."
-msgstr "Updated {changed} mods ({skipped} skipped: missing dependencies)."
-
-#, rust-format
-msgid "Enabled {count} mods."
-msgstr "Enabled {count} mods."
-
-#, rust-format
-msgid "Disabled {count} mods."
-msgstr "Disabled {count} mods."
-
-msgid "Updating load order…"
-msgstr "Updating load order…"
-
-msgid "Load order updated."
-msgstr "Load order updated."
-
-#, rust-format
-msgid "Could not update load order: {detail}"
-msgstr "Could not update load order: {detail}"
-
-#, rust-format
-msgid "Enabled {count} selected mods."
-msgstr "Enabled {count} selected mods."
-
-#, rust-format
-msgid "Disabled {count} selected mods."
-msgstr "Disabled {count} selected mods."
-
-msgid "Updating selected mods…"
-msgstr "Updating selected mods…"
-
-#, rust-format
-msgid "Bulk update stopped: {detail}"
-msgstr "Bulk update stopped: {detail}"
-
-#, rust-format
 msgid ""
-"Remove {count} selected mod from this profile? Stored files remain available "
-"in profile history."
-msgid_plural ""
-"Remove {count} selected mods from this profile? Stored files remain "
-"available in profile history."
-msgstr[0] ""
-"Remove {count} selected mod from this profile? Stored files remain available "
-"in profile history."
-msgstr[1] ""
-"Remove {count} selected mods from this profile? Stored files remain "
-"available in profile history."
-
-msgid "Remove selected mods?"
-msgstr "Remove selected mods?"
-
-#, rust-format
-msgid "Removed {count} mods from profile."
-msgstr "Removed {count} mods from profile."
-
-msgid "Removing selected mods…"
-msgstr "Removing selected mods…"
-
-#, rust-format
-msgid "Bulk removal stopped: {detail}"
-msgstr "Bulk removal stopped: {detail}"
-
-msgid ""
-"Package removed from this profile. Stored files are retained for profile "
+"Package removed from this preset. Stored files are retained for preset "
 "history."
 msgstr ""
-"Package removed from this profile. Stored files are retained for profile "
+"Package removed from this preset. Stored files are retained for preset "
 "history."
 
-msgid "Package removed from this profile."
-msgstr "Package removed from this profile."
+msgid "Package removed from this preset."
+msgstr "Package removed from this preset."
+
+msgid "Manager returned an invalid preset change result. Preset refreshed."
+msgstr "Manager returned an invalid preset change result. Preset refreshed."
 
 #, rust-format
-msgid "Profile change failed: {detail}."
-msgstr "Profile change failed: {detail}."
+msgid "Preset change failed: {detail}."
+msgstr "Preset change failed: {detail}."
 
-msgid "Select an active profile before updating catalog packages."
-msgstr "Select an active profile before updating catalog packages."
+msgid "Select an active preset before updating catalog packages."
+msgstr "Select an active preset before updating catalog packages."
 
 msgid ""
-"The profile changed since these updates were checked. Review the refreshed "
+"The preset changed since these updates were checked. Review the refreshed "
 "list."
 msgstr ""
-"The profile changed since these updates were checked. Review the refreshed "
+"The preset changed since these updates were checked. Review the refreshed "
 "list."
+
+msgid "Recovery Needed"
+msgstr "Recovery Needed"
+
+#, rust-format
+msgid "Deployed ({count})"
+msgstr "Deployed ({count})"
+
+msgid "Deploy"
+msgstr "Deploy"
+
+msgid ""
+"An interrupted deployment exists for this game folder. Recover it before "
+"deploying again."
+msgstr ""
+"An interrupted deployment exists for this game folder. Recover it before "
+"deploying again."
+
+#, rust-format
+msgid "{files} deployed file · {backups} vanilla backup stored"
+msgid_plural "{files} deployed files · {backups} vanilla backups stored"
+msgstr[0] "{files} deployed file · {backups} vanilla backup stored"
+msgstr[1] "{files} deployed files · {backups} vanilla backups stored"
+
+msgid "No files from Waypoint are currently deployed to this game folder."
+msgstr "No files from Waypoint are currently deployed to this game folder."
+
+msgid "Recover Interrupted Deployment…"
+msgstr "Recover Interrupted Deployment…"
+
+msgid "Re-deploy Active Preset…"
+msgstr "Re-deploy Active Preset…"
+
+msgid "Deploy Preset to Game…"
+msgstr "Deploy Preset to Game…"
+
+msgid "Verify Deployed Files"
+msgstr "Verify Deployed Files"
+
+msgid "Restore Vanilla…"
+msgstr "Restore Vanilla…"
+
+msgid "Preparing deployment preview…"
+msgstr "Preparing deployment preview…"
+
+#, rust-format
+msgid "Deployment preview failed: {detail}"
+msgstr "Deployment preview failed: {detail}"
+
+msgid "This preset has no enabled mod files to deploy."
+msgstr "This preset has no enabled mod files to deploy."
+
+#, rust-format
+msgid ""
+"Preset: {preset}\n"
+"Files to deploy: {files} ({size})\n"
+"Existing files backed up: {backups}\n"
+"Config overrides applied: {configs}\n"
+"Overlapping mod files resolved by load order: {conflicts}\n"
+"\n"
+"Waypoint backs up any overwritten vanilla files and records a recovery "
+"journal so you can restore vanilla at any time."
+msgstr ""
+"Preset: {preset}\n"
+"Files to deploy: {files} ({size})\n"
+"Existing files backed up: {backups}\n"
+"Config overrides applied: {configs}\n"
+"Overlapping mod files resolved by load order: {conflicts}\n"
+"\n"
+"Waypoint backs up any overwritten vanilla files and records a recovery "
+"journal so you can restore vanilla at any time."
+
+msgid "Replace deployed files in game folder?"
+msgstr "Replace deployed files in game folder?"
+
+msgid "Deploy preset to game folder?"
+msgstr "Deploy preset to game folder?"
+
+msgid "Re-deploy"
+msgstr "Re-deploy"
+
+msgid "Deploying preset files to game folder…"
+msgstr "Deploying preset files to game folder…"
+
+#, rust-format
+msgid "Deployed {count} file to the game folder."
+msgid_plural "Deployed {count} files to the game folder."
+msgstr[0] "Deployed {count} file to the game folder."
+msgstr[1] "Deployed {count} files to the game folder."
+
+#, rust-format
+msgid "Deployment failed: {detail}"
+msgstr "Deployment failed: {detail}"
+
+msgid "Verifying deployed game files…"
+msgstr "Verifying deployed game files…"
+
+msgid ""
+"Deployment verification passed: all deployed files and backups are intact."
+msgstr ""
+"Deployment verification passed: all deployed files and backups are intact."
+
+#, rust-format
+msgid ""
+"Deployment check found differences: {missing} missing, {modified} modified, "
+"{backups} missing backups."
+msgstr ""
+"Deployment check found differences: {missing} missing, {modified} modified, "
+"{backups} missing backups."
+
+#, rust-format
+msgid "Deployment verification failed: {detail}"
+msgstr "Deployment verification failed: {detail}"
+
+msgid "Restore game folder to vanilla?"
+msgstr "Restore game folder to vanilla?"
+
+msgid ""
+"This removes deployed mod files and restores all backed-up vanilla files. "
+"Any deployed files modified outside Waypoint are preserved."
+msgstr ""
+"This removes deployed mod files and restores all backed-up vanilla files. "
+"Any deployed files modified outside Waypoint are preserved."
+
+msgid "Restore Vanilla"
+msgstr "Restore Vanilla"
+
+msgid "Restoring game folder to vanilla…"
+msgstr "Restoring game folder to vanilla…"
+
+#, rust-format
+msgid ""
+"Removed {removed} deployed files and restored {restored} backups "
+"({preserved} externally modified files preserved)."
+msgstr ""
+"Removed {removed} deployed files and restored {restored} backups "
+"({preserved} externally modified files preserved)."
+
+#, rust-format
+msgid ""
+"Game folder restored to vanilla ({removed} deployed files removed, "
+"{restored} backups restored)."
+msgstr ""
+"Game folder restored to vanilla ({removed} deployed files removed, "
+"{restored} backups restored)."
+
+#, rust-format
+msgid "Vanilla restore failed: {detail}"
+msgstr "Vanilla restore failed: {detail}"
+
+msgid "Recover interrupted deployment?"
+msgstr "Recover interrupted deployment?"
+
+msgid ""
+"Waypoint will roll back the incomplete deployment using its recovery journal "
+"and restore backed-up vanilla files."
+msgstr ""
+"Waypoint will roll back the incomplete deployment using its recovery journal "
+"and restore backed-up vanilla files."
+
+msgid "Recover"
+msgstr "Recover"
+
+msgid "Recovering interrupted deployment…"
+msgstr "Recovering interrupted deployment…"
+
+msgid "Interrupted deployment recovered cleanly."
+msgstr "Interrupted deployment recovered cleanly."
+
+#, rust-format
+msgid "Deployment recovery failed: {detail}"
+msgstr "Deployment recovery failed: {detail}"
 
 #, rust-format
 msgid ""
@@ -2110,26 +2576,29 @@ msgstr "previously {version}"
 #, rust-format
 msgid ""
 "  {catalog}/{package} {version} · {action} · {previous} · currently "
-"{enabled} · {filename} · {size} bytes · SHA-256 {sha256}"
+"{enabled} · {filename} · {size} · SHA-256 {sha256}"
 msgstr ""
 "  {catalog}/{package} {version} · {action} · {previous} · currently "
-"{enabled} · {filename} · {size} bytes · SHA-256 {sha256}"
+"{enabled} · {filename} · {size} · SHA-256 {sha256}"
 
 #, rust-format
 msgid ""
-"Profile: {profile}\n"
+"Preset: {profile}\n"
 "Exact reviewed update plans and every resolved package artifact:\n"
 "{updates}\n"
 "\n"
 "Waypoint verifies artifacts and stores them in its private package store and "
-"profile. No game files are changed."
+"preset. No game files are changed."
 msgstr ""
-"Profile: {profile}\n"
+"Preset: {profile}\n"
 "Exact reviewed update plans and every resolved package artifact:\n"
 "{updates}\n"
 "\n"
 "Waypoint verifies artifacts and stores them in its private package store and "
-"profile. No game files are changed."
+"preset. No game files are changed."
+
+msgid "System clock differs from cache timestamp"
+msgstr "System clock differs from cache timestamp"
 
 msgid "Unknown cache state"
 msgstr "Unknown cache state"
@@ -2161,9 +2630,6 @@ msgstr "This release has no artifact for the current operating system and CPU."
 msgid "The package dependency plan cannot be resolved safely."
 msgstr "The package dependency plan cannot be resolved safely."
 
-msgid "Package request stopped before returning a result."
-msgstr "Package request stopped before returning a result."
-
 msgid "No mods in this preset yet"
 msgstr "No mods in this preset yet"
 
@@ -2171,6 +2637,9 @@ msgid ""
 "Drop a ZIP, DLL, dylib, or SO file here, click Import…, or browse a catalog."
 msgstr ""
 "Drop a ZIP, DLL, dylib, or SO file here, click Import…, or browse a catalog."
+
+msgid "Drag to reorder load order"
+msgstr "Drag to reorder load order"
 
 #, rust-format
 msgid "Select {package_id}"
@@ -2284,20 +2753,20 @@ msgstr "Ignored version cleared."
 
 #, rust-format
 msgid ""
-"Remove {package_id} from this profile? Stored package data remains available "
-"in profile history."
+"Remove {package_id} from this preset? Stored package data remains available "
+"in preset history."
 msgstr ""
-"Remove {package_id} from this profile? Stored package data remains available "
-"in profile history."
+"Remove {package_id} from this preset? Stored package data remains available "
+"in preset history."
 
-msgid "Remove package from profile?"
-msgstr "Remove package from profile?"
+msgid "Remove package from preset?"
+msgstr "Remove package from preset?"
 
-msgid "Removing profile package…"
-msgstr "Removing profile package…"
+msgid "Removing preset package…"
+msgstr "Removing preset package…"
 
-msgid "Package removed from profile."
-msgstr "Package removed from profile."
+msgid "Package removed from preset."
+msgstr "Package removed from preset."
 
 msgid "Close inspector"
 msgstr "Close inspector"
@@ -2314,9 +2783,6 @@ msgstr "Move down in load order"
 
 msgid "Source"
 msgstr "Source"
-
-msgid "SHA-256"
-msgstr "SHA-256"
 
 msgid "Update package"
 msgstr "Update package"
@@ -2388,9 +2854,9 @@ msgid "Could not verify the update review: {detail}."
 msgstr "Could not verify the update review: {detail}."
 
 msgid ""
-"The profile changed since updates were checked. Review the refreshed list."
+"The preset changed since updates were checked. Review the refreshed list."
 msgstr ""
-"The profile changed since updates were checked. Review the refreshed list."
+"The preset changed since updates were checked. Review the refreshed list."
 
 msgid "The manager returned an invalid update preview."
 msgstr "The manager returned an invalid update preview."
@@ -2410,8 +2876,8 @@ msgstr "The manager returned duplicate or missing update preview rows."
 msgid "An included update is missing from the earlier resolved plan."
 msgstr "An included update is missing from the earlier resolved plan."
 
-msgid "The active profile or page changed while reviewing updates."
-msgstr "The active profile or page changed while reviewing updates."
+msgid "The active preset or page changed while reviewing updates."
+msgstr "The active preset or page changed while reviewing updates."
 
 msgid "Review catalog package update"
 msgstr "Review catalog package update"
@@ -2422,8 +2888,67 @@ msgstr "Review catalog package updates"
 msgid "Update all listed packages"
 msgstr "Update all listed packages"
 
-msgid "The active profile or page changed while confirmation was open."
-msgstr "The active profile or page changed while confirmation was open."
+msgid "The active preset or page changed while confirmation was open."
+msgstr "The active preset or page changed while confirmation was open."
+
+msgid "Checking dependencies…"
+msgstr "Checking dependencies…"
+
+#, rust-format
+msgid "Preset change failed: {detail}"
+msgstr "Preset change failed: {detail}"
+
+#, rust-format
+msgid "Cannot enable {package}: missing dependencies ({deps})."
+msgstr "Cannot enable {package}: missing dependencies ({deps})."
+
+msgid "Enable required dependencies?"
+msgstr "Enable required dependencies?"
+
+#, rust-format
+msgid "Enabling {package} will also enable: {affected}"
+msgstr "Enabling {package} will also enable: {affected}"
+
+msgid "Enable all"
+msgstr "Enable all"
+
+msgid "Disable dependent mods?"
+msgstr "Disable dependent mods?"
+
+#, rust-format
+msgid "Disabling {package} will also disable: {affected}"
+msgstr "Disabling {package} will also disable: {affected}"
+
+msgid "Disable all"
+msgstr "Disable all"
+
+msgid "Updating mod state…"
+msgstr "Updating mod state…"
+
+#, rust-format
+msgid "Updated {count} mods."
+msgstr "Updated {count} mods."
+
+msgid "Mod state saved."
+msgstr "Mod state saved."
+
+msgid "Enabling all mods…"
+msgstr "Enabling all mods…"
+
+msgid "Disabling all mods…"
+msgstr "Disabling all mods…"
+
+#, rust-format
+msgid "Updated {changed} mods ({skipped} skipped: missing dependencies)."
+msgstr "Updated {changed} mods ({skipped} skipped: missing dependencies)."
+
+#, rust-format
+msgid "Enabled {count} mods."
+msgstr "Enabled {count} mods."
+
+#, rust-format
+msgid "Disabled {count} mods."
+msgstr "Disabled {count} mods."
 
 msgid "Catalog update checks do not apply to local packages."
 msgstr "Catalog update checks do not apply to local packages."
@@ -2443,8 +2968,8 @@ msgstr ""
 "{freshness}"
 
 #, rust-format
-msgid "Artifact: {filename} · {size} bytes · SHA-256 {sha256}"
-msgstr "Artifact: {filename} · {size} bytes · SHA-256 {sha256}"
+msgid "Artifact: {filename} · {size} · SHA-256 {sha256}"
+msgstr "Artifact: {filename} · {size} · SHA-256 {sha256}"
 
 msgid "No usable artifact metadata is available for this Linux build."
 msgstr "No usable artifact metadata is available for this Linux build."
@@ -2481,14 +3006,56 @@ msgstr "Update metadata unavailable · {freshness}"
 msgid "Reason: {reason}"
 msgstr "Reason: {reason}"
 
-msgid "Manage profiles"
-msgstr "Manage profiles"
+msgid "Application"
+msgstr "Application"
+
+msgid "No automatic Steam launch route for this installation."
+msgstr "No automatic Steam launch route for this installation."
+
+msgid "Select Game & Preset"
+msgstr "Select Game & Preset"
+
+msgid "Back to Library"
+msgstr "Back to Library"
+
+msgid "Switch active game or preset"
+msgstr "Switch active game or preset"
+
+msgid "Launch active game"
+msgstr "Launch active game"
 
 msgid "Review Recovery"
 msgstr "Review Recovery"
 
-msgid "Profiles"
-msgstr "Profiles"
+msgid "You have unsaved configuration edits. Leave without saving?"
+msgstr "You have unsaved configuration edits. Leave without saving?"
+
+msgid "You have unsaved configuration edits. Close Waypoint without saving?"
+msgstr "You have unsaved configuration edits. Close Waypoint without saving?"
+
+msgid "Loading games and presets…"
+msgstr "Loading games and presets…"
+
+msgid "Games"
+msgstr "Games"
+
+msgid "You have unsaved configuration edits. Switch game without saving?"
+msgstr "You have unsaved configuration edits. Switch game without saving?"
+
+msgid "No games added yet."
+msgstr "No games added yet."
+
+msgid "Presets"
+msgstr "Presets"
+
+msgid "You have unsaved configuration edits. Switch preset without saving?"
+msgstr "You have unsaved configuration edits. Switch preset without saving?"
+
+msgid "No presets for this game yet."
+msgstr "No presets for this game yet."
+
+msgid "Manage Presets…"
+msgstr "Manage Presets…"
 
 msgid "Settings"
 msgstr "Settings"
@@ -2522,8 +3089,8 @@ msgstr "Shift"
 msgid "Super"
 msgstr "Super"
 
-msgid "Loading profile history…"
-msgstr "Loading profile history…"
+msgid "Loading preset history…"
+msgstr "Loading preset history…"
 
 #, rust-format
 msgid "{name} history"
@@ -2546,17 +3113,17 @@ msgstr "Restore this revision?"
 msgid "Waypoint saves the restored state as a new revision."
 msgstr "Waypoint saves the restored state as a new revision."
 
-msgid "Restoring profile revision…"
-msgstr "Restoring profile revision…"
+msgid "Restoring preset revision…"
+msgstr "Restoring preset revision…"
 
-msgid "Profile restored."
-msgstr "Profile restored."
+msgid "Preset restored."
+msgstr "Preset restored."
 
-msgid "Validating profile archive…"
-msgstr "Validating profile archive…"
+msgid "Validating preset archive…"
+msgstr "Validating preset archive…"
 
-msgid "Unnamed profile"
-msgstr "Unnamed profile"
+msgid "Unnamed preset"
+msgstr "Unnamed preset"
 
 msgid "Review Share Code"
 msgstr "Review Share Code"
@@ -2577,10 +3144,10 @@ msgstr "Destination scope: {target}"
 
 #, rust-format
 msgid ""
-"Profile ID {id} already exists (rev {revision}). Keep both or replace "
+"Preset ID {id} already exists (rev {revision}). Keep both or replace "
 "existing."
 msgstr ""
-"Profile ID {id} already exists (rev {revision}). Keep both or replace "
+"Preset ID {id} already exists (rev {revision}). Keep both or replace "
 "existing."
 
 msgid "Keep both"
@@ -2594,9 +3161,9 @@ msgstr "Replace existing"
 
 #, rust-format
 msgid ""
-"Replace the existing profile at revision {revision} with this share code?"
+"Replace the existing preset at revision {revision} with this share code?"
 msgstr ""
-"Replace the existing profile at revision {revision} with this share code?"
+"Replace the existing preset at revision {revision} with this share code?"
 
 #, rust-format
 msgid "Replace {name}?"
@@ -2604,16 +3171,16 @@ msgstr "Replace {name}?"
 
 #, rust-format
 msgid ""
-"{name} · {count} mod entry. Profile ID {id} already exists at revision "
+"{name} · {count} mod entry. Preset ID {id} already exists at revision "
 "{revision}. Choose whether to replace it or keep both."
 msgid_plural ""
-"{name} · {count} mod entries. Profile ID {id} already exists at revision "
+"{name} · {count} mod entries. Preset ID {id} already exists at revision "
 "{revision}. Choose whether to replace it or keep both."
 msgstr[0] ""
-"{name} · {count} mod entry. Profile ID {id} already exists at revision "
+"{name} · {count} mod entry. Preset ID {id} already exists at revision "
 "{revision}. Choose whether to replace it or keep both."
 msgstr[1] ""
-"{name} · {count} mod entries. Profile ID {id} already exists at revision "
+"{name} · {count} mod entries. Preset ID {id} already exists at revision "
 "{revision}. Choose whether to replace it or keep both."
 
 #, rust-format
@@ -2626,8 +3193,8 @@ msgstr[0] ""
 msgstr[1] ""
 "{name} · {count} mod entries. Review the archive contents before importing."
 
-msgid "Review profile import"
-msgstr "Review profile import"
+msgid "Review preset import"
+msgstr "Review preset import"
 
 #, rust-format
 msgid "Archive scope: {source}. Import destination: {target}."
@@ -2644,50 +3211,56 @@ msgstr ""
 "Inspect the validated archive below: package versions, enabled state, load "
 "order, configuration, and asset metadata."
 
-msgid "Validated profile archive"
-msgstr "Validated profile archive"
+msgid "Validated preset archive"
+msgstr "Validated preset archive"
 
-msgid "Validated profile archive contents"
-msgstr "Validated profile archive contents"
+msgid "Validated preset archive contents"
+msgstr "Validated preset archive contents"
 
 msgid "Only import packages from a source you trust."
 msgstr "Only import packages from a source you trust."
 
 #, rust-format
 msgid ""
-"Replace the existing profile at revision {revision} with this inspected "
+"Replace the existing preset at revision {revision} with this inspected "
 "archive?"
 msgstr ""
-"Replace the existing profile at revision {revision} with this inspected "
+"Replace the existing preset at revision {revision} with this inspected "
 "archive?"
 
-msgid "Could not read the selected profile file."
-msgstr "Could not read the selected profile file."
+msgid "Could not read the selected preset file."
+msgstr "Could not read the selected preset file."
 
-msgid "Choose a regular profile archive no larger than 8 MiB."
-msgstr "Choose a regular profile archive no larger than 8 MiB."
+msgid "Choose a regular preset archive no larger than 8 MiB."
+msgstr "Choose a regular preset archive no larger than 8 MiB."
 
-msgid "Importing profile…"
-msgstr "Importing profile…"
+msgid "Importing preset…"
+msgstr "Importing preset…"
 
-msgid "Profile import completed."
-msgstr "Profile import completed."
+msgid "Preset import completed."
+msgstr "Preset import completed."
 
 #, rust-format
-msgid "Profile import failed: {detail}"
-msgstr "Profile import failed: {detail}"
+msgid "Preset import failed: {detail}"
+msgstr "Preset import failed: {detail}"
 
 msgid "Manage isolated mod presets for your games."
 msgstr "Manage isolated mod presets for your games."
 
-msgid "Search profiles"
-msgstr "Search profiles"
+msgid "No presets match this filter."
+msgstr "No presets match this filter."
+
+msgid "Search presets"
+msgstr "Search presets"
+
+msgid "Game filter"
+msgstr "Game filter"
 
 msgid "Create"
 msgstr "Create"
 
-msgid "Create a new profile"
-msgstr "Create a new profile"
+msgid "Create a new preset"
+msgstr "Create a new preset"
 
 msgid "Import Share Code…"
 msgstr "Import Share Code…"
@@ -2695,29 +3268,26 @@ msgstr "Import Share Code…"
 msgid "Import File…"
 msgstr "Import File…"
 
-msgid "Refresh profiles"
-msgstr "Refresh profiles"
+msgid "Refresh presets"
+msgstr "Refresh presets"
 
-msgid "A profile request is already in progress."
-msgstr "A profile request is already in progress."
+msgid "A preset request is already in progress."
+msgstr "A preset request is already in progress."
 
-msgid "Create profile"
-msgstr "Create profile"
+msgid "Create preset"
+msgstr "Create preset"
 
-msgid "Creating profile…"
-msgstr "Creating profile…"
+msgid "Creating preset…"
+msgstr "Creating preset…"
 
-msgid "No profiles yet. Create one to begin."
-msgstr "No profiles yet. Create one to begin."
+msgid "No presets yet. Create one to begin."
+msgstr "No presets yet. Create one to begin."
 
 #, rust-format
-msgid "{count} profile"
-msgid_plural "{count} profiles"
-msgstr[0] "{count} profile"
-msgstr[1] "{count} profiles"
-
-msgid "No profiles match this search."
-msgstr "No profiles match this search."
+msgid "{count} preset"
+msgid_plural "{count} presets"
+msgstr[0] "{count} preset"
+msgstr[1] "{count} presets"
 
 #, rust-format
 msgid "{target} · {enabled}/{installed} mod · rev {revision}"
@@ -2729,11 +3299,11 @@ msgid "Use"
 msgstr "Use"
 
 #, rust-format
-msgid "Use profile: {name}"
-msgstr "Use profile: {name}"
+msgid "Use preset: {name}"
+msgstr "Use preset: {name}"
 
-msgid "Selecting profile…"
-msgstr "Selecting profile…"
+msgid "Selecting preset…"
+msgstr "Selecting preset…"
 
 #, rust-format
 msgid "Copy share code for {name}"
@@ -2769,34 +3339,34 @@ msgstr "Sync with folder…"
 msgid "Delete"
 msgstr "Delete"
 
-msgid "Duplicate profile"
-msgstr "Duplicate profile"
+msgid "Duplicate preset"
+msgstr "Duplicate preset"
 
 #, rust-format
 msgid "{name} Copy"
 msgstr "{name} Copy"
 
-msgid "Duplicating profile…"
-msgstr "Duplicating profile…"
+msgid "Duplicating preset…"
+msgstr "Duplicating preset…"
 
-msgid "Rename profile"
-msgstr "Rename profile"
+msgid "Rename preset"
+msgstr "Rename preset"
 
-msgid "Saving profile name…"
-msgstr "Saving profile name…"
+msgid "Saving preset name…"
+msgstr "Saving preset name…"
 
 #, rust-format
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
 
-msgid "This removes the profile from Waypoint. Export it first if needed."
-msgstr "This removes the profile from Waypoint. Export it first if needed."
+msgid "This removes the preset from Waypoint. Export it first if needed."
+msgstr "This removes the preset from Waypoint. Export it first if needed."
 
-msgid "Delete profile"
-msgstr "Delete profile"
+msgid "Delete preset"
+msgstr "Delete preset"
 
-msgid "Deleting profile…"
-msgstr "Deleting profile…"
+msgid "Deleting preset…"
+msgstr "Deleting preset…"
 
 msgid "Checking the selected installation…"
 msgstr "Checking the selected installation…"
@@ -2814,8 +3384,8 @@ msgstr ""
 msgid "Choose an installation first."
 msgstr "Choose an installation first."
 
-msgid "This profile already has the selected scope."
-msgstr "This profile already has the selected scope."
+msgid "This preset already has the selected scope."
+msgstr "This preset already has the selected scope."
 
 #, rust-format
 msgid "Move {name} to {target}?"
@@ -2823,93 +3393,93 @@ msgstr "Move {name} to {target}?"
 
 #, rust-format
 msgid ""
-"This changes which installation owns the profile. Its data stays intact, and "
+"This changes which installation owns the preset. Its data stays intact, and "
 "it is not copied. Move from {old_scope} to {new_scope}?"
 msgstr ""
-"This changes which installation owns the profile. Its data stays intact, and "
+"This changes which installation owns the preset. Its data stays intact, and "
 "it is not copied. Move from {old_scope} to {new_scope}?"
 
-msgid "Move profile"
-msgstr "Move profile"
+msgid "Move preset"
+msgstr "Move preset"
 
-msgid "Changing profile scope…"
-msgstr "Changing profile scope…"
+msgid "Changing preset scope…"
+msgstr "Changing preset scope…"
 
-msgid "Select a profile sync folder"
-msgstr "Select a profile sync folder"
+msgid "Select a preset sync folder"
+msgstr "Select a preset sync folder"
 
 msgid "The selected sync location is not a local folder."
 msgstr "The selected sync location is not a local folder."
 
 #, rust-format
-msgid "Profile sync folder selection canceled or failed: {detail}"
-msgstr "Profile sync folder selection canceled or failed: {detail}"
+msgid "Preset sync folder selection canceled or failed: {detail}"
+msgstr "Preset sync folder selection canceled or failed: {detail}"
 
-msgid "Applying the selected profile copy…"
-msgstr "Applying the selected profile copy…"
+msgid "Applying the selected preset copy…"
+msgstr "Applying the selected preset copy…"
 
-msgid "Synchronizing profile with the selected folder…"
-msgstr "Synchronizing profile with the selected folder…"
-
-#, rust-format
-msgid "Profile sync failed: {detail}"
-msgstr "Profile sync failed: {detail}"
-
-msgid "Profile sync stopped before returning a result."
-msgstr "Profile sync stopped before returning a result."
-
-msgid "Manager returned an invalid profile sync result."
-msgstr "Manager returned an invalid profile sync result."
+msgid "Synchronizing preset with the selected folder…"
+msgstr "Synchronizing preset with the selected folder…"
 
 #, rust-format
-msgid "Profile sent to {folder} at revision {revision}."
-msgstr "Profile sent to {folder} at revision {revision}."
+msgid "Preset sync failed: {detail}"
+msgstr "Preset sync failed: {detail}"
+
+msgid "Manager returned an invalid preset sync result."
+msgstr "Manager returned an invalid preset sync result."
+
+msgid "Unavailable"
+msgstr "Unavailable"
 
 #, rust-format
-msgid ""
-"Profile updated from {folder} revision {revision}; local revision is "
-"{local_revision}."
-msgstr ""
-"Profile updated from {folder} revision {revision}; local revision is "
-"{local_revision}."
-
-#, rust-format
-msgid "Profile and {folder} already match at revision {revision}."
-msgstr "Profile and {folder} already match at revision {revision}."
-
-#, rust-format
-msgid "Profile sync returned an unknown status: {status}"
-msgstr "Profile sync returned an unknown status: {status}"
+msgid "Preset sent to {folder} at revision {revision}."
+msgstr "Preset sent to {folder} at revision {revision}."
 
 #, rust-format
 msgid ""
-"The device profile and selected sync-folder copy at {folder} have diverged "
-"at shared revision {revision}. Waypoint saved both choices before resolving "
-"the conflict.\n"
+"Preset updated from {folder} revision {revision}; local revision is "
+"{local_revision}."
+msgstr ""
+"Preset updated from {folder} revision {revision}; local revision is "
+"{local_revision}."
+
+#, rust-format
+msgid "Preset and {folder} already match at revision {revision}."
+msgstr "Preset and {folder} already match at revision {revision}."
+
+#, rust-format
+msgid "Preset sync returned an unknown status: {status}"
+msgstr "Preset sync returned an unknown status: {status}"
+
+#, rust-format
+msgid ""
+"The device preset and selected sync-folder copy at {folder} have diverged at "
+"shared revision {revision}. Waypoint saved both choices before resolving the "
+"conflict.\n"
 "Device copy: {local_copy}\n"
 "Sync-folder copy: {shared_copy}\n"
-"Choose which profile contents to keep. The device retains its own "
+"Choose which preset contents to keep. The device retains its own "
 "installation scope; installation IDs are not transferred between devices."
 msgstr ""
-"The device profile and selected sync-folder copy at {folder} have diverged "
-"at shared revision {revision}. Waypoint saved both choices before resolving "
-"the conflict.\n"
+"The device preset and selected sync-folder copy at {folder} have diverged at "
+"shared revision {revision}. Waypoint saved both choices before resolving the "
+"conflict.\n"
 "Device copy: {local_copy}\n"
 "Sync-folder copy: {shared_copy}\n"
-"Choose which profile contents to keep. The device retains its own "
+"Choose which preset contents to keep. The device retains its own "
 "installation scope; installation IDs are not transferred between devices."
 
-msgid "Use this device's profile"
-msgstr "Use this device's profile"
+msgid "Use this device's preset"
+msgstr "Use this device's preset"
 
-msgid "Use the sync-folder profile"
-msgstr "Use the sync-folder profile"
+msgid "Use the sync-folder preset"
+msgstr "Use the sync-folder preset"
 
-msgid "Profile sync conflict"
-msgstr "Profile sync conflict"
+msgid "Preset sync conflict"
+msgstr "Preset sync conflict"
 
-msgid "Conflict left unresolved. Both profile copies remain saved."
-msgstr "Conflict left unresolved. Both profile copies remain saved."
+msgid "Conflict left unresolved. Both preset copies remain saved."
+msgstr "Conflict left unresolved. Both preset copies remain saved."
 
 msgid "Generating share code…"
 msgstr "Generating share code…"
@@ -2923,26 +3493,23 @@ msgstr "Manager returned an invalid share code."
 msgid "Import Share Code"
 msgstr "Import Share Code"
 
-msgid "Paste an offline Waypoint profile share code to preview it."
-msgstr "Paste an offline Waypoint profile share code to preview it."
+msgid "Paste an offline Waypoint preset share code to preview it."
+msgstr "Paste an offline Waypoint preset share code to preview it."
 
 msgid "Waypoint share code"
 msgstr "Waypoint share code"
 
-msgid "Profile share code"
-msgstr "Profile share code"
+msgid "Preset share code"
+msgstr "Preset share code"
 
 msgid "Preview"
 msgstr "Preview"
 
-msgid "Share code preview stopped unexpectedly."
-msgstr "Share code preview stopped unexpectedly."
+msgid "Preparing preset export…"
+msgstr "Preparing preset export…"
 
-msgid "Preparing profile export…"
-msgstr "Preparing profile export…"
-
-msgid "Manager returned an invalid profile archive."
-msgstr "Manager returned an invalid profile archive."
+msgid "Manager returned an invalid preset archive."
+msgstr "Manager returned an invalid preset archive."
 
 msgid "Select local packages to include. Save to a new ZIP file."
 msgstr "Select local packages to include. Save to a new ZIP file."
@@ -2950,92 +3517,50 @@ msgstr "Select local packages to include. Save to a new ZIP file."
 msgid "Export"
 msgstr "Export"
 
-msgid "Saving profile archive…"
-msgstr "Saving profile archive…"
+msgid "Saving preset archive…"
+msgstr "Saving preset archive…"
 
-msgid "Portable profile saved."
-msgstr "Portable profile saved."
+msgid "Portable preset saved."
+msgstr "Portable preset saved."
 
-msgid "Export profile"
-msgstr "Export profile"
+msgid "Export preset"
+msgstr "Export preset"
 
-msgid "Profile exported."
-msgstr "Profile exported."
+msgid "Preset exported."
+msgstr "Preset exported."
 
 #, rust-format
-msgid "Could not save profile: {detail}"
-msgstr "Could not save profile: {detail}"
+msgid "Could not save preset: {detail}"
+msgstr "Could not save preset: {detail}"
 
-msgid "Profile archive writing stopped before completion."
-msgstr "Profile archive writing stopped before completion."
+msgid "Preset export stopped before completion."
+msgstr "Preset export stopped before completion."
 
 msgid "The selected export location is not a local file."
 msgstr "The selected export location is not a local file."
 
 #, rust-format
-msgid "Profile export canceled or failed: {detail}"
-msgstr "Profile export canceled or failed: {detail}"
+msgid "Preset export canceled or failed: {detail}"
+msgstr "Preset export canceled or failed: {detail}"
 
-msgid "Import profile"
-msgstr "Import profile"
+msgid "Import preset"
+msgstr "Import preset"
 
-msgid "Reading profile archive…"
-msgstr "Reading profile archive…"
+msgid "Reading preset archive…"
+msgstr "Reading preset archive…"
 
-msgid "Profile archive reading stopped before returning a result."
-msgstr "Profile archive reading stopped before returning a result."
+msgid "Preset import stopped before completion."
+msgstr "Preset import stopped before completion."
 
-msgid "The selected profile file is not a local file."
-msgstr "The selected profile file is not a local file."
+msgid "The selected preset file is not a local file."
+msgstr "The selected preset file is not a local file."
 
 #, rust-format
-msgid "Profile import canceled or failed: {detail}"
-msgstr "Profile import canceled or failed: {detail}"
-
-msgid "Appearance"
-msgstr "Appearance"
-
-msgid "System"
-msgstr "System"
-
-msgid "Light"
-msgstr "Light"
-
-msgid "Dark"
-msgstr "Dark"
-
-msgid "Color scheme"
-msgstr "Color scheme"
+msgid "Preset import canceled or failed: {detail}"
+msgstr "Preset import canceled or failed: {detail}"
 
 msgid "App updates"
 msgstr "App updates"
-
-msgid "Stable"
-msgstr "Stable"
-
-msgid "Nightly"
-msgstr "Nightly"
-
-msgid "App update channel"
-msgstr "App update channel"
-
-msgid "Update channel"
-msgstr "Update channel"
-
-msgid "Check for updates on startup"
-msgstr "Check for updates on startup"
-
-msgid "Check on startup"
-msgstr "Check on startup"
-
-msgid "Stage updates automatically at startup"
-msgstr "Stage updates automatically at startup"
-
-msgid "Auto-stage at startup"
-msgstr "Auto-stage at startup"
-
-msgid "Downloads and verifies without auto-installing or relaunching"
-msgstr "Downloads and verifies without auto-installing or relaunching"
 
 msgid "Check"
 msgstr "Check"
@@ -3055,21 +3580,61 @@ msgstr "App update progress"
 msgid "App update release and package details"
 msgstr "App update release and package details"
 
-msgid "Shortcuts"
-msgstr "Shortcuts"
+msgid "Storage Cleanup"
+msgstr "Storage Cleanup"
 
-msgid "Navigation shortcuts"
-msgstr "Navigation shortcuts"
+msgid ""
+"Reclaim disk space from package versions no longer used by any active preset."
+msgstr ""
+"Reclaim disk space from package versions no longer used by any active preset."
 
-msgid "Ctrl+Shift + number for each section"
-msgstr "Ctrl+Shift + number for each section"
+msgid "Stored packages"
+msgstr "Stored packages"
 
-#, rust-format
-msgid "{section} navigation shortcut"
-msgstr "{section} navigation shortcut"
+msgid "Scan Waypoint storage to inspect unused packages."
+msgstr "Scan Waypoint storage to inspect unused packages."
+
+msgid "Scan unused packages"
+msgstr "Scan unused packages"
+
+msgid "Prune Unused…"
+msgstr "Prune Unused…"
+
+msgid "Include history-retained packages"
+msgstr "Include history-retained packages"
+
+msgid "Also remove versions only referenced by older preset history revisions"
+msgstr "Also remove versions only referenced by older preset history revisions"
 
 msgid "Save settings"
 msgstr "Save settings"
+
+#, rust-format
+msgid ""
+"Permanently remove {count} unused package version from Waypoint storage "
+"({size})?"
+msgid_plural ""
+"Permanently remove {count} unused package versions from Waypoint storage "
+"({size})?"
+msgstr[0] ""
+"Permanently remove {count} unused package version from Waypoint storage "
+"({size})?"
+msgstr[1] ""
+"Permanently remove {count} unused package versions from Waypoint storage "
+"({size})?"
+
+msgid "Prune unused packages?"
+msgstr "Prune unused packages?"
+
+msgid "Prune"
+msgstr "Prune"
+
+msgid "Pruning unused packages…"
+msgstr "Pruning unused packages…"
+
+#, rust-format
+msgid "Could not prune unused packages: {detail}"
+msgstr "Could not prune unused packages: {detail}"
 
 msgid "Settings are unavailable. Reload the page before saving."
 msgstr "Settings are unavailable. Reload the page before saving."
@@ -3107,6 +3672,146 @@ msgstr "Could not read settings: {detail}"
 msgid "App update controls are unavailable because settings could not be read."
 msgstr ""
 "App update controls are unavailable because settings could not be read."
+
+msgid "Previously staged updates"
+msgstr "Previously staged updates"
+
+msgid "Verify & Inspect"
+msgstr "Verify & Inspect"
+
+#, rust-format
+msgid "Could not open staged update folder: {detail}"
+msgstr "Could not open staged update folder: {detail}"
+
+msgid "Verifying staged update offline…"
+msgstr "Verifying staged update offline…"
+
+msgid "Staged update verified offline."
+msgstr "Staged update verified offline."
+
+msgid "Recovered staged update metadata was incomplete."
+msgstr "Recovered staged update metadata was incomplete."
+
+#, rust-format
+msgid "Could not verify staged update: {detail}"
+msgstr "Could not verify staged update: {detail}"
+
+#, rust-format
+msgid "Removed {count} package version ({size} reclaimed)."
+msgid_plural "Removed {count} package versions ({size} reclaimed)."
+msgstr[0] "Removed {count} package version ({size} reclaimed)."
+msgstr[1] "Removed {count} package versions ({size} reclaimed)."
+
+#, rust-format
+msgid "{count} still referenced"
+msgstr "{count} still referenced"
+
+#, rust-format
+msgid "{count} modified"
+msgstr "{count} modified"
+
+#, rust-format
+msgid "{count} pending recovery"
+msgstr "{count} pending recovery"
+
+#, rust-format
+msgid "Skipped: {notes}."
+msgstr "Skipped: {notes}."
+
+#, rust-format
+msgid "{count} stored ({stored}) · {unused} unused ({reclaimable} reclaimable)"
+msgstr ""
+"{count} stored ({stored}) · {unused} unused ({reclaimable} reclaimable)"
+
+#, rust-format
+msgid "{package} {version} · {size} · history"
+msgstr "{package} {version} · {size} · history"
+
+#, rust-format
+msgid "{package} {version} · {size}"
+msgstr "{package} {version} · {size}"
+
+#, rust-format
+msgid "And {count} more unused package versions."
+msgstr "And {count} more unused package versions."
+
+#, rust-format
+msgid "Could not scan storage: {detail}"
+msgstr "Could not scan storage: {detail}"
+
+msgid "Appearance"
+msgstr "Appearance"
+
+msgid "System"
+msgstr "System"
+
+msgid "Light"
+msgstr "Light"
+
+msgid "Dark"
+msgstr "Dark"
+
+msgid "Color scheme"
+msgstr "Color scheme"
+
+msgid "Changes apply and save immediately"
+msgstr "Changes apply and save immediately"
+
+msgid "Stable"
+msgstr "Stable"
+
+msgid "Nightly"
+msgstr "Nightly"
+
+msgid "App update channel"
+msgstr "App update channel"
+
+msgid "Update channel"
+msgstr "Update channel"
+
+msgid "Check for updates on startup"
+msgstr "Check for updates on startup"
+
+msgid "Check on startup"
+msgstr "Check on startup"
+
+msgid "Stage updates automatically at startup"
+msgstr "Stage updates automatically at startup"
+
+msgid "Auto-stage at startup"
+msgstr "Auto-stage at startup"
+
+msgid "Downloads and verifies without auto-installing or relaunching"
+msgstr "Downloads and verifies without auto-installing or relaunching"
+
+msgid "Appearance saved."
+msgstr "Appearance saved."
+
+#, rust-format
+msgid "Could not save appearance: {detail}"
+msgstr "Could not save appearance: {detail}"
+
+msgid "Shortcuts"
+msgstr "Shortcuts"
+
+msgid "Navigation shortcuts"
+msgstr "Navigation shortcuts"
+
+msgid "Ctrl+Shift + number for each section"
+msgstr "Ctrl+Shift + number for each section"
+
+#, rust-format
+msgid "{section} navigation shortcut"
+msgstr "{section} navigation shortcut"
+
+msgid "Reset Defaults"
+msgstr "Reset Defaults"
+
+msgid "Default shortcuts"
+msgstr "Default shortcuts"
+
+msgid "Restore Ctrl+Shift+1 through 6, then click Save settings"
+msgstr "Restore Ctrl+Shift+1 through 6, then click Save settings"
 
 msgid "Two navigation sections cannot share the same shortcut."
 msgstr "Two navigation sections cannot share the same shortcut."
@@ -3166,6 +3871,30 @@ msgid ""
 "Update package staged and SHA-256 verified. The running app was not changed."
 msgstr ""
 "Update package staged and SHA-256 verified. The running app was not changed."
+
+#, rust-format
+msgid ""
+"Recovered staged package: {path}\n"
+"Release tag: {tag}\n"
+"Platform target: {platform_target}\n"
+"Package size: {size}\n"
+"Verified SHA-256: {sha256}\n"
+"Integrity: {integrity}\n"
+"Publisher signature: {signature}\n"
+"\n"
+"Waypoint verified this previously staged package offline without installing "
+"it."
+msgstr ""
+"Recovered staged package: {path}\n"
+"Release tag: {tag}\n"
+"Platform target: {platform_target}\n"
+"Package size: {size}\n"
+"Verified SHA-256: {sha256}\n"
+"Integrity: {integrity}\n"
+"Publisher signature: {signature}\n"
+"\n"
+"Waypoint verified this previously staged package offline without installing "
+"it."
 
 msgid "Save the selected update channel before checking for updates."
 msgstr "Save the selected update channel before checking for updates."
@@ -3246,9 +3975,6 @@ msgid ""
 "Could not check for app updates: {detail}. Check your connection or retry."
 msgstr ""
 "Could not check for app updates: {detail}. Check your connection or retry."
-
-msgid "The app update operation stopped before returning a result."
-msgstr "The app update operation stopped before returning a result."
 
 msgid ""
 "The update service returned an unrecognized response. Check again or review "

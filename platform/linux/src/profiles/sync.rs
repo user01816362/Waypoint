@@ -5,12 +5,12 @@ pub(crate) fn choose_profile_sync_folder(
     manager: &ManagerClient,
     profile_id: &str,
     button: &Button,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     workspace: &WorkspaceContext,
 ) {
     let dialog = FileDialog::builder()
-        .title(gettext("Select a profile sync folder"))
+        .title(gettext("Select a preset sync folder"))
         .build();
     let parent_for_dialog = parent.clone();
     let manager = manager.clone();
@@ -36,7 +36,7 @@ pub(crate) fn choose_profile_sync_folder(
                 },
                 Err(error) => {
                     status.set_text(&interpolate(
-                        gettext("Profile sync folder selection canceled or failed: {detail}"),
+                        gettext("Preset sync folder selection canceled or failed: {detail}"),
                         &[("detail", &error.to_string())],
                     ));
                     return;
@@ -74,64 +74,47 @@ fn start_profile_sync_request(
     folder_path: PathBuf,
     resolving_conflict: bool,
     button: &Button,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     window: &ApplicationWindow,
     workspace: &WorkspaceContext,
 ) {
     set_profiles_page_busy(list, true);
     status.set_text(&if resolving_conflict {
-        gettext("Applying the selected profile copy…")
+        gettext("Applying the selected preset copy…")
     } else {
-        gettext("Synchronizing profile with the selected folder…")
+        gettext("Synchronizing preset with the selected folder…")
     });
     button.set_sensitive(false);
 
-    let manager_for_worker = manager.clone();
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(manager_for_worker.request(command));
-    });
-
-    let manager = manager.clone();
+    let manager_for_done = manager.clone();
     let button = button.clone();
     let list = list.clone();
     let status = status.clone();
     let window = window.clone();
     let workspace = workspace.clone();
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(Ok(response)) => {
-                set_profiles_page_busy(&list, false);
-                button.set_sensitive(true);
+    async_bridge::request_async(manager, command, move |result| {
+        set_profiles_page_busy(&list, false);
+        button.set_sensitive(true);
+        match result {
+            Ok(response) => {
                 show_profile_sync_result(
-                    &manager,
+                    &manager_for_done,
                     &response,
-                    profile_id.clone(),
-                    folder_path.clone(),
+                    profile_id,
+                    folder_path,
                     &button,
                     &list,
                     &status,
                     &window,
                     &workspace,
                 );
-                gtk::glib::ControlFlow::Break
             }
-            Ok(Err(error)) => {
-                set_profiles_page_busy(&list, false);
-                button.set_sensitive(true);
+            Err(error) => {
                 status.set_text(&interpolate(
-                    gettext("Profile sync failed: {detail}"),
+                    gettext("Preset sync failed: {detail}"),
                     &[("detail", &error)],
                 ));
-                gtk::glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                set_profiles_page_busy(&list, false);
-                button.set_sensitive(true);
-                status.set_text(&gettext("Profile sync stopped before returning a result."));
-                gtk::glib::ControlFlow::Break
             }
         }
     });
@@ -147,17 +130,17 @@ fn show_profile_sync_result(
     profile_id: String,
     folder_path: PathBuf,
     button: &Button,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     window: &ApplicationWindow,
     workspace: &WorkspaceContext,
 ) {
     let Some(sync) = response.get("sync") else {
-        status.set_text(&gettext("Manager returned an invalid profile sync result."));
+        status.set_text(&gettext("Manager returned an invalid preset sync result."));
         return;
     };
     let Some(sync_status) = sync.get("status").and_then(Value::as_str) else {
-        status.set_text(&gettext("Manager returned an invalid profile sync result."));
+        status.set_text(&gettext("Manager returned an invalid preset sync result."));
         return;
     };
 
@@ -184,7 +167,7 @@ fn show_profile_sync_result(
     let folder = folder_path.to_string_lossy().into_owned();
     let message = match sync_status {
         "published" => interpolate(
-            gettext("Profile sent to {folder} at revision {revision}."),
+            gettext("Preset sent to {folder} at revision {revision}."),
             &[("folder", &folder), ("revision", &revision)],
         ),
         "pulled" => {
@@ -195,7 +178,7 @@ fn show_profile_sync_result(
                 .unwrap_or_else(|| gettext("Unavailable"));
             interpolate(
                 gettext(
-                    "Profile updated from {folder} revision {revision}; local revision is {local_revision}.",
+                    "Preset updated from {folder} revision {revision}; local revision is {local_revision}.",
                 ),
                 &[
                     ("folder", &folder),
@@ -205,11 +188,11 @@ fn show_profile_sync_result(
             )
         }
         "unchanged" => interpolate(
-            gettext("Profile and {folder} already match at revision {revision}."),
+            gettext("Preset and {folder} already match at revision {revision}."),
             &[("folder", &folder), ("revision", &revision)],
         ),
         unknown => interpolate(
-            gettext("Profile sync returned an unknown status: {status}"),
+            gettext("Preset sync returned an unknown status: {status}"),
             &[("status", unknown)],
         ),
     };
@@ -226,7 +209,7 @@ fn show_profile_sync_conflict(
     profile_id: String,
     folder_path: PathBuf,
     button: &Button,
-    list: &GtkBox,
+    list: &ProfilesList,
     status: &Label,
     window: &ApplicationWindow,
     workspace: &WorkspaceContext,
@@ -251,7 +234,7 @@ fn show_profile_sync_conflict(
     let folder = folder_path.to_string_lossy().into_owned();
     let detail = interpolate(
         gettext(
-            "The device profile and selected sync-folder copy at {folder} have diverged at shared revision {revision}. Waypoint saved both choices before resolving the conflict.\nDevice copy: {local_copy}\nSync-folder copy: {shared_copy}\nChoose which profile contents to keep. The device retains its own installation scope; installation IDs are not transferred between devices.",
+            "The device preset and selected sync-folder copy at {folder} have diverged at shared revision {revision}. Waypoint saved both choices before resolving the conflict.\nDevice copy: {local_copy}\nSync-folder copy: {shared_copy}\nChoose which preset contents to keep. The device retains its own installation scope; installation IDs are not transferred between devices.",
         ),
         &[
             ("folder", &folder),
@@ -260,19 +243,20 @@ fn show_profile_sync_conflict(
             ("shared_copy", &shared_copy),
         ],
     );
-    let mut buttons = vec![gettext("Cancel"), gettext("Use this device's profile")];
+    let mut buttons = vec![gettext("Cancel"), gettext("Use this device's preset")];
     if has_shared_copy {
-        buttons.push(gettext("Use the sync-folder profile"));
+        buttons.push(gettext("Use the sync-folder preset"));
     }
-    let dialog = build_alert_dialog(&gettext("Profile sync conflict"), &detail, &buttons, 0);
+    let dialog = build_alert_dialog(&gettext("Preset sync conflict"), &detail, &buttons, 0);
     let manager = manager.clone();
     let button = button.clone();
     let list = list.clone();
     let status = status.clone();
+    let window_for_dialog = window.clone();
     let window = window.clone();
     let workspace = workspace.clone();
     let folder_path_for_resolution = folder_path.clone();
-    choose_alert(&window.clone(), dialog, move |choice| match choice {
+    choose_alert(&window_for_dialog, dialog, move |choice| match choice {
         Some(1) => {
             let command = json!({
                 "type": "resolve-profile-folder-sync",
@@ -314,7 +298,7 @@ fn show_profile_sync_conflict(
             );
         }
         _ => status.set_text(&gettext(
-            "Conflict left unresolved. Both profile copies remain saved.",
+            "Conflict left unresolved. Both preset copies remain saved.",
         )),
     });
 }

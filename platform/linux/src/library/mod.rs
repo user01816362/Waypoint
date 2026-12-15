@@ -2,28 +2,27 @@ mod actions;
 mod cards;
 mod installations;
 
-use actions::confirm_remove_installation;
-use actions::start_standard_handoff;
-use cards::render_installations;
-use installations::parse_installations;
-use installations::parse_single_installation;
-pub(super) use installations::valid_game_id;
-
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
     rc::Rc,
-    sync::mpsc::{self, TryRecvError},
-    thread,
-    time::Duration,
 };
 
+use actions::confirm_remove_installation;
+pub(crate) use actions::launch_active_installation;
+use actions::open_launch_options_dialog;
+use actions::start_standard_handoff;
+use adw::prelude::*;
 use adw::{ApplicationWindow, ViewStack};
+use cards::render_installations;
 use gettextrs::{gettext, ngettext};
 use gtk::{
     AlertDialog, Box as GtkBox, Button, FileDialog, FlowBox, FlowBoxChild, Label, Orientation,
-    ScrolledWindow, gio, prelude::*,
+    ScrolledWindow, gio,
 };
+use installations::parse_installations;
+use installations::parse_single_installation;
+pub(super) use installations::valid_game_id;
 use serde_json::{Value, json};
 use waypoint_desktop_ffi::ManagerClient;
 
@@ -41,6 +40,7 @@ struct InstallationRow {
     present: bool,
     standard_launch_available: bool,
     standard_launch_unavailable_reason: Option<String>,
+    modded_launch_available: bool,
 }
 
 pub(super) fn add_library_page(
@@ -213,7 +213,7 @@ pub(super) fn add_library_page(
                             && response
                                 .get("modded_launch_available")
                                 .and_then(Value::as_bool)
-                                == Some(false)
+                                .is_some()
                             && response
                                 .get("total_installations")
                                 .and_then(Value::as_u64)
@@ -372,64 +372,57 @@ fn refresh_installations(
     refresh_button.set_sensitive(false);
     set_live_status(status, &gettext("Loading saved game installations…"));
     let manager_for_worker = manager.clone();
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let installations = manager_for_worker.request(json!({"type": "list-game-installations"}));
-        let profiles = manager_for_worker
-            .request(json!({"type": "list-profiles"}))
-            .ok()
-            .and_then(|value| value.as_array().cloned())
-            .unwrap_or_default();
-        let _ = sender.send((installations, profiles));
-    });
-
     let manager_for_render = manager.clone();
     let rows_for_render = rows.clone();
     let status_for_render = status.clone();
     let button_for_render = refresh_button.clone();
-    let mut completion = completion_status;
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok((result, profiles)) => {
-                button_for_render.set_sensitive(true);
-                match result {
-                    Ok(response) => {
-                        render_installations(
-                            &manager_for_render,
-                            &response,
-                            &profiles,
-                            &rows_for_render,
-                            &status_for_render,
-                            &button_for_render,
-                        );
-                        if let Some(message) = completion.take() {
-                            set_live_status(&status_for_render, &message);
-                        }
-                    }
-                    Err(error) => {
-                        clear_installation_rows(&rows_for_render);
-                        set_live_status(
-                            &status_for_render,
-                            &format_message(
-                                gettext("Could not load game installations: {detail}"),
-                                &error,
-                            ),
-                        );
-                    }
-                }
-                gtk::glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                button_for_render.set_sensitive(true);
+    crate::async_bridge::spawn_blocking_ui(
+        move || {
+            let installations =
+                manager_for_worker.request(json!({"type": "list-game-installations"}));
+            let profiles = manager_for_worker
+                .request(json!({"type": "list-profiles"}))
+                .ok()
+                .and_then(|value| value.as_array().cloned())
+                .unwrap_or_default();
+            (installations, profiles)
+        },
+        move |outcome| {
+            button_for_render.set_sensitive(true);
+            let Some((result, profiles)) = outcome else {
                 set_live_status(
                     &status_for_render,
                     &gettext("The Waypoint manager stopped before returning a result."),
                 );
-                gtk::glib::ControlFlow::Break
+                return;
+            };
+            match result {
+                Ok(response) => {
+                    render_installations(
+                        &manager_for_render,
+                        &response,
+                        &profiles,
+                        &rows_for_render,
+                        &status_for_render,
+                        &button_for_render,
+                    );
+                    if let Some(message) = completion_status {
+                        set_live_status(&status_for_render, &message);
+                    }
+                }
+                Err(error) => {
+                    clear_installation_rows(&rows_for_render);
+                    set_live_status(
+                        &status_for_render,
+                        &format_message(
+                            gettext("Could not load game installations: {detail}"),
+                            &error,
+                        ),
+                    );
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 pub(super) fn submit_command(
@@ -441,35 +434,10 @@ pub(super) fn submit_command(
 ) {
     set_live_status(status, &pending);
     let status_for_announcement = status.clone();
-    let manager = manager.clone();
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(manager.request(command));
-    });
-
-    let mut completed = Some(completed);
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(result) => {
-                if let Some(completed) = completed.take() {
-                    completed(result);
-                }
-                let message = status_for_announcement.text();
-                set_live_status(&status_for_announcement, &message);
-                gtk::glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                if let Some(completed) = completed.take() {
-                    completed(Err(gettext(
-                        "The Waypoint manager stopped before returning a result.",
-                    )));
-                }
-                let message = status_for_announcement.text();
-                set_live_status(&status_for_announcement, &message);
-                gtk::glib::ControlFlow::Break
-            }
-        }
+    crate::async_bridge::request_async(manager, command, move |result| {
+        completed(result);
+        let message = status_for_announcement.text();
+        set_live_status(&status_for_announcement, &message);
     });
 }
 

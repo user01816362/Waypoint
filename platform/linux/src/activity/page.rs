@@ -2,7 +2,11 @@ use super::*;
 
 type DownloadRowWidgets = (u64, Label, ProgressBar, Button);
 
-pub(crate) fn attach_header_downloads(header: &adw::HeaderBar, manager: Option<ManagerClient>) {
+pub(crate) fn attach_header_downloads(
+    header: &adw::HeaderBar,
+    manager: Option<ManagerClient>,
+) -> DownloadNotifier {
+    let notifier = DownloadNotifier::default();
     let popover = gtk::Popover::new();
     let body = GtkBox::new(Orientation::Vertical, 8);
     body.set_margin_top(12);
@@ -36,53 +40,64 @@ pub(crate) fn attach_header_downloads(header: &adw::HeaderBar, manager: Option<M
     header.pack_end(&button);
 
     let Some(manager) = manager else {
-        return;
+        return notifier;
     };
 
-    let weak_header = header.downgrade();
     let weak_button = button.downgrade();
     let weak_rows = rows.downgrade();
-    let poll_in_flight = Rc::new(Cell::new(false));
+    let weak_popover = popover.downgrade();
+    let request_in_flight = Rc::new(Cell::new(false));
+    let timer_active = Rc::new(Cell::new(false));
+    let grace_polls = Rc::new(Cell::new(0_u8));
     let download_rows: Rc<RefCell<Vec<DownloadRowWidgets>>> = Rc::new(RefCell::new(Vec::new()));
 
-    gtk::glib::timeout_add_local(Duration::from_millis(1200), move || {
-        let (Some(header), Some(_), Some(_)) = (
-            weak_header.upgrade(),
-            weak_button.upgrade(),
-            weak_rows.upgrade(),
-        ) else {
-            return gtk::glib::ControlFlow::Break;
-        };
-        if !header.is_mapped() || poll_in_flight.get() {
-            return gtk::glib::ControlFlow::Continue;
-        }
-        poll_in_flight.set(true);
-        let worker_client = manager.clone();
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = sender.send(worker_client.request(json!({"type": "list-downloads"})));
-        });
-
-        let weak_button_for_result = weak_button.clone();
-        let weak_rows_for_result = weak_rows.clone();
-        let client_for_result = manager.clone();
-        let feedback_for_result = feedback.clone();
-        let poll_in_flight_for_result = Rc::clone(&poll_in_flight);
-        let download_rows_for_result = Rc::clone(&download_rows);
-
-        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-            match receiver.try_recv() {
-                Ok(Ok(result)) => {
-                    poll_in_flight_for_result.set(false);
+    let poll_once: Rc<dyn Fn(bool)> = {
+        let manager = manager.clone();
+        let weak_button = weak_button.clone();
+        let weak_rows = weak_rows.clone();
+        let weak_popover = weak_popover.clone();
+        let feedback = feedback.clone();
+        let request_in_flight = Rc::clone(&request_in_flight);
+        let timer_active = Rc::clone(&timer_active);
+        let grace_polls = Rc::clone(&grace_polls);
+        let download_rows = Rc::clone(&download_rows);
+        Rc::new(move |allow_timer_start: bool| {
+            if request_in_flight.replace(true) {
+                return;
+            }
+            let weak_button_for_result = weak_button.clone();
+            let weak_rows_for_result = weak_rows.clone();
+            let weak_popover_for_result = weak_popover.clone();
+            let client_for_result = manager.clone();
+            let feedback_for_result = feedback.clone();
+            let request_in_flight_for_result = Rc::clone(&request_in_flight);
+            let timer_active_for_result = Rc::clone(&timer_active);
+            let grace_polls_for_result = Rc::clone(&grace_polls);
+            let download_rows_for_result = Rc::clone(&download_rows);
+            async_bridge::request_async(
+                &manager,
+                json!({"type": "list-downloads"}),
+                move |result| {
+                    request_in_flight_for_result.set(false);
                     let (Some(button), Some(rows)) = (
                         weak_button_for_result.upgrade(),
                         weak_rows_for_result.upgrade(),
                     ) else {
-                        return gtk::glib::ControlFlow::Break;
+                        grace_polls_for_result.set(0);
+                        timer_active_for_result.set(false);
+                        return;
                     };
-                    let Some(items) = result["downloads"].as_array() else {
-                        button.set_visible(false);
-                        return gtk::glib::ControlFlow::Break;
+                    let items = match result {
+                        Ok(value) => value
+                            .get("downloads")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default(),
+                        Err(_) => {
+                            grace_polls_for_result.set(0);
+                            timer_active_for_result.set(false);
+                            return;
+                        }
                     };
                     button.set_visible(!items.is_empty());
                     if items.is_empty() {
@@ -92,24 +107,167 @@ pub(crate) fn attach_header_downloads(header: &adw::HeaderBar, manager: Option<M
                             }
                             download_rows_for_result.borrow_mut().clear();
                         }
-                        return gtk::glib::ControlFlow::Break;
+                        let remaining = grace_polls_for_result.get();
+                        if remaining > 0 {
+                            grace_polls_for_result.set(remaining - 1);
+                        } else {
+                            timer_active_for_result.set(false);
+                        }
+                        return;
                     }
+                    grace_polls_for_result.set(0);
                     sync_download_rows(
                         &rows,
-                        items,
+                        &items,
                         &client_for_result,
                         &feedback_for_result,
                         &download_rows_for_result,
                     );
-                    gtk::glib::ControlFlow::Break
+                    if allow_timer_start && !timer_active_for_result.replace(true) {
+                        schedule_active_download_poll(
+                            client_for_result,
+                            weak_button_for_result,
+                            weak_rows_for_result,
+                            weak_popover_for_result,
+                            feedback_for_result,
+                            request_in_flight_for_result,
+                            timer_active_for_result,
+                            grace_polls_for_result,
+                            download_rows_for_result,
+                        );
+                    }
+                },
+            );
+        })
+    };
+
+    let poll_for_notifier = Rc::clone(&poll_once);
+    let timer_for_notifier = Rc::clone(&timer_active);
+    let grace_for_notifier = Rc::clone(&grace_polls);
+    let manager_for_notifier = manager.clone();
+    let weak_button_for_notifier = weak_button.clone();
+    let weak_rows_for_notifier = weak_rows.clone();
+    let weak_popover_for_notifier = weak_popover.clone();
+    let feedback_for_notifier = feedback.clone();
+    let in_flight_for_notifier = Rc::clone(&request_in_flight);
+    let rows_state_for_notifier = Rc::clone(&download_rows);
+    notifier.set(Rc::new(move || {
+        grace_for_notifier.set(15);
+        poll_for_notifier(true);
+        if !timer_for_notifier.replace(true) {
+            schedule_active_download_poll(
+                manager_for_notifier.clone(),
+                weak_button_for_notifier.clone(),
+                weak_rows_for_notifier.clone(),
+                weak_popover_for_notifier.clone(),
+                feedback_for_notifier.clone(),
+                Rc::clone(&in_flight_for_notifier),
+                Rc::clone(&timer_for_notifier),
+                Rc::clone(&grace_for_notifier),
+                Rc::clone(&rows_state_for_notifier),
+            );
+        }
+    }));
+
+    let poll_for_show = Rc::clone(&poll_once);
+    popover.connect_show(move |_| {
+        poll_for_show(true);
+    });
+
+    poll_once(true);
+    notifier
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "download polling loop shares UI weak handles and in-flight state"
+)]
+fn schedule_active_download_poll(
+    manager: ManagerClient,
+    weak_button: gtk::glib::WeakRef<gtk::MenuButton>,
+    weak_rows: gtk::glib::WeakRef<GtkBox>,
+    weak_popover: gtk::glib::WeakRef<gtk::Popover>,
+    feedback: Label,
+    request_in_flight: Rc<Cell<bool>>,
+    timer_active: Rc<Cell<bool>>,
+    grace_polls: Rc<Cell<u8>>,
+    download_rows: Rc<RefCell<Vec<DownloadRowWidgets>>>,
+) {
+    gtk::glib::timeout_add_local(Duration::from_millis(800), move || {
+        if !timer_active.get() {
+            return gtk::glib::ControlFlow::Break;
+        }
+        let (Some(_), Some(_)) = (weak_button.upgrade(), weak_rows.upgrade()) else {
+            grace_polls.set(0);
+            timer_active.set(false);
+            return gtk::glib::ControlFlow::Break;
+        };
+        if request_in_flight.replace(true) {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        let weak_button_for_result = weak_button.clone();
+        let weak_rows_for_result = weak_rows.clone();
+        let weak_popover_for_result = weak_popover.clone();
+        let client_for_result = manager.clone();
+        let feedback_for_result = feedback.clone();
+        let request_in_flight_for_result = Rc::clone(&request_in_flight);
+        let timer_active_for_result = Rc::clone(&timer_active);
+        let grace_polls_for_result = Rc::clone(&grace_polls);
+        let download_rows_for_result = Rc::clone(&download_rows);
+        async_bridge::request_async(
+            &manager,
+            json!({"type": "list-downloads"}),
+            move |result| {
+                request_in_flight_for_result.set(false);
+                let (Some(button), Some(rows)) = (
+                    weak_button_for_result.upgrade(),
+                    weak_rows_for_result.upgrade(),
+                ) else {
+                    grace_polls_for_result.set(0);
+                    timer_active_for_result.set(false);
+                    return;
+                };
+                let items = match result {
+                    Ok(value) => value
+                        .get("downloads")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default(),
+                    Err(_) => {
+                        grace_polls_for_result.set(0);
+                        timer_active_for_result.set(false);
+                        return;
+                    }
+                };
+                button.set_visible(!items.is_empty());
+                if items.is_empty() {
+                    if !download_rows_for_result.borrow().is_empty() {
+                        while let Some(child) = rows.first_child() {
+                            rows.remove(&child);
+                        }
+                        download_rows_for_result.borrow_mut().clear();
+                    }
+                    if let Some(popover) = weak_popover_for_result.upgrade() {
+                        popover.popdown();
+                    }
+                    let remaining = grace_polls_for_result.get();
+                    if remaining > 0 {
+                        grace_polls_for_result.set(remaining - 1);
+                    } else {
+                        timer_active_for_result.set(false);
+                    }
+                    return;
                 }
-                Ok(Err(_)) | Err(TryRecvError::Disconnected) => {
-                    poll_in_flight_for_result.set(false);
-                    gtk::glib::ControlFlow::Break
-                }
-                Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            }
-        });
+                grace_polls_for_result.set(0);
+                sync_download_rows(
+                    &rows,
+                    &items,
+                    &client_for_result,
+                    &feedback_for_result,
+                    &download_rows_for_result,
+                );
+            },
+        );
         gtk::glib::ControlFlow::Continue
     });
 }
@@ -154,29 +312,18 @@ fn sync_download_rows(
             let cancel_feedback = feedback.clone();
             cancel.connect_clicked(move |button| {
                 button.set_sensitive(false);
-                let worker_client = cancel_client.clone();
-                let (tx, rx) = mpsc::channel();
-                thread::spawn(move || {
-                    let command = json!({"type": "cancel-download", "id": id});
-                    let _ = tx.send(worker_client.request(command));
-                });
-                let button = button.clone();
-                let feedback = cancel_feedback.clone();
-                gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-                    match rx.try_recv() {
-                        Ok(Ok(_)) => gtk::glib::ControlFlow::Break,
-                        Ok(Err(error)) => {
-                            button.set_sensitive(true);
-                            feedback.set_text(&error);
-                            gtk::glib::ControlFlow::Break
+                let button_done = button.clone();
+                let feedback_done = cancel_feedback.clone();
+                async_bridge::request_async(
+                    &cancel_client,
+                    json!({"type": "cancel-download", "id": id}),
+                    move |result| {
+                        if let Err(error) = result {
+                            button_done.set_sensitive(true);
+                            feedback_done.set_text(&error);
                         }
-                        Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                        Err(TryRecvError::Disconnected) => {
-                            button.set_sensitive(true);
-                            gtk::glib::ControlFlow::Break
-                        }
-                    }
-                });
+                    },
+                );
             });
             top.append(&text);
             top.append(&cancel);
@@ -195,12 +342,14 @@ fn sync_download_rows(
         };
         let done = item["completed_bytes"].as_u64().unwrap_or_default();
         let total = item["total_bytes"].as_u64().unwrap_or_default();
+        let done_text = async_bridge::format_bytes(done);
+        let total_text = async_bridge::format_bytes(total);
         label.set_text(&interpolate(
-            gettext("{title} · {done} of {total} bytes"),
+            gettext("{title} · {done} of {total}"),
             &[
                 ("title", &title),
-                ("done", &done.to_string()),
-                ("total", &total.to_string()),
+                ("done", &done_text),
+                ("total", &total_text),
             ],
         ));
         if total > 0 {
@@ -218,6 +367,7 @@ pub(crate) fn build_diagnostics_section(
     manager: Result<ManagerClient, String>,
     window: &ApplicationWindow,
     recovery_banner: adw::Banner,
+    workspace: WorkspaceContext,
 ) -> (adw::PreferencesGroup, Rc<dyn Fn()>) {
     let group = adw::PreferencesGroup::builder()
         .title(gettext("Diagnostics & recovery"))
@@ -379,6 +529,7 @@ pub(crate) fn build_diagnostics_section(
                 status: recovery_status,
                 window: window.clone(),
                 banner: recovery_banner,
+                workspace,
             };
             let ctx_for_button = recovery_ctx.clone();
             refresh_recovery.connect_clicked(move |_| {
@@ -479,34 +630,29 @@ fn wire_support_bundle(
                 Ok(file) => match file.path() {
                     Some(path) => {
                         status.set_text(&gettext("Saving support bundle…"));
-                        let (sender, receiver) = mpsc::channel();
-                        thread::spawn(move || {
-                            let result = write_user_file_atomically(&path, contents.as_bytes())
-                                .map_err(|error| error.to_string());
-                            let _ = sender.send(result);
-                        });
-                        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-                            match receiver.try_recv() {
-                                Ok(Ok(())) => {
-                                    status.set_text(&gettext("Support bundle saved."));
-                                    gtk::glib::ControlFlow::Break
+                        let status_done = status.clone();
+                        async_bridge::spawn_blocking_ui(
+                            move || {
+                                write_user_file_atomically(&path, contents.as_bytes())
+                                    .map_err(|error| error.to_string())
+                            },
+                            move |result| match result {
+                                Some(Ok(())) => {
+                                    status_done.set_text(&gettext("Support bundle saved."));
                                 }
-                                Ok(Err(detail)) => {
-                                    status.set_text(&interpolate(
+                                Some(Err(detail)) => {
+                                    status_done.set_text(&interpolate(
                                         gettext("Could not save support bundle: {detail}"),
                                         &[("detail", &detail)],
                                     ));
-                                    gtk::glib::ControlFlow::Break
                                 }
-                                Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                                Err(TryRecvError::Disconnected) => {
-                                    status.set_text(&gettext(
+                                None => {
+                                    status_done.set_text(&gettext(
                                         "Support bundle writing stopped before completion.",
                                     ));
-                                    gtk::glib::ControlFlow::Break
                                 }
-                            }
-                        });
+                            },
+                        );
                     }
                     None => {
                         status.set_text(&gettext("The selected save location is not a local file."))

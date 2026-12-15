@@ -1,5 +1,29 @@
 use super::*;
 
+pub(super) fn parse_update_artifact(artifact: &Value) -> Option<UpdateArtifact> {
+    let filename = artifact.get("filename")?.as_str()?.to_owned();
+    let size_bytes = artifact.get("size_bytes")?.as_u64()?;
+    let checksum_status = artifact
+        .get("checksum_status")
+        .and_then(Value::as_str)
+        .unwrap_or("declared")
+        .to_owned();
+    if filename.is_empty() || (size_bytes == 0 && checksum_status != "computed-on-download") {
+        return None;
+    }
+    let sha256 = match artifact.get("sha256") {
+        Some(Value::String(digest)) if is_sha256(digest) => Some(digest.clone()),
+        Some(Value::Null) | None if checksum_status == "computed-on-download" => None,
+        _ => return None,
+    };
+    Some(UpdateArtifact {
+        filename,
+        size_bytes,
+        sha256,
+        checksum_status,
+    })
+}
+
 fn parse_reviewed_plan_package(value: &Value) -> Result<ReviewedPlanPackage, String> {
     let package_id = value
         .get("package_id")
@@ -41,25 +65,8 @@ fn parse_reviewed_plan_package(value: &Value) -> Result<ReviewedPlanPackage, Str
     let artifact_value = value
         .get("artifact")
         .ok_or_else(|| gettext("The manager returned an invalid resolved package artifact."))?;
-    let artifact = UpdateArtifact {
-        filename: artifact_value
-            .get("filename")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| gettext("The manager returned an invalid resolved package artifact."))?
-            .to_owned(),
-        size_bytes: artifact_value
-            .get("size_bytes")
-            .and_then(Value::as_u64)
-            .filter(|value| *value > 0)
-            .ok_or_else(|| gettext("The manager returned an invalid resolved package artifact."))?,
-        sha256: artifact_value
-            .get("sha256")
-            .and_then(Value::as_str)
-            .filter(|value| is_sha256(value))
-            .ok_or_else(|| gettext("The manager returned an invalid resolved package artifact."))?
-            .to_owned(),
-    };
+    let artifact = parse_update_artifact(artifact_value)
+        .ok_or_else(|| gettext("The manager returned an invalid resolved package artifact."))?;
     Ok(ReviewedPlanPackage {
         catalog_id,
         package_id,

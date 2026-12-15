@@ -9,9 +9,9 @@ pub(super) fn ask_profile_name(
 ) {
     let entry = Entry::builder()
         .text(initial)
-        .placeholder_text(gettext("Profile name"))
+        .placeholder_text(gettext("Preset name"))
         .build();
-    entry.update_property(&[gtk::accessible::Property::Label(&gettext("Profile name"))]);
+    entry.update_property(&[gtk::accessible::Property::Label(&gettext("Preset name"))]);
     let dialog = gtk::Window::builder()
         .title(title)
         .transient_for(parent)
@@ -26,6 +26,7 @@ pub(super) fn ask_profile_name(
     let buttons = responsive_row();
     let cancel = Button::with_label(&gettext("Cancel"));
     let accept = Button::with_label(action);
+    accept.add_css_class("suggested-action");
     accept.set_sensitive(!entry.text().trim().is_empty());
     buttons.append(&cancel);
     buttons.append(&accept);
@@ -90,6 +91,48 @@ pub(super) fn confirm_action_with_cancel(
     });
 }
 
+pub(crate) fn confirm_discard_unsaved(
+    parent: &impl IsA<gtk::Widget>,
+    title: &str,
+    detail: &str,
+    on_discard: impl FnOnce() + 'static,
+    on_cancel: impl FnOnce() + 'static,
+) {
+    let cancel_label = gettext("Keep Editing");
+    let discard_label = gettext("Discard");
+    let dialog = adw::AlertDialog::builder()
+        .heading(title)
+        .body(detail)
+        .close_response("cancel")
+        .default_response("cancel")
+        .build();
+    dialog.add_responses(&[("cancel", &cancel_label), ("discard", &discard_label)]);
+    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+    let parent = parent.upcast_ref::<gtk::Widget>().clone();
+    gtk::glib::spawn_future_local(async move {
+        let response = dialog.choose_future(Some(&parent)).await;
+        if response == "discard" {
+            on_discard();
+        } else {
+            on_cancel();
+        }
+    });
+}
+
+pub(crate) fn open_local_folder(
+    parent: &impl IsA<gtk::Window>,
+    path: impl AsRef<std::path::Path>,
+    on_done: impl FnOnce(Result<(), String>) + 'static,
+) {
+    let file = gtk::gio::File::for_path(path.as_ref());
+    let launcher = gtk::FileLauncher::new(Some(&file));
+    launcher.launch(
+        Some(parent),
+        None::<&gtk::gio::Cancellable>,
+        move |result| on_done(result.map_err(|error| error.to_string())),
+    );
+}
+
 pub(super) fn build_alert_dialog(
     title: &str,
     detail: &str,
@@ -110,7 +153,7 @@ pub(super) fn choose_alert(
     completed: impl FnOnce(Option<i32>) + 'static,
 ) {
     let parent = parent.upcast_ref::<gtk::Window>().clone();
-    gtk::glib::MainContext::default().spawn_local(async move {
+    gtk::glib::spawn_future_local(async move {
         let response = dialog.choose_future(Some(&parent)).await.ok();
         completed(response);
     });

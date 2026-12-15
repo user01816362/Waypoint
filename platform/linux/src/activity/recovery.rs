@@ -7,6 +7,7 @@ pub(crate) struct RecoveryContext {
     pub(crate) status: Label,
     pub(crate) window: ApplicationWindow,
     pub(crate) banner: adw::Banner,
+    pub(crate) workspace: WorkspaceContext,
 }
 
 impl RecoveryContext {
@@ -15,7 +16,12 @@ impl RecoveryContext {
     }
 }
 
-pub(crate) fn update_recovery_banner(banner: &adw::Banner, count: usize) {
+pub(crate) fn update_recovery_banner(
+    banner: &adw::Banner,
+    workspace: &WorkspaceContext,
+    count: usize,
+) {
+    workspace.set_recovery_badge(count);
     if count == 0 {
         banner.set_revealed(false);
         return;
@@ -45,7 +51,7 @@ pub(crate) fn refresh_package_recovery(
         context.status.clone(),
         move |operations| {
             let Some(operations) = operations.as_array() else {
-                update_recovery_banner(&ctx.banner, 0);
+                update_recovery_banner(&ctx.banner, &ctx.workspace, 0);
                 ctx.set_status(&gettext("Manager returned an invalid recovery list."));
                 return;
             };
@@ -56,11 +62,11 @@ pub(crate) fn refresh_package_recovery(
                     .is_none()
                     || operation.get("kind").and_then(Value::as_str).is_none()
             }) {
-                update_recovery_banner(&ctx.banner, 0);
+                update_recovery_banner(&ctx.banner, &ctx.workspace, 0);
                 ctx.set_status(&gettext("Manager returned an invalid recovery list."));
                 return;
             }
-            update_recovery_banner(&ctx.banner, operations.len());
+            update_recovery_banner(&ctx.banner, &ctx.workspace, operations.len());
             if operations.is_empty() {
                 let empty = Label::builder()
                     .label(gettext("No incomplete package-store operations."))
@@ -232,10 +238,8 @@ fn review_package_recovery(context: &RecoveryContext, operation_id: &str) {
                     gettext("Package: {package} {version}"),
                     &[("package", package), ("version", version)],
                 );
-                let data_line = interpolate(
-                    gettext("Owned data: {bytes} bytes"),
-                    &[("bytes", &byte_count.to_string())],
-                );
+                let size_text = async_bridge::format_bytes(byte_count);
+                let data_line = interpolate(gettext("Owned data: {size}"), &[("size", &size_text)]);
                 let owned_files = interpolate(
                     gettext("Owned files: {count}"),
                     &[("count", &total_file_count.to_string())],
@@ -303,34 +307,11 @@ fn start_recovery_request(
     status: Label,
     completed: impl FnOnce(Value) + 'static,
 ) {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(manager.request(command));
-    });
-    let completed = Rc::new(RefCell::new(Some(completed)));
-    let completed_callback = completed.clone();
-    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-        match receiver.try_recv() {
-            Ok(Ok(response)) => {
-                if let Some(callback) = completed_callback.borrow_mut().take() {
-                    callback(response);
-                }
-                gtk::glib::ControlFlow::Break
-            }
-            Ok(Err(error)) => {
-                status.set_text(&interpolate(
-                    gettext("Recovery request failed: {detail}"),
-                    &[("detail", &error)],
-                ));
-                gtk::glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(TryRecvError::Disconnected) => {
-                status.set_text(&gettext(
-                    "Recovery request stopped before returning a result.",
-                ));
-                gtk::glib::ControlFlow::Break
-            }
-        }
+    async_bridge::request_async(&manager, command, move |result| match result {
+        Ok(response) => completed(response),
+        Err(error) => status.set_text(&interpolate(
+            gettext("Recovery request failed: {detail}"),
+            &[("detail", &error)],
+        )),
     });
 }
