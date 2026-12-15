@@ -1,6 +1,6 @@
 # System architecture
 
-**Status:** shared Rust manager foundations, native desktop shells, profile/catalog workflows, profile-scoped JSON + `waypoint.config.json` v1 field editing, portable profile ZIPs, read-only Steam/Epic/Heroic/folder observations, and standard Steam/macOS local launch handoffs are implemented in source. Self-update installation/rollback, concrete game adapters, game-directory deployment, and runtime-verified support cells remain incomplete. See [README.md](../../README.md) for the single canonical development status summary.
+**Status:** shared Rust manager foundations, native desktop shells, profile/catalog workflows, dependency cascade previews & atomic bulk toggles, load-order reordering, SHA-256 file-conflict detection, profile health diagnostics, lossless `.cfg`/`.ini` + `waypoint.config.json` v1 typed editing, portable profile ZIPs & offline `waypoint-profile:v1:` share codes, read-only Steam/Epic/Heroic/folder observations + binary/runtime inspection, a reusable crash-recoverable deployment/vanilla-restore engine, and standard Steam/macOS local launch handoffs are implemented in source. Self-update installation/rollback, concrete game adapters, and runtime-verified support cells remain incomplete. See [README.md](../../README.md) for the single canonical development status summary.
 
 ## System boundaries
 

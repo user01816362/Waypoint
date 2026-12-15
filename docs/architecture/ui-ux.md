@@ -13,16 +13,15 @@ All desktop shells use the same versioned command contract and shared Rust use c
 
 ## Information architecture
 
-Use task-based navigation with these primary areas:
+Use task-based navigation organized around the active game workspace:
 
-1. **Library:** game installations, detected evidence, compatibility, selected profile, and primary Launch action.
-2. **Profiles:** search by name; create/select/clone/rename; review the enabled package set; import/export; restore; and delete with a clear impact preview.
-3. **Mods:** catalog and installed views, search/filter/sort, package provenance, compatibility, dependencies, conflicts, versions, and lifecycle actions.
-4. **Configuration:** typed editor for supported schemas, text-editor fallback, unsaved state, restore defaults, and profile context.
-5. **Activity and diagnostics:** operation progress/history, actionable errors, relevant manager/loader logs, and previewable support export.
-6. **Settings and help:** appearance, scale, shortcuts, onboarding resume/reset, supported-platform details, and user help.
+1. **Library:** adaptive game card grid with quick Play, Manage Mods, preset summary, and an on-demand Game Info popover showing read-only engine/runtime/architecture/environment/loader evidence and compatibility status.
+2. **Active Game — Mods:** scoped game hero (game, active preset switcher, health doctor badge, quick Play), installed/browse/sources views, search/filter/sort, leading bulk multi-select checkboxes, trailing optimistic enable/disable switches with dependency cascade previews, load-order reordering, SHA-256 file-conflict inspection, and a trailing master-detail inspector pane.
+3. **Active Game — Presets (Profiles):** search by name; create/select/clone/rename; copy and import offline `waypoint-profile:v1:` share codes; export/import versioned archives; restore revision history; folder sync; and delete with clear impact previews.
+4. **Active Game — Configuration:** lossless comment-preserving typed editor for `.cfg`/`.ini` files and `waypoint.config.json` v1 schemas, raw text fallback, unsaved-change prompts, and restore defaults.
+5. **Settings (including Diagnostics & Recovery):** appearance, updates, keyboard shortcuts, and a dedicated Diagnostics & Recovery section hosting pending package recovery, recent activity timeline, and previewable redacted support bundle export.
 
-Keep the selected installation and profile visible in the shell. Keep the active launch route visible when it changes game launch behavior. Show compatibility summary first; expose detailed executable/runtime evidence and full logs in a detail view. A selected path is an installation observation, not a verified game identity.
+Surface active transfers through a **Toolbar Downloads popover** (visible whenever transfers are running) and pending package-store recovery through an **auto-surfacing top banner** rather than a permanently open top-level Activity tab. Keep the selected installation and preset visible in the shell header bar. Show compatibility summary first; expose detailed executable/runtime evidence and full logs in popovers or detail views. A selected path is an installation observation, not a verified game identity.
 
 ## Core journeys and states
 
