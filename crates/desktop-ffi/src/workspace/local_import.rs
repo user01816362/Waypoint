@@ -45,9 +45,7 @@ pub(crate) fn dispatch_local_package_review(
             .pending_package_reviews
             .retain(|_, review| review.expires_at_unix_seconds > now);
         if state.pending_package_reviews.len() >= MAX_PENDING_PACKAGE_REVIEWS {
-            Err(
-                "too many package reviews are open; import one or review again later".to_owned(),
-            )
+            Err("too many package reviews are open; import one or review again later".to_owned())
         } else {
             state.pending_package_reviews.insert(
                 review_id.clone(),

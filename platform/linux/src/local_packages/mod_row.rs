@@ -56,11 +56,7 @@ pub(super) fn append_profile_mod_row(
                     None,
                 )
             }
-            _ => (
-                unknown.clone(),
-                gettext("Unknown package source"),
-                None,
-            ),
+            _ => (unknown.clone(), gettext("Unknown package source"), None),
         };
     let dependencies = item
         .get("dependencies")
@@ -527,7 +523,10 @@ fn show_mod_details(
 
     if let Some(sha256) = local_sha256 {
         let digest_label = Label::builder()
-            .label(interpolate(gettext("SHA-256: {sha256}"), &[("sha256", sha256)]))
+            .label(interpolate(
+                gettext("SHA-256: {sha256}"),
+                &[("sha256", sha256)],
+            ))
             .wrap(true)
             .selectable(true)
             .xalign(0.0)
@@ -538,7 +537,10 @@ fn show_mod_details(
 
     if !pin.is_empty() {
         let pin_label = Label::builder()
-            .label(interpolate(gettext("Pinned {version}"), &[("version", pin)]))
+            .label(interpolate(
+                gettext("Pinned {version}"),
+                &[("version", pin)],
+            ))
             .wrap(true)
             .selectable(true)
             .xalign(0.0)
@@ -547,7 +549,10 @@ fn show_mod_details(
     }
     if !ignored.is_empty() {
         let ignored_label = Label::builder()
-            .label(interpolate(gettext("Ignored {version}"), &[("version", ignored)]))
+            .label(interpolate(
+                gettext("Ignored {version}"),
+                &[("version", ignored)],
+            ))
             .wrap(true)
             .selectable(true)
             .xalign(0.0)

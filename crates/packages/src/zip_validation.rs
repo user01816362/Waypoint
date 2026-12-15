@@ -187,8 +187,9 @@ pub(super) fn preflight_archive_file(file: &mut File) -> Result<(), PackageError
                 "central directory entry is invalid",
             ));
         }
-        let local_header_offset = read_u32(&header[42..46])
-            .ok_or(PackageError::InvalidArchive("central directory entry is invalid"))?;
+        let local_header_offset = read_u32(&header[42..46]).ok_or(PackageError::InvalidArchive(
+            "central directory entry is invalid",
+        ))?;
         if local_header_offset != u32::MAX && u64::from(local_header_offset) >= directory_start {
             return Err(PackageError::InvalidArchive(
                 "central directory entry points outside archive payload",

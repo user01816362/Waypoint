@@ -514,7 +514,10 @@ fn zip_preflight_rejects_mismatched_central_directory_offset() {
     // Corrupt EOCD central-directory offset (bytes [len-6..len-2] for comment_len == 0)
     // so it points to offset 0 instead of the actual central directory.
     let eocd_start = bytes.len() - 22;
-    assert_eq!(&bytes[eocd_start..eocd_start + 4], &[0x50, 0x4b, 0x05, 0x06]);
+    assert_eq!(
+        &bytes[eocd_start..eocd_start + 4],
+        &[0x50, 0x4b, 0x05, 0x06]
+    );
     bytes[eocd_start + 16..eocd_start + 20].copy_from_slice(&0_u32.to_le_bytes());
     fs::write(&path, &bytes).expect("write tampered zip");
 

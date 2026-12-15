@@ -297,16 +297,17 @@ fn is_hard_link_fallback_error(error: &io::Error) -> bool {
     false
 }
 
+#[cfg(unix)]
 fn is_cross_device_error(error: &io::Error) -> bool {
-    #[cfg(unix)]
-    if error.raw_os_error() == Some(18) {
-        return true;
-    }
-    #[cfg(windows)]
-    if error.raw_os_error() == Some(17) {
-        return true;
-    }
-    #[cfg(not(any(unix, windows)))]
-    let _ = error;
+    error.raw_os_error() == Some(18)
+}
+
+#[cfg(windows)]
+fn is_cross_device_error(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(17)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn is_cross_device_error(_error: &io::Error) -> bool {
     false
 }

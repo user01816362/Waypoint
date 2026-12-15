@@ -58,6 +58,23 @@ impl AdapterCapabilities {
 
 pub type CapabilityTiers = AdapterCapabilities;
 
+#[derive(Eq, Hash, PartialEq)]
+struct CellIdentityKey<'a> {
+    release_platform: &'a str,
+    game_id: &'a str,
+    game_build: &'a str,
+    os_version: &'a str,
+    cpu: &'a str,
+    runtime: &'a str,
+    loader: &'a str,
+    adapter_version: &'a str,
+    graphics_api: &'a str,
+    launch_route: &'a str,
+    menu_route: &'a str,
+    execution_environment: ExecutionEnvironment,
+    process_namespace: &'a str,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompatibilityCell {
@@ -276,21 +293,21 @@ impl CompatibilityManifest {
                     )));
                 }
             }
-            let cell_key = (
-                cell.release_platform.as_str(),
-                cell.game_id.as_str(),
-                cell.game_build.as_str(),
-                cell.os_version.as_str(),
-                cell.cpu.as_str(),
-                cell.runtime.as_str(),
-                cell.loader.as_str(),
-                cell.adapter_version.as_str(),
-                cell.graphics_api.as_str(),
-                cell.launch_route.as_str(),
-                cell.menu_route.as_str(),
-                cell.execution_environment,
-                cell.process_namespace.as_str(),
-            );
+            let cell_key = CellIdentityKey {
+                release_platform: cell.release_platform.as_str(),
+                game_id: cell.game_id.as_str(),
+                game_build: cell.game_build.as_str(),
+                os_version: cell.os_version.as_str(),
+                cpu: cell.cpu.as_str(),
+                runtime: cell.runtime.as_str(),
+                loader: cell.loader.as_str(),
+                adapter_version: cell.adapter_version.as_str(),
+                graphics_api: cell.graphics_api.as_str(),
+                launch_route: cell.launch_route.as_str(),
+                menu_route: cell.menu_route.as_str(),
+                execution_environment: cell.execution_environment,
+                process_namespace: cell.process_namespace.as_str(),
+            };
             if !cells.insert(cell_key) {
                 return Err(ManifestError::Invalid(format!(
                     "duplicate compatibility cell for {} / {} / {} / {} / {} / {}",

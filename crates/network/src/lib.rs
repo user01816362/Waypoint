@@ -263,7 +263,10 @@ mod tests {
         ] {
             let url = Url::parse(raw).expect("parse test URL");
             assert!(
-                matches!(client.get_bounded(&url, 1024), Err(NetworkError::InvalidUrl)),
+                matches!(
+                    client.get_bounded(&url, 1024),
+                    Err(NetworkError::InvalidUrl)
+                ),
                 "expected InvalidUrl for {raw}"
             );
         }

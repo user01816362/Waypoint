@@ -1,22 +1,20 @@
 use super::*;
 
 pub(crate) fn load_onboarding(path: &Path) -> Result<OnboardingRecord, String> {
-    let bytes = match waypoint_domain::fs_atomic::read_bounded_regular_file(
-        path,
-        MAX_ONBOARDING_BYTES,
-    ) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(OnboardingRecord::new());
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
-            return Err("onboarding state file is unsafe".to_owned());
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-            return Err("onboarding state file is too large".to_owned());
-        }
-        Err(_) => return Err("cannot read onboarding state".to_owned()),
-    };
+    let bytes =
+        match waypoint_domain::fs_atomic::read_bounded_regular_file(path, MAX_ONBOARDING_BYTES) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(OnboardingRecord::new());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+                return Err("onboarding state file is unsafe".to_owned());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                return Err("onboarding state file is too large".to_owned());
+            }
+            Err(_) => return Err("cannot read onboarding state".to_owned()),
+        };
     let value: Value = serde_json::from_slice(&bytes)
         .map_err(|_| "onboarding state file is invalid".to_owned())?;
     let version = value

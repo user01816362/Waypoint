@@ -116,7 +116,9 @@ impl FileProfileStore {
         records.sort_unstable_by_key(|(sequence, _, _)| std::cmp::Reverse(*sequence));
         let mut latest_by_scope = BTreeMap::<String, u64>::new();
         for (sequence, scope_key, _) in &records {
-            latest_by_scope.entry(scope_key.clone()).or_insert(*sequence);
+            latest_by_scope
+                .entry(scope_key.clone())
+                .or_insert(*sequence);
         }
         let mut pruned = false;
         for (index, (sequence, scope_key, path)) in records.into_iter().enumerate() {

@@ -223,10 +223,7 @@ pub(super) fn update_selected_catalog(
     };
     let unknown = gettext("Unknown");
     let name = source.get("name").and_then(Value::as_str).unwrap_or("—");
-    let id = source
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or(&unknown);
+    let id = source.get("id").and_then(Value::as_str).unwrap_or(&unknown);
     let index_url = source
         .get("index_url")
         .and_then(Value::as_str)

@@ -103,10 +103,7 @@ struct SnapshotRelease {
 }
 
 impl SnapshotRelease {
-    fn supports_target(
-        &self,
-        target: Option<(TargetOperatingSystem, TargetArchitecture)>,
-    ) -> bool {
+    fn supports_target(&self, target: Option<(TargetOperatingSystem, TargetArchitecture)>) -> bool {
         target.is_none_or(|pair| self.artifact_targets.contains(&pair))
     }
 }

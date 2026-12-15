@@ -48,12 +48,8 @@ impl CatalogStore {
                 );
             }
             if let Ok(bytes) = manager.sources_to_json() {
-                let _ = write_catalog_file(
-                    &directory,
-                    &sources_path,
-                    &bytes,
-                    MAX_CATALOG_SOURCE_BYTES,
-                );
+                let _ =
+                    write_catalog_file(&directory, &sources_path, &bytes, MAX_CATALOG_SOURCE_BYTES);
             }
             let _ = diagnostics.record(
                 LogLevel::Info,

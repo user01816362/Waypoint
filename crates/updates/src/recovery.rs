@@ -109,9 +109,7 @@ pub fn staged_update_tags(root: &Path, target: &str) -> Result<Vec<String>, Upda
 
 fn compare_tags_newest_first(left: &str, right: &str) -> CmpOrdering {
     match (parse_stable_tag(left), parse_stable_tag(right)) {
-        (Some(left_ver), Some(right_ver)) => {
-            right_ver.cmp(&left_ver).then_with(|| right.cmp(left))
-        }
+        (Some(left_ver), Some(right_ver)) => right_ver.cmp(&left_ver).then_with(|| right.cmp(left)),
         (Some(_), None) => CmpOrdering::Less,
         (None, Some(_)) => CmpOrdering::Greater,
         (None, None) => match (parse_nightly_run(left), parse_nightly_run(right)) {

@@ -300,10 +300,8 @@ pub(super) fn render_installations(
 
         let menu_button = gtk::MenuButton::new();
         menu_button.set_child(Some(&Label::new(Some("⋯"))));
-        let menu_accessible_name = crate::interpolate(
-            gettext("Actions for {name}"),
-            &[("name", &display_name)],
-        );
+        let menu_accessible_name =
+            crate::interpolate(gettext("Actions for {name}"), &[("name", &display_name)]);
         menu_button.update_property(&[gtk::accessible::Property::Label(&menu_accessible_name)]);
         menu_button.set_tooltip_text(Some(&menu_accessible_name));
         menu_button.set_popover(Some(&popover));

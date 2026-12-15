@@ -207,7 +207,10 @@ fn onboarding_validate_and_advance_enforce_completion_invariants_without_partial
         selected_profile: None,
         setup_reviewed: false,
     };
-    assert_eq!(incomplete.validate(), Err(ApplicationError::InvalidOnboarding));
+    assert_eq!(
+        incomplete.validate(),
+        Err(ApplicationError::InvalidOnboarding)
+    );
 
     let mut complete = OnboardingRecord {
         selected_profile: Some(profile_id()),

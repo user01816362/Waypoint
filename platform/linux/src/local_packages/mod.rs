@@ -162,9 +162,8 @@ fn apply_package_search(
             visible_count += 1;
         }
     }
-    search_empty.set_visible(
-        (!query.is_empty() || mode != 0) && !rows.is_empty() && visible_count == 0,
-    );
+    search_empty
+        .set_visible((!query.is_empty() || mode != 0) && !rows.is_empty() && visible_count == 0);
 }
 
 #[derive(Clone)]
