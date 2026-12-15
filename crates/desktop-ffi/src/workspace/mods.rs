@@ -583,7 +583,9 @@ impl CoreState {
                 .and_then(Value::as_str)
             {
                 let parsed = waypoint_packages::parse_cfg_ini(&base.relative_path, override_text)
-                    .map_err(|error| format!("package configuration file is invalid: {error}"))?;
+                    .map_err(|error| {
+                    format!("package configuration file is invalid: {error}")
+                })?;
                 files.push(json!({
                     "relative_path": parsed.relative_path,
                     "format": parsed.format,

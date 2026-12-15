@@ -630,7 +630,9 @@ fn build_runtime_info_button(
         if !present {
             clear_box(&runtime_box_for_show);
             let missing = Label::builder()
-                .label(gettext("Runtime inspection unavailable: folder is missing."))
+                .label(gettext(
+                    "Runtime inspection unavailable: folder is missing.",
+                ))
                 .wrap(true)
                 .xalign(0.0)
                 .build();

@@ -64,9 +64,9 @@ pub(super) fn load_active_profile(ws: &ModWorkspace, status_after_refresh: Optio
                 ws_for_result.workspace.set_profile(None);
                 ws_for_result.close_inspector();
                 ws_for_result.refresh_hero();
-                ws_for_result
-                    .status
-                    .set_text(&gettext("No active preset. Create and select a profile first."));
+                ws_for_result.status.set_text(&gettext(
+                    "No active preset. Create and select a profile first.",
+                ));
                 return;
             };
             *ws_for_result.active_profile.borrow_mut() = Some(profile.clone());
@@ -108,9 +108,9 @@ fn load_profile_mods(
                 }
             };
             let Some(mods) = value.get("mods").and_then(Value::as_array) else {
-                ws_for_result
-                    .status
-                    .set_text(&gettext("Manager returned an invalid profile package list."));
+                ws_for_result.status.set_text(&gettext(
+                    "Manager returned an invalid profile package list.",
+                ));
                 return;
             };
             let Some(revision) = value.get("revision").and_then(Value::as_u64) else {
@@ -122,9 +122,9 @@ fn load_profile_mods(
             if value.get("profile_id").and_then(Value::as_str) != Some(profile.id.as_str())
                 || mods.iter().any(|item| !profile_mod_is_valid(item))
             {
-                ws_for_result
-                    .status
-                    .set_text(&gettext("Manager returned an invalid profile package list."));
+                ws_for_result.status.set_text(&gettext(
+                    "Manager returned an invalid profile package list.",
+                ));
                 return;
             }
 

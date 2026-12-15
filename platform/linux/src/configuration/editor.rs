@@ -401,8 +401,7 @@ fn render_cfg_ini_editor(
                     if let Some(new_rev) = response.get("revision").and_then(Value::as_u64) {
                         rev.set(new_rev);
                     }
-                    if let Some(updated_file) =
-                        response.get("file").and_then(parse_single_cfg_file)
+                    if let Some(updated_file) = response.get("file").and_then(parse_single_cfg_file)
                     {
                         if let Some(slot) = files_state.borrow_mut().get_mut(selected_idx) {
                             *slot = updated_file;
@@ -771,7 +770,10 @@ fn render_inline_json_editor(
 ) {
     let header = GtkBox::new(Orientation::Horizontal, 8);
     let heading = Label::builder()
-        .label(interpolate_profile(&gettext("{name} · JSON configuration"), &pkg.package_id))
+        .label(interpolate_profile(
+            &gettext("{name} · JSON configuration"),
+            &pkg.package_id,
+        ))
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .xalign(0.0)
         .hexpand(true)
@@ -789,7 +791,10 @@ fn render_inline_json_editor(
     ws.editor_host.append(&header);
 
     let note = Label::builder()
-        .label(interpolate_profile(&gettext("Stored in preset {profile}."), &profile_name))
+        .label(interpolate_profile(
+            &gettext("Stored in preset {profile}."),
+            &profile_name,
+        ))
         .xalign(0.0)
         .css_classes(["dimmed", "caption"])
         .build();
@@ -852,7 +857,14 @@ fn render_inline_json_editor(
                 return;
             }
             if let Some(parent) = parent.upgrade() {
-                edit_fields(&parent, &manager, &buffer, &status, button, Rc::clone(&busy));
+                edit_fields(
+                    &parent,
+                    &manager,
+                    &buffer,
+                    &status,
+                    button,
+                    Rc::clone(&busy),
+                );
             }
         }
     });
@@ -875,11 +887,8 @@ fn render_inline_json_editor(
             if saving.get() {
                 return;
             }
-            let current = editor_buffer.text(
-                &editor_buffer.start_iter(),
-                &editor_buffer.end_iter(),
-                true,
-            );
+            let current =
+                editor_buffer.text(&editor_buffer.start_iter(), &editor_buffer.end_iter(), true);
             if current.as_str() != original.borrow().as_str() {
                 let dialog = confirmation_dialog(
                     &gettext("Discard unsaved configuration and reload?"),
@@ -969,7 +978,10 @@ fn render_inline_json_editor(
                 return;
             }
             if let Err(error) = serde_json::from_str::<Value>(&raw) {
-                status.set_text(&interpolate_error(&gettext("Invalid JSON"), &error.to_string()));
+                status.set_text(&interpolate_error(
+                    &gettext("Invalid JSON"),
+                    &error.to_string(),
+                ));
                 return;
             }
             saving.set(true);

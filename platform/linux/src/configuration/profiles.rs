@@ -111,8 +111,9 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
         } => (profile_id, profile_name, profile_revision, snapshot),
         ConfigLoadOutcome::NoActiveProfile => {
             ws.profile_label.set_text(&gettext("No active preset"));
-            ws.status
-                .set_text(&gettext("Select an active profile before editing configuration."));
+            ws.status.set_text(&gettext(
+                "Select an active profile before editing configuration.",
+            ));
             return;
         }
         ConfigLoadOutcome::InvalidProfileList => {
@@ -132,20 +133,25 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
             return;
         }
         ConfigLoadOutcome::ProfilesError(error) => {
-            ws.status
-                .set_text(&interpolate_error(&gettext("Could not load profiles"), &error));
+            ws.status.set_text(&interpolate_error(
+                &gettext("Could not load profiles"),
+                &error,
+            ));
             return;
         }
         ConfigLoadOutcome::PackagesError(error) => {
-            ws.status
-                .set_text(&interpolate_error(&gettext("Could not load profile packages"), &error));
+            ws.status.set_text(&interpolate_error(
+                &gettext("Could not load profile packages"),
+                &error,
+            ));
             return;
         }
     };
 
     if snapshot.get("profile_id").and_then(Value::as_str) != Some(profile_id.as_str()) {
-        ws.status
-            .set_text(&gettext("The manager returned packages for a different profile."));
+        ws.status.set_text(&gettext(
+            "The manager returned packages for a different profile.",
+        ));
         return;
     }
     let Some(revision) = snapshot.get("revision").and_then(Value::as_u64) else {
@@ -153,18 +159,22 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
         return;
     };
     if revision != profile_revision {
-        ws.status
-            .set_text(&gettext("The profile changed while loading. Refresh before editing."));
+        ws.status.set_text(&gettext(
+            "The profile changed while loading. Refresh before editing.",
+        ));
         return;
     }
     let Some(mods) = snapshot.get("mods").and_then(Value::as_array) else {
-        ws.status
-            .set_text(&gettext("The manager returned an invalid profile package list."));
+        ws.status.set_text(&gettext(
+            "The manager returned an invalid profile package list.",
+        ));
         return;
     };
 
-    ws.profile_label
-        .set_text(&interpolate_profile(&gettext("Preset: {name}"), &profile_name));
+    ws.profile_label.set_text(&interpolate_profile(
+        &gettext("Preset: {name}"),
+        &profile_name,
+    ));
 
     if mods.is_empty() {
         ws.set_status(&gettext("This profile has no packages to configure."));
@@ -174,22 +184,27 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
     let mut packages = Vec::with_capacity(mods.len());
     for item in mods {
         let Some(package_id) = item.get("package_id").and_then(Value::as_str) else {
-            ws.status
-                .set_text(&gettext("The manager returned a package without an identity."));
+            ws.status.set_text(&gettext(
+                "The manager returned a package without an identity.",
+            ));
             return;
         };
         let Some(version) = item.get("version").and_then(Value::as_str) else {
-            ws.set_status(&gettext("The manager returned a package without a version."));
+            ws.set_status(&gettext(
+                "The manager returned a package without a version.",
+            ));
             return;
         };
         let Some(has_override) = item.get("has_config_override").and_then(Value::as_bool) else {
-            ws.status
-                .set_text(&gettext("The manager returned an invalid configuration state."));
+            ws.status.set_text(&gettext(
+                "The manager returned an invalid configuration state.",
+            ));
             return;
         };
         let Some(config_json) = item.get("config_json").and_then(Value::as_str) else {
-            ws.status
-                .set_text(&gettext("The manager returned invalid package configuration."));
+            ws.status.set_text(&gettext(
+                "The manager returned invalid package configuration.",
+            ));
             return;
         };
         packages.push(ConfigPackageSummary {

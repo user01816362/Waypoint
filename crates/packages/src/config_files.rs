@@ -463,7 +463,10 @@ fn infer_value_kind(
         ConfigValueKind::Boolean
     } else if trimmed.parse::<i64>().is_ok() {
         ConfigValueKind::Integer
-    } else if trimmed.parse::<f64>().is_ok_and(|number| number.is_finite()) {
+    } else if trimmed
+        .parse::<f64>()
+        .is_ok_and(|number| number.is_finite())
+    {
         ConfigValueKind::Float
     } else {
         ConfigValueKind::String

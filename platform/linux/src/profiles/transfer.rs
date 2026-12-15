@@ -40,7 +40,9 @@ pub(crate) fn import_profile_code(
     body.set_margin_end(20);
 
     let prompt = Label::builder()
-        .label(gettext("Paste an offline Waypoint profile share code to preview it."))
+        .label(gettext(
+            "Paste an offline Waypoint profile share code to preview it.",
+        ))
         .wrap(true)
         .xalign(0.0)
         .build();

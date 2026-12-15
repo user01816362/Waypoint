@@ -1009,8 +1009,9 @@ impl ModWorkspace {
         }
         let Some(profile) = self.active_profile.borrow().clone() else {
             self.busy.set(false);
-            self.status
-                .set_text(&gettext("Select an active profile before updating catalog packages."));
+            self.status.set_text(&gettext(
+                "Select an active profile before updating catalog packages.",
+            ));
             return;
         };
         if candidates.iter().any(|candidate| {

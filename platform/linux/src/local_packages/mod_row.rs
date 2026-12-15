@@ -420,7 +420,10 @@ fn append_policy_buttons(
     };
     let popover_for_pin = popover.clone();
     pin_button.connect_clicked(move |_| {
-        if let Some(popover) = popover_for_pin.as_ref().and_then(gtk::glib::WeakRef::upgrade) {
+        if let Some(popover) = popover_for_pin
+            .as_ref()
+            .and_then(gtk::glib::WeakRef::upgrade)
+        {
             popover.popdown();
         }
         let ws_for_submit = ws_for_pin.clone();
@@ -719,13 +722,13 @@ pub(super) fn render_inspector(ws: &ModWorkspace, package_id: Option<&str>) {
     } else {
         item.dependencies
             .iter()
-            .map(|dep| {
-                match mods_snapshot.iter().find(|entry| entry.package_id == *dep) {
+            .map(
+                |dep| match mods_snapshot.iter().find(|entry| entry.package_id == *dep) {
                     Some(found) if found.enabled => dep.clone(),
                     Some(_) => interpolate(gettext("{dep} (disabled)"), &[("dep", dep)]),
                     None => interpolate(gettext("{dep} (missing)"), &[("dep", dep)]),
-                }
-            })
+                },
+            )
             .collect::<Vec<_>>()
             .join("\n")
     };

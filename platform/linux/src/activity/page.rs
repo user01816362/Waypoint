@@ -162,9 +162,8 @@ fn sync_download_rows(
                 });
                 let button = button.clone();
                 let feedback = cancel_feedback.clone();
-                gtk::glib::timeout_add_local(
-                    Duration::from_millis(80),
-                    move || match rx.try_recv() {
+                gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
+                    match rx.try_recv() {
                         Ok(Ok(_)) => gtk::glib::ControlFlow::Break,
                         Ok(Err(error)) => {
                             button.set_sensitive(true);
@@ -176,8 +175,8 @@ fn sync_download_rows(
                             button.set_sensitive(true);
                             gtk::glib::ControlFlow::Break
                         }
-                    },
-                );
+                    }
+                });
             });
             top.append(&text);
             top.append(&cancel);
@@ -326,9 +325,7 @@ pub(crate) fn build_diagnostics_section(
     group.add(&support_expander);
 
     let bundle = Rc::new(RefCell::new(None::<String>));
-    let open_diagnostics: Rc<dyn Fn()>;
-
-    match manager {
+    let open_diagnostics: Rc<dyn Fn()> = match manager {
         Ok(manager) => {
             wire_support_bundle(
                 &manager,
@@ -391,10 +388,10 @@ pub(crate) fn build_diagnostics_section(
 
             let expander_for_open = recovery_expander.clone();
             let ctx_for_open = recovery_ctx;
-            open_diagnostics = Rc::new(move || {
+            Rc::new(move || {
                 expander_for_open.set_expanded(true);
                 refresh_package_recovery(&ctx_for_open, None);
-            });
+            })
         }
         Err(error) => {
             support_status.set_text(&error);
@@ -406,11 +403,11 @@ pub(crate) fn build_diagnostics_section(
             refresh_recovery.set_sensitive(false);
             recovery_status.set_text(&error);
             let expander_for_open = recovery_expander;
-            open_diagnostics = Rc::new(move || {
+            Rc::new(move || {
                 expander_for_open.set_expanded(true);
-            });
+            })
         }
-    }
+    };
 
     (group, open_diagnostics)
 }
@@ -449,9 +446,8 @@ fn wire_support_bundle(
                         text_for_preview.buffer().set_text(&contents);
                         *bundle_for_preview.borrow_mut() = Some(contents);
                         save_for_preview.set_sensitive(true);
-                        status_for_completion.set_text(&gettext(
-                            "Preview is redacted. Review it before saving.",
-                        ));
+                        status_for_completion
+                            .set_text(&gettext("Preview is redacted. Review it before saving."));
                     }
                     Err(error) => status_for_completion.set_text(&interpolate(
                         gettext("Could not format the support preview: {detail}"),
@@ -489,9 +485,8 @@ fn wire_support_bundle(
                                 .map_err(|error| error.to_string());
                             let _ = sender.send(result);
                         });
-                        gtk::glib::timeout_add_local(
-                            Duration::from_millis(80),
-                            move || match receiver.try_recv() {
+                        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
+                            match receiver.try_recv() {
                                 Ok(Ok(())) => {
                                     status.set_text(&gettext("Support bundle saved."));
                                     gtk::glib::ControlFlow::Break
@@ -510,12 +505,12 @@ fn wire_support_bundle(
                                     ));
                                     gtk::glib::ControlFlow::Break
                                 }
-                            },
-                        );
+                            }
+                        });
                     }
-                    None => status.set_text(&gettext(
-                        "The selected save location is not a local file.",
-                    )),
+                    None => {
+                        status.set_text(&gettext("The selected save location is not a local file."))
+                    }
                 },
                 Err(error) => status.set_text(&interpolate(
                     gettext("Saving support bundle was canceled or failed: {detail}"),

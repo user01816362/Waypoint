@@ -326,7 +326,11 @@ fn select_primary_executable(mut candidates: Vec<BinaryCandidate>) -> Option<Bin
     candidates.sort_by(|left, right| {
         left.is_helper
             .cmp(&right.is_helper)
-            .then_with(|| right.is_macos_bundle_binary.cmp(&left.is_macos_bundle_binary))
+            .then_with(|| {
+                right
+                    .is_macos_bundle_binary
+                    .cmp(&left.is_macos_bundle_binary)
+            })
             .then_with(|| left.depth.cmp(&right.depth))
             .then_with(|| right.file_size.cmp(&left.file_size))
             .then_with(|| left.relative_path.cmp(&right.relative_path))
