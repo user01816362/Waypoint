@@ -306,7 +306,7 @@ namespace winrt::WaypointWindows::implementation
         void ApplyAppearanceTheme(winrt::hstring const& appearance);
         void UpdateSettingsSaveControls();
         winrt::fire_and_forget PersistAppearanceAsync(winrt::hstring appearance);
-        void PrepareDialog(Microsoft::UI::Xaml::Controls::ContentDialog const& dialog) const;
+        void PrepareDialog(Microsoft::UI::Xaml::Controls::ContentDialog const& dialog);
         winrt::Windows::Foundation::IAsyncOperation<Microsoft::UI::Xaml::Controls::ContentDialogResult> ShowDialogSafelyAsync(
             Microsoft::UI::Xaml::Controls::ContentDialog dialog);
         winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Data::Json::IJsonValue> CoreRequestAsync(
@@ -348,7 +348,7 @@ namespace winrt::WaypointWindows::implementation
         void RebuildProfileModsList();
         void ApplyProfileModsFilter();
         void UpdateProfileModControls();
-        std::optional<ProfileModRow> SelectedProfileMod() const;
+        std::optional<ProfileModRow> SelectedProfileMod();
         std::optional<ProfileModRow> FindProfileMod(std::string const& package_id) const;
         winrt::hstring FormatProfileModDetails(ProfileModRow const& mod) const;
         winrt::hstring FormatProfileModUpdateStatus(ProfileModUpdateCandidate const& candidate) const;

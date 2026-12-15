@@ -49,7 +49,7 @@ namespace winrt::WaypointWindows::implementation
         RefreshProfileModsAsync(profile->id, generation);
     }
 
-    std::optional<MainWindow::ProfileModRow> MainWindow::SelectedProfileMod() const
+    std::optional<MainWindow::ProfileModRow> MainWindow::SelectedProfileMod()
     {
         if (!ProfileModsList())
         {

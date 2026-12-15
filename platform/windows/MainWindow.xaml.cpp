@@ -113,7 +113,7 @@ namespace winrt::WaypointWindows::implementation
         StatusText().Text(value);
     }
 
-    void MainWindow::PrepareDialog(ContentDialog const& dialog) const
+    void MainWindow::PrepareDialog(ContentDialog const& dialog)
     {
         if (auto const root = ThemeRoot())
         {

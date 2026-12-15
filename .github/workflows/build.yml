@@ -267,7 +267,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          apt-get update
+          apt-get -o Acquire::Retries=5 -o Acquire::http::No-Cache=true update
           DEBIAN_FRONTEND=noninteractive apt-get install --yes ca-certificates curl git nodejs
       - uses: actions/checkout@v7
       - name: Download shared lockfile
@@ -281,12 +281,12 @@ jobs:
       - name: Install Linux desktop development libraries
         if: runner.os == 'Linux'
         run: |
-          apt-get update
+          apt-get -o Acquire::Retries=5 -o Acquire::http::No-Cache=true update
           DEBIAN_FRONTEND=noninteractive apt-get install --yes build-essential pkg-config libgtk-4-dev libadwaita-1-dev xvfb xauth dbus-daemon
       - name: Install Linux package and localization tools
         if: runner.os == 'Linux' && needs.release-preflight.outputs.publish_packages == 'true'
         run: |
-          apt-get update
+          apt-get -o Acquire::Retries=5 -o Acquire::http::No-Cache=true update
           DEBIAN_FRONTEND=noninteractive apt-get install --yes \
             binutils coreutils desktop-file-utils fakeroot gettext gpg python3 \
             libgdk-pixbuf-2.0-dev patchelf squashfs-tools strace util-linux zsync \
