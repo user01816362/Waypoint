@@ -19,7 +19,6 @@ use revisions::ensure_size;
 use revisions::read_json;
 use revisions::revision_from_filename;
 use revisions::selection_sequence_from_filename;
-use revisions::write_immutable_bytes_strict;
 use revisions::write_immutable_json;
 use storage::read_regular_file;
 use storage::replace_file_safely;

@@ -54,7 +54,7 @@ fn program(path: &Path) -> bool {
             {
                 return matches!(
                     magic,
-                    *b"\x7fELF"
+                    [0x7f, b'E', b'L', b'F']
                         | [0xfe, 0xed, 0xfa, 0xce]
                         | [0xce, 0xfa, 0xed, 0xfe]
                         | [0xfe, 0xed, 0xfa, 0xcf]
