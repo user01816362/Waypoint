@@ -219,38 +219,43 @@ extension ShellModel {
             }.value
             guard let self else { return }
             self.profileModMutationIsRunning = false
+            let isTargetStillCurrent = self.activeProfile?.id == profileID && self.profileModsProfileID == profileID
             switch result {
             case .success(let outcome):
-                self.profileModsRevision = outcome.revision
-                self.profileLoadOrder = outcome.loadOrder
-                self.applyUpdatedLoadOrder(outcome.loadOrder)
-                for changedID in outcome.changedPackages {
-                    if let idx = self.profileMods.firstIndex(where: { $0.packageID == changedID }) {
-                        self.profileMods[idx].enabled = outcome.enabled
+                if isTargetStillCurrent {
+                    self.profileModsRevision = outcome.revision
+                    self.profileLoadOrder = outcome.loadOrder
+                    self.applyUpdatedLoadOrder(outcome.loadOrder)
+                    for changedID in outcome.changedPackages {
+                        if let idx = self.profileMods.firstIndex(where: { $0.packageID == changedID }) {
+                            self.profileMods[idx].enabled = outcome.enabled
+                        }
                     }
+                    self.syncActiveProfileModCounts(profileID: profileID, revision: outcome.revision)
+                    if !outcome.skippedMissingDependencies.isEmpty {
+                        let skippedNames = outcome.skippedMissingDependencies.keys.sorted().formatted(.list(type: .and))
+                        self.profileModsStatusMessage = waypointString(
+                            "mods.bulk_skipped_missing_dependencies",
+                            outcome.changedPackages.count.formatted(),
+                            skippedNames
+                        )
+                    } else {
+                        self.profileModsStatusMessage = waypointString(
+                            outcome.enabled ? "mods.bulk_enabled_count" : "mods.bulk_disabled_count",
+                            outcome.changedPackages.count.formatted()
+                        )
+                    }
+                    self.profileModsErrorMessage = nil
                 }
-                self.syncActiveProfileModCounts(profileID: profileID, revision: outcome.revision)
-                if !outcome.skippedMissingDependencies.isEmpty {
-                    let skippedNames = outcome.skippedMissingDependencies.keys.sorted().formatted(.list(type: .and))
-                    self.profileModsStatusMessage = waypointString(
-                        "mods.bulk_skipped_missing_dependencies",
-                        outcome.changedPackages.count.formatted(),
-                        skippedNames
-                    )
-                } else {
-                    self.profileModsStatusMessage = waypointString(
-                        outcome.enabled ? "mods.bulk_enabled_count" : "mods.bulk_disabled_count",
-                        outcome.changedPackages.count.formatted()
-                    )
-                }
-                self.profileModsErrorMessage = nil
                 self.refresh(loadProfileMods: false)
                 self.loadProfileModsIfNeeded(force: true)
             case .failure(let error):
-                self.profileModsOperationErrorMessage = error.localizedDescription
-                self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                if isTargetStillCurrent {
+                    self.profileModsOperationErrorMessage = error.localizedDescription
+                    self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                }
                 self.refresh(loadProfileMods: false)
-                self.loadProfileModsIfNeeded(force: true, preserveOperationError: true)
+                self.loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
             }
             self.refreshActivity()
         }
@@ -259,7 +264,7 @@ extension ShellModel {
     func bulkSetProfileModsEnabled(_ packageIDs: Set<String>, enabled: Bool) {
         guard let profileID = profileModsProfileID,
               activeProfile?.id == profileID,
-              let startRevision = profileModsRevision,
+              let expectedRevision = profileModsRevision,
               !profileModsIsLoading,
               !profileModMutationIsRunning,
               !profileUpdatePreviewIsRunning,
@@ -268,54 +273,59 @@ extension ShellModel {
               let bridge else {
             return
         }
-        let orderedTargets = profileMods
+        let targetIDs = profileMods
             .filter { packageIDs.contains($0.packageID) && $0.enabled != enabled }
             .map(\.packageID)
-        guard !orderedTargets.isEmpty else { return }
+        guard !targetIDs.isEmpty else { return }
 
         profileModMutationIsRunning = true
         profileModsStatusMessage = waypointString("mods.mod_saving")
         profileModsErrorMessage = nil
         profileModsOperationErrorMessage = nil
 
+        let action: BulkModAction = enabled ? .enable : .disable
         Task { [weak self] in
-            let outcome: Result<(Int, UInt64), Error> = await Task.detached(priority: .userInitiated) {
-                var currentRevision = startRevision
-                var changedCount = 0
+            let outcome: Result<BulkProfileModsResult, Error> = await Task.detached(priority: .userInitiated) {
                 do {
-                    for packageID in orderedTargets {
-                        let res = try bridge.setProfileModEnabled(
-                            profileID: profileID,
-                            packageID: packageID,
-                            enabled: enabled,
-                            expectedRevision: currentRevision,
-                            cascade: true
-                        )
-                        currentRevision = res.revision
-                        changedCount += res.affectedPackages.count
-                    }
-                    return .success((changedCount, currentRevision))
+                    return .success(try bridge.bulkProfileMods(
+                        profileID: profileID,
+                        action: action,
+                        packageIDs: targetIDs,
+                        expectedRevision: expectedRevision,
+                        cascade: true,
+                        confirmed: false
+                    ))
                 } catch {
                     return .failure(error)
                 }
             }.value
             guard let self else { return }
             self.profileModMutationIsRunning = false
+            let isTargetStillCurrent = self.activeProfile?.id == profileID && self.profileModsProfileID == profileID
             switch outcome {
-            case .success(let (count, revision)):
-                self.profileModsRevision = revision
-                self.profileModsStatusMessage = waypointString(
-                    enabled ? "mods.bulk_enabled_count" : "mods.bulk_disabled_count",
-                    count.formatted()
-                )
-                self.profileModsErrorMessage = nil
+            case .success(let result):
+                if isTargetStillCurrent {
+                    self.profileModsRevision = result.revision
+                    self.profileLoadOrder = result.loadOrder
+                    self.applyUpdatedLoadOrder(result.loadOrder)
+                    for changedID in result.changedPackages {
+                        if let idx = self.profileMods.firstIndex(where: { $0.packageID == changedID }) {
+                            self.profileMods[idx].enabled = enabled
+                        }
+                    }
+                    self.syncActiveProfileModCounts(profileID: profileID, revision: result.revision)
+                    self.profileModsStatusMessage = self.bulkToggleStatusMessage(for: result, enabled: enabled)
+                    self.profileModsErrorMessage = nil
+                }
                 self.refresh(loadProfileMods: false)
                 self.loadProfileModsIfNeeded(force: true)
             case .failure(let error):
-                self.profileModsOperationErrorMessage = error.localizedDescription
-                self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                if isTargetStillCurrent {
+                    self.profileModsOperationErrorMessage = error.localizedDescription
+                    self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                }
                 self.refresh(loadProfileMods: false)
-                self.loadProfileModsIfNeeded(force: true, preserveOperationError: true)
+                self.loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
             }
             self.refreshActivity()
         }
@@ -324,7 +334,7 @@ extension ShellModel {
     func bulkRemoveProfileMods(_ packageIDs: Set<String>) {
         guard let profileID = profileModsProfileID,
               activeProfile?.id == profileID,
-              let startRevision = profileModsRevision,
+              let expectedRevision = profileModsRevision,
               !profileModsIsLoading,
               !profileModMutationIsRunning,
               !profileUpdatePreviewIsRunning,
@@ -333,9 +343,10 @@ extension ShellModel {
               let bridge else {
             return
         }
-        let selectedMods = profileMods.filter { packageIDs.contains($0.packageID) }
-        let targets = Self.removalOrder(for: selectedMods)
-        guard !targets.isEmpty else { return }
+        let targetIDs = profileMods
+            .filter { packageIDs.contains($0.packageID) }
+            .map(\.packageID)
+        guard !targetIDs.isEmpty else { return }
 
         profileModMutationIsRunning = true
         profileModsStatusMessage = waypointString("mods.mod_saving")
@@ -343,98 +354,69 @@ extension ShellModel {
         profileModsOperationErrorMessage = nil
 
         Task { [weak self] in
-            let outcome: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
-                var currentRevision = startRevision
-                var removedCount = 0
+            let outcome: Result<BulkProfileModsResult, Error> = await Task.detached(priority: .userInitiated) {
                 do {
-                    for packageID in targets {
-                        if let removal = try bridge.mutateProfileMod(
-                            .remove(profileID: profileID, packageID: packageID, revision: currentRevision)
-                        ) {
-                            currentRevision = removal.revision
-                            removedCount += 1
-                        }
-                    }
-                    return .success(removedCount)
+                    return .success(try bridge.bulkProfileMods(
+                        profileID: profileID,
+                        action: .remove,
+                        packageIDs: targetIDs,
+                        expectedRevision: expectedRevision,
+                        cascade: false,
+                        confirmed: true
+                    ))
                 } catch {
                     return .failure(error)
                 }
             }.value
             guard let self else { return }
             self.profileModMutationIsRunning = false
+            let isTargetStillCurrent = self.activeProfile?.id == profileID && self.profileModsProfileID == profileID
             switch outcome {
-            case .success(let count):
-                self.profileModsStatusMessage = waypointString("mods.bulk_removed_count", count.formatted())
-                self.profileModsErrorMessage = nil
+            case .success(let result):
+                if isTargetStillCurrent {
+                    self.profileModsRevision = result.revision
+                    self.profileLoadOrder = result.loadOrder
+                    if !result.skipped.isEmpty {
+                        let skippedNames = result.skipped.keys.sorted().formatted(.list(type: .and))
+                        self.profileModsStatusMessage = waypointString(
+                            "mods.bulk_removed_skipped",
+                            result.changedPackages.count.formatted(),
+                            skippedNames
+                        )
+                    } else {
+                        self.profileModsStatusMessage = waypointString(
+                            "mods.bulk_removed_count",
+                            result.changedPackages.count.formatted()
+                        )
+                    }
+                    self.profileModsErrorMessage = nil
+                }
                 self.refresh(loadProfileMods: false)
                 self.loadProfileModsIfNeeded(force: true)
             case .failure(let error):
-                self.profileModsOperationErrorMessage = error.localizedDescription
-                self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                if isTargetStillCurrent {
+                    self.profileModsOperationErrorMessage = error.localizedDescription
+                    self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                }
                 self.refresh(loadProfileMods: false)
-                self.loadProfileModsIfNeeded(force: true, preserveOperationError: true)
+                self.loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
             }
             self.refreshActivity()
         }
     }
 
-    private nonisolated static func removalOrder(for selectedMods: [ProfileModSummary]) -> [String] {
-        let selectedIDs = Set(selectedMods.map(\.packageID))
-        var dependenciesByPackage: [String: [String]] = [:]
-        var dependentCount: [String: Int] = [:]
-        dependenciesByPackage.reserveCapacity(selectedMods.count)
-        dependentCount.reserveCapacity(selectedMods.count)
-
-        for mod in selectedMods {
-            dependentCount[mod.packageID] = 0
+    func reorderProfileMod(_ packageID: String, delta: Int) {
+        guard let currentIndex = profileLoadOrder.firstIndex(of: packageID) else {
+            return
         }
-        for mod in selectedMods {
-            var seen: Set<String> = []
-            var selectedDeps: [String] = []
-            for dep in mod.dependencies where dep != mod.packageID && selectedIDs.contains(dep) {
-                if seen.insert(dep).inserted {
-                    selectedDeps.append(dep)
-                    dependentCount[dep, default: 0] += 1
-                }
-            }
-            dependenciesByPackage[mod.packageID] = selectedDeps
+        let targetIndex = currentIndex + delta
+        guard profileLoadOrder.indices.contains(targetIndex), targetIndex != currentIndex else {
+            return
         }
-
-        // Remove dependents before dependencies (Kahn's algorithm, preferring reverse load order).
-        var queue: [String] = []
-        queue.reserveCapacity(selectedMods.count)
-        for mod in selectedMods.reversed() where dependentCount[mod.packageID] == 0 {
-            queue.append(mod.packageID)
-        }
-
-        var ordered: [String] = []
-        ordered.reserveCapacity(selectedMods.count)
-        var emitted: Set<String> = []
-        var cursor = 0
-        while cursor < queue.count {
-            let packageID = queue[cursor]
-            cursor += 1
-            ordered.append(packageID)
-            emitted.insert(packageID)
-            for dep in dependenciesByPackage[packageID] ?? [] {
-                let remaining = (dependentCount[dep] ?? 1) - 1
-                dependentCount[dep] = remaining
-                if remaining == 0 {
-                    queue.append(dep)
-                }
-            }
-        }
-
-        // Append any remaining packages (e.g., if metadata contains a dependency cycle).
-        if ordered.count < selectedMods.count {
-            for mod in selectedMods.reversed() where !emitted.contains(mod.packageID) {
-                ordered.append(mod.packageID)
-            }
-        }
-        return ordered
+        reorderProfileMod(packageID: packageID, toIndex: targetIndex)
     }
 
-    func reorderProfileMod(_ packageID: String, delta: Int) {
+    func reorderProfileMod(packageID: String, toIndex targetIndex: Int) {
         guard let profileID = profileModsProfileID,
               activeProfile?.id == profileID,
               let expectedRevision = profileModsRevision,
@@ -447,10 +429,8 @@ extension ShellModel {
               let currentIndex = profileLoadOrder.firstIndex(of: packageID) else {
             return
         }
-        let targetIndex = currentIndex + delta
-        guard profileLoadOrder.indices.contains(targetIndex), targetIndex != currentIndex else {
-            return
-        }
+        let clampedTarget = max(0, min(targetIndex, profileLoadOrder.count - 1))
+        guard clampedTarget != currentIndex else { return }
 
         profileModMutationIsRunning = true
         profileModsStatusMessage = waypointString("mods.mod_saving")
@@ -463,7 +443,7 @@ extension ShellModel {
                     return .success(try bridge.reorderProfileMod(
                         profileID: profileID,
                         packageID: packageID,
-                        targetIndex: targetIndex,
+                        targetIndex: clampedTarget,
                         expectedRevision: expectedRevision
                     ))
                 } catch {
@@ -472,25 +452,30 @@ extension ShellModel {
             }.value
             guard let self else { return }
             self.profileModMutationIsRunning = false
+            let isTargetStillCurrent = self.activeProfile?.id == profileID && self.profileModsProfileID == profileID
             switch result {
             case .success(let reordered):
-                self.profileModsRevision = reordered.revision
-                self.profileLoadOrder = reordered.loadOrder
-                self.applyUpdatedLoadOrder(reordered.loadOrder)
-                self.syncActiveProfileModCounts(profileID: profileID, revision: reordered.revision)
-                self.profileModsStatusMessage = waypointString(
-                    "mods.load_order_moved",
-                    packageID,
-                    (targetIndex + 1).formatted()
-                )
-                self.profileModsErrorMessage = nil
+                if isTargetStillCurrent {
+                    self.profileModsRevision = reordered.revision
+                    self.profileLoadOrder = reordered.loadOrder
+                    self.applyUpdatedLoadOrder(reordered.loadOrder)
+                    self.syncActiveProfileModCounts(profileID: profileID, revision: reordered.revision)
+                    self.profileModsStatusMessage = waypointString(
+                        "mods.load_order_moved",
+                        packageID,
+                        (clampedTarget + 1).formatted()
+                    )
+                    self.profileModsErrorMessage = nil
+                }
                 self.refresh(loadProfileMods: false)
                 self.loadProfileModsIfNeeded(force: true)
             case .failure(let error):
-                self.profileModsOperationErrorMessage = error.localizedDescription
-                self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                if isTargetStillCurrent {
+                    self.profileModsOperationErrorMessage = error.localizedDescription
+                    self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                }
                 self.refresh(loadProfileMods: false)
-                self.loadProfileModsIfNeeded(force: true, preserveOperationError: true)
+                self.loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
             }
             self.refreshActivity()
         }
@@ -501,7 +486,7 @@ extension ShellModel {
               !issue.relatedPackages.isEmpty,
               let profileID = profileModsProfileID,
               activeProfile?.id == profileID,
-              let startRevision = profileModsRevision,
+              let expectedRevision = profileModsRevision,
               !profileModsIsLoading,
               !profileModMutationIsRunning,
               !profileUpdatePreviewIsRunning,
@@ -517,48 +502,100 @@ extension ShellModel {
         profileModsOperationErrorMessage = nil
 
         Task { [weak self] in
-            let outcome: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
-                var currentRevision = startRevision
-                var enabledCount = 0
+            let outcome: Result<BulkProfileModsResult, Error> = await Task.detached(priority: .userInitiated) {
                 do {
-                    for depID in dependenciesToEnable {
-                        let res = try bridge.setProfileModEnabled(
-                            profileID: profileID,
-                            packageID: depID,
-                            enabled: true,
-                            expectedRevision: currentRevision,
-                            cascade: true
-                        )
-                        currentRevision = res.revision
-                        enabledCount += res.affectedPackages.count
-                    }
-                    return .success(enabledCount)
+                    return .success(try bridge.bulkProfileMods(
+                        profileID: profileID,
+                        action: .enable,
+                        packageIDs: dependenciesToEnable,
+                        expectedRevision: expectedRevision,
+                        cascade: true,
+                        confirmed: false
+                    ))
                 } catch {
                     return .failure(error)
                 }
             }.value
             guard let self else { return }
             self.profileModMutationIsRunning = false
+            let isTargetStillCurrent = self.activeProfile?.id == profileID && self.profileModsProfileID == profileID
             switch outcome {
-            case .success(let count):
-                self.profileModsStatusMessage = waypointString("mods.bulk_enabled_count", count.formatted())
-                self.profileModsErrorMessage = nil
+            case .success(let result):
+                if isTargetStillCurrent {
+                    self.profileModsRevision = result.revision
+                    self.profileLoadOrder = result.loadOrder
+                    self.applyUpdatedLoadOrder(result.loadOrder)
+                    for changedID in result.changedPackages {
+                        if let idx = self.profileMods.firstIndex(where: { $0.packageID == changedID }) {
+                            self.profileMods[idx].enabled = true
+                        }
+                    }
+                    self.syncActiveProfileModCounts(profileID: profileID, revision: result.revision)
+                    self.profileModsStatusMessage = self.bulkToggleStatusMessage(for: result, enabled: true)
+                    self.profileModsErrorMessage = nil
+                }
                 self.refresh(loadProfileMods: false)
                 self.loadProfileModsIfNeeded(force: true)
             case .failure(let error):
-                self.profileModsOperationErrorMessage = error.localizedDescription
-                self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                if isTargetStillCurrent {
+                    self.profileModsOperationErrorMessage = error.localizedDescription
+                    self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                }
                 self.refresh(loadProfileMods: false)
-                self.loadProfileModsIfNeeded(force: true, preserveOperationError: true)
+                self.loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
             }
             self.refreshActivity()
         }
     }
 
-    func listProfileConfigFiles(profileID: String, packageID: String) async throws -> ProfileConfigFilesSnapshot {
+    private func bulkToggleStatusMessage(
+        for result: BulkProfileModsResult,
+        enabled: Bool
+    ) -> String {
+        guard !result.skipped.isEmpty else {
+            return waypointString(
+                enabled ? "mods.bulk_enabled_count" : "mods.bulk_disabled_count",
+                result.changedPackages.count.formatted()
+            )
+        }
+        let skippedNames = result.skipped.keys.sorted().formatted(.list(type: .and))
+        let reasons = Set(result.skipped.values)
+        let key: String
+        if reasons.count == 1, let onlyReason = reasons.first {
+            switch onlyReason {
+            case "missing-dependency":
+                key = "mods.bulk_skipped_missing_dependencies"
+            case "dependency-cycle":
+                key = "mods.bulk_skipped_dependency_cycle"
+            case "dependency-disabled":
+                key = "mods.bulk_skipped_dependency_disabled"
+            case "required-by-dependent":
+                key = "mods.bulk_skipped_required_by_dependent"
+            default:
+                key = "mods.bulk_skipped_generic"
+            }
+        } else {
+            key = "mods.bulk_skipped_generic"
+        }
+        return waypointString(
+            key,
+            result.changedPackages.count.formatted(),
+            skippedNames
+        )
+    }
+
+    func listProfileConfigFiles(
+        profileID: String,
+        packageID: String,
+        includeInstallationConfigs: Bool = true
+    ) async throws -> ProfileConfigFilesSnapshot {
         guard let bridge else { throw CoreBridgeError.unavailable }
         return try await Task.detached(priority: .userInitiated) {
-            try bridge.listProfileConfigFiles(profileID: profileID, packageID: packageID)
+            try bridge.listProfileConfigFiles(
+                profileID: profileID,
+                packageID: packageID,
+                includeInstallationConfigs: includeInstallationConfigs
+            )
         }.value
     }
 
@@ -568,7 +605,8 @@ extension ShellModel {
         relativePath: String,
         edits: [String: String],
         rawText: String?,
-        expectedRevision: UInt64
+        expectedRevision: UInt64,
+        syncToInstallation: Bool = false
     ) async throws -> ProfileConfigFileSaveResult {
         guard let bridge else { throw CoreBridgeError.unavailable }
         do {
@@ -579,22 +617,31 @@ extension ShellModel {
                     relativePath: relativePath,
                     edits: edits,
                     rawText: rawText,
-                    expectedRevision: expectedRevision
+                    expectedRevision: expectedRevision,
+                    syncToInstallation: syncToInstallation
                 )
             }.value
-            profileModsRevision = saved.revision
-            syncActiveProfileModCounts(profileID: profileID, revision: saved.revision)
-            profileModsStatusMessage = waypointString("configuration.saved")
-            profileModsOperationErrorMessage = nil
+            let isTargetStillCurrent = activeProfile?.id == profileID && profileModsProfileID == profileID
+            if isTargetStillCurrent {
+                profileModsRevision = saved.revision
+                syncActiveProfileModCounts(profileID: profileID, revision: saved.revision)
+                profileModsStatusMessage = waypointString(
+                    saved.syncedToInstallation ? "configuration.saved_and_synced" : "configuration.saved"
+                )
+                profileModsOperationErrorMessage = nil
+            }
             refresh(loadProfileMods: false)
             loadProfileModsIfNeeded(force: true)
             refreshActivity()
             return saved
         } catch {
-            profileModsOperationErrorMessage = error.localizedDescription
-            profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+            let isTargetStillCurrent = activeProfile?.id == profileID && profileModsProfileID == profileID
+            if isTargetStillCurrent {
+                profileModsOperationErrorMessage = error.localizedDescription
+                profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+            }
             refresh(loadProfileMods: false)
-            loadProfileModsIfNeeded(force: true, preserveOperationError: true)
+            loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
             refreshActivity()
             throw error
         }
@@ -616,19 +663,25 @@ extension ShellModel {
                     expectedRevision: expectedRevision
                 )
             }.value
-            profileModsRevision = reset.revision
-            syncActiveProfileModCounts(profileID: profileID, revision: reset.revision)
-            profileModsStatusMessage = waypointString("configuration.override_cleared")
-            profileModsOperationErrorMessage = nil
+            let isTargetStillCurrent = activeProfile?.id == profileID && profileModsProfileID == profileID
+            if isTargetStillCurrent {
+                profileModsRevision = reset.revision
+                syncActiveProfileModCounts(profileID: profileID, revision: reset.revision)
+                profileModsStatusMessage = waypointString("configuration.override_cleared")
+                profileModsOperationErrorMessage = nil
+            }
             refresh(loadProfileMods: false)
             loadProfileModsIfNeeded(force: true)
             refreshActivity()
             return reset
         } catch {
-            profileModsOperationErrorMessage = error.localizedDescription
-            profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+            let isTargetStillCurrent = activeProfile?.id == profileID && profileModsProfileID == profileID
+            if isTargetStillCurrent {
+                profileModsOperationErrorMessage = error.localizedDescription
+                profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+            }
             refresh(loadProfileMods: false)
-            loadProfileModsIfNeeded(force: true, preserveOperationError: true)
+            loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
             refreshActivity()
             throw error
         }
@@ -877,20 +930,25 @@ extension ShellModel {
                 }
             }.value
             self.profileModMutationIsRunning = false
+            let isTargetStillCurrent = self.activeProfile?.id == profileID && self.profileModsProfileID == profileID
             switch result {
             case .saved:
-                self.profileModsStatusMessage = waypointString(
-                    configurationJSON == nil ? "configuration.override_cleared" : "configuration.saved"
-                )
-                self.profileModsErrorMessage = nil
+                if isTargetStillCurrent {
+                    self.profileModsStatusMessage = waypointString(
+                        configurationJSON == nil ? "configuration.override_cleared" : "configuration.saved"
+                    )
+                    self.profileModsErrorMessage = nil
+                }
                 self.refresh(loadProfileMods: false)
                 self.loadProfileModsIfNeeded(force: true)
                 completion(true)
             case .failure(let message):
-                self.profileModsOperationErrorMessage = message
-                self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                if isTargetStillCurrent {
+                    self.profileModsOperationErrorMessage = message
+                    self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                }
                 self.refresh(loadProfileMods: false)
-                self.loadProfileModsIfNeeded(force: true)
+                self.loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
                 completion(false)
             }
             self.refreshActivity()
@@ -927,35 +985,44 @@ extension ShellModel {
                 }
             }.value
             self.profileModMutationIsRunning = false
+            let targetProfileID = command.profileID
+            let isTargetStillCurrent = self.activeProfile?.id == targetProfileID
+                && self.profileModsProfileID == targetProfileID
             switch result {
             case .updated:
-                self.profileModsStatusMessage = success
-                self.profileModsErrorMessage = nil
+                if isTargetStillCurrent {
+                    self.profileModsStatusMessage = success
+                    self.profileModsErrorMessage = nil
+                }
                 self.refresh(loadProfileMods: false)
                 self.loadProfileModsIfNeeded(force: true)
             case .removed(let removal):
-                let cleanupMessage: String
-                switch removal.cleanupStatus {
-                case "retained-profile-history":
-                    cleanupMessage = waypointString("mods.cleanup_retained_profile_history")
-                case "not-local":
-                    cleanupMessage = waypointString("mods.cleanup_not_local")
-                default:
-                    cleanupMessage = waypointString("mods.cleanup_unknown")
+                if isTargetStillCurrent {
+                    let cleanupMessage: String
+                    switch removal.cleanupStatus {
+                    case "retained-profile-history":
+                        cleanupMessage = waypointString("mods.cleanup_retained_profile_history")
+                    case "not-local":
+                        cleanupMessage = waypointString("mods.cleanup_not_local")
+                    default:
+                        cleanupMessage = waypointString("mods.cleanup_unknown")
+                    }
+                    self.profileModsStatusMessage = waypointString(
+                        "mods.mod_removed_with_cleanup_status",
+                        removal.packageID,
+                        cleanupMessage
+                    )
+                    self.profileModsErrorMessage = nil
                 }
-                self.profileModsStatusMessage = waypointString(
-                    "mods.mod_removed_with_cleanup_status",
-                    removal.packageID,
-                    cleanupMessage
-                )
-                self.profileModsErrorMessage = nil
                 self.refresh(loadProfileMods: false)
                 self.loadProfileModsIfNeeded(force: true)
             case .failure(let message):
-                self.profileModsOperationErrorMessage = message
-                self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                if isTargetStillCurrent {
+                    self.profileModsOperationErrorMessage = message
+                    self.profileModsStatusMessage = waypointString("mods.mod_operation_failed")
+                }
                 self.refresh(loadProfileMods: false)
-                self.loadProfileModsIfNeeded(force: true)
+                self.loadProfileModsIfNeeded(force: true, preserveOperationError: isTargetStillCurrent)
             }
             self.refreshActivity()
         }

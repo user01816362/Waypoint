@@ -119,10 +119,19 @@ struct ProfileConfigurationEditor: View {
         draftSaveTask = nil
         let pid = profileID
         let pkgID = mod.packageID
+        ConfigurationDraftRecovery.clearImmediately(profileID: pid, packageID: pkgID)
         Task {
             await previousTask?.value
             await ConfigurationDraftRecovery.clear(profileID: pid, packageID: pkgID)
         }
+    }
+
+    private func discardDraftForExternalClose() {
+        draft = baselineJSON
+        hasRecoveredLocalDraft = false
+        validationMessage = nil
+        model.jsonConfigurationDraftIsDirty = false
+        clearPersistedDraftAsync()
     }
 
     private var fieldEditor: some View {
@@ -297,7 +306,15 @@ struct ProfileConfigurationEditor: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .interactiveDismissDisabled(isDirty || isSaving)
+        .onAppear {
+            model.pendingDiscardJSONDraftHandler = {
+                discardDraftForExternalClose()
+            }
+        }
         .task(id: "\(profileID):\(mod.packageID)") {
+            model.pendingDiscardJSONDraftHandler = {
+                discardDraftForExternalClose()
+            }
             hasLoadedDraft = false
             baselineJSON = mod.configurationJSON
             baselineRevision = revision
@@ -321,8 +338,12 @@ struct ProfileConfigurationEditor: View {
         }
         .onChange(of: isDirty) { _, dirty in
             model.jsonConfigurationDraftIsDirty = dirty
+            model.pendingDiscardJSONDraftHandler = {
+                discardDraftForExternalClose()
+            }
         }
         .onDisappear {
+            model.pendingDiscardJSONDraftHandler = nil
             let previousTask = draftSaveTask
             previousTask?.cancel()
             draftSaveTask = nil
@@ -342,8 +363,7 @@ struct ProfileConfigurationEditor: View {
             titleVisibility: .visible
         ) {
             Button(waypointString("configuration.discard_changes"), role: .destructive) {
-                draft = baselineJSON
-                clearPersistedDraftAsync()
+                discardDraftForExternalClose()
                 dismiss()
             }
             Button(waypointString("action.cancel"), role: .cancel) {}

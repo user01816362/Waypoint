@@ -176,6 +176,225 @@ struct NavigationTests {
         #expect(!preset.contains("%") && preset.contains("Default") && preset.contains("6") && preset.contains("8"))
         let cascade = waypointString("mods.cascade_enable_message", "mod.b", "mod.a")
         #expect(!cascade.contains("%") && cascade.contains("mod.b") && cascade.contains("mod.a"))
+        #expect(DesktopSection.profiles.title == "Presets")
+        let deployed = waypointString("deploy.status_deployed_count", "12")
+        #expect(!deployed.contains("%") && deployed.contains("12"))
+        let conflict = waypointString("mods.subtitle_conflicts_with", "mod.a")
+        #expect(!conflict.contains("%") && conflict.contains("mod.a"))
+        let storage = waypointString("settings.storage_scan_summary", "4", "12 MB")
+        #expect(!storage.contains("%") && storage.contains("4") && storage.contains("12 MB"))
+        let prunedSkipped = waypointString("settings.storage_pruned_skipped_referenced", "2")
+        #expect(!prunedSkipped.contains("%") && prunedSkipped.contains("2"))
+        let prunedModified = waypointString("settings.storage_pruned_skipped_modified", "1")
+        #expect(!prunedModified.contains("%") && prunedModified.contains("1"))
+        let prunedPending = waypointString("settings.storage_pruned_pending_recovery", "3")
+        #expect(!prunedPending.contains("%") && prunedPending.contains("3"))
+        let bulkCycle = waypointString("mods.bulk_skipped_dependency_cycle", "1", "mod.a")
+        #expect(!bulkCycle.contains("%") && bulkCycle.contains("1") && bulkCycle.contains("mod.a"))
+        let bulkDependent = waypointString("mods.bulk_skipped_required_by_dependent", "2", "mod.b")
+        #expect(!bulkDependent.contains("%") && bulkDependent.contains("2") && bulkDependent.contains("mod.b"))
+        #expect(executionEnvironmentDisplayName("incompatible-arch") == "Incompatible Architecture")
+        #expect(executionEnvironmentDisplayName("windows-emulation") == "Windows Emulation")
+        #expect(executionEnvironmentDisplayName("macos-rosetta") == "Rosetta 2")
+        #expect(executionEnvironmentDisplayName("steam-proton") == "Proton")
+    }
+
+    @Test func deploymentStatusAndLaunchPlanParsersValidatePayloads() throws {
+        let committedPayload: [String: Any] = [
+            "installation_id": "inst-1",
+            "has_deployment": true,
+            "operation_id": "deploy-42",
+            "profile_id": "default",
+            "phase": "committed",
+            "deployed_file_count": 12,
+            "backup_count": 2,
+            "game_files_modified": true,
+            "modded_launch_available": true,
+        ]
+        let committed = try CoreBridge.parseDeploymentStatus(from: committedPayload, expectedInstallationID: "inst-1")
+        #expect(committed.isCommitted)
+        #expect(!committed.isInterrupted)
+        #expect(committed.deployedFileCount == 12)
+        #expect(committed.backupCount == 2)
+
+        let interruptedPayload: [String: Any] = [
+            "installation_id": "inst-1",
+            "has_deployment": true,
+            "operation_id": "deploy-43",
+            "profile_id": "default",
+            "phase": "deploying",
+            "deployed_file_count": 3,
+            "backup_count": 1,
+            "game_files_modified": true,
+            "modded_launch_available": true,
+        ]
+        let interrupted = try CoreBridge.parseDeploymentStatus(from: interruptedPayload, expectedInstallationID: "inst-1")
+        #expect(interrupted.isInterrupted)
+        #expect(!interrupted.isCommitted)
+
+        let launchPayload: [String: Any] = [
+            "installation_id": "inst-1",
+            "launch_options": [
+                "custom_args": "-console",
+                "proton_dll_override": "winhttp.dll",
+            ],
+            "parsed_env": ["WINEDLLOVERRIDES": "winhttp=n,b"],
+            "parsed_prefix": [String](),
+            "parsed_args": ["-console"],
+            "proton_detected": true,
+            "suggested_dll_override": "winhttp.dll",
+            "effective_dll_override": "winhttp.dll",
+            "execution_environment": "steam-proton",
+            "steam_launch_options_preview": "WINEDLLOVERRIDES=\"winhttp=n,b\" %command% -console",
+            "standard_launch_uri": "steam://rungameid/12345",
+            "modded_launch_available": true,
+            "notes": ["Doorstop detected."],
+        ]
+        let plan = try CoreBridge.parseLaunchPlan(from: launchPayload, expectedInstallationID: "inst-1")
+        #expect(plan.protonDetected)
+        #expect(plan.suggestedDLLOverride == "winhttp.dll")
+        #expect(plan.steamLaunchOptionsPreview == "WINEDLLOVERRIDES=\"winhttp=n,b\" %command% -console")
+        #expect(plan.launchOptions.customArgs == "-console")
+    }
+
+    @Test func thunderstoreCatalogAndOptionalChecksumParsersValidatePayloads() throws {
+        let sourcePayload: [String: Any] = [
+            "id": "thunderstore-lethal-company",
+            "name": "Lethal Company (Thunderstore)",
+            "index_url": "https://thunderstore.io/c/lethal-company/api/v1/package/",
+            "origin": "user-added",
+            "format": "thunderstore-v1",
+            "enabled": true,
+            "cached_package_count": 500,
+            "fetched_at_unix_seconds": 1_700_000_000,
+            "freshness": "fresh",
+            "last_refresh_status": "succeeded",
+            "last_refresh_attempt_at_unix_seconds": 1_700_000_000,
+            "last_refresh_error_code": NSNull(),
+        ]
+        let summary = try CoreBridge.catalogSummary(from: sourcePayload)
+        #expect(summary.format == .thunderstoreV1)
+        #expect(summary.cachedPackageCount == 500)
+
+        let presetPayload: [String: Any] = [
+            "id": "thunderstore-lethal-company",
+            "name": "Lethal Company (Thunderstore)",
+            "community_slug": "lethal-company",
+            "game_id": "lethal-company",
+            "index_url": "https://thunderstore.io/c/lethal-company/api/v1/package/",
+            "catalog_format": "thunderstore-v1",
+            "already_added": false,
+        ]
+        let preset = try CoreBridge.catalogPresetSummary(from: presetPayload)
+        #expect(preset.catalogFormat == .thunderstoreV1)
+        #expect(!preset.alreadyAdded)
+
+        let detailPayload: [String: Any] = [
+            "catalog_id": "thunderstore-lethal-company",
+            "catalog_name": "Lethal Company (Thunderstore)",
+            "origin": "user-added",
+            "format": "thunderstore-v1",
+            "freshness": "fresh",
+            "package": [
+                "id": "bepinex-bepinexpack",
+                "name": "BepInExPack",
+                "author": "BepInEx",
+                "description": "BepInEx framework pack.",
+                "categories": ["Tools", "Libraries"],
+                "is_deprecated": false,
+                "downloads": 42_000,
+                "rating_score": 120,
+                "icon_url": "https://example.com/icon.png",
+                "package_url": "https://thunderstore.io/c/lethal-company/p/BepInEx/BepInExPack/",
+                "releases": [[
+                    "version": "5.4.21",
+                    "release_notes": "Stable release",
+                    "dependencies": [[String: Any]](),
+                    "conflicts": [String](),
+                    "targets": [[
+                        "game_id": "lethal-company",
+                        "game_builds": [String](),
+                        "runtimes": [String](),
+                        "operating_system": "any",
+                        "architecture": "any",
+                    ]],
+                    "artifacts": [[
+                        "filename": "BepInEx-BepInExPack-5.4.21.zip",
+                        "download_url": "https://thunderstore.io/package/download/BepInEx/BepInExPack/5.4.21/",
+                        "size_bytes": 4_096,
+                        "sha256": NSNull(),
+                        "checksum_status": "computed-on-download",
+                        "operating_system": "any",
+                        "architecture": "any",
+                    ]],
+                ]],
+            ],
+        ]
+        let detail = try CoreBridge.catalogPackageDetail(from: detailPayload)
+        #expect(detail.format == .thunderstoreV1)
+        #expect(detail.package.downloads == 42_000)
+        #expect(detail.package.categories == ["Tools", "Libraries"])
+        let release = try #require(detail.package.releases.first)
+        #expect(release.artifacts.first?.sha256 == nil)
+        #expect(release.artifacts.first?.checksumStatus == "computed-on-download")
+        #expect(release.hasArtifactForCurrentMacBuild)
+    }
+
+    @Test func profileConfigFileParserHandlesInstallationSourceAndSyncStatus() throws {
+        let row: [String: Any] = [
+            "relative_path": "BepInEx/config/sample.cfg",
+            "format": "cfg",
+            "raw_text": "[Audio]\nMasterVolume = 0.8\n",
+            "has_override": true,
+            "config_source": "installation",
+            "synced_with_installation": true,
+            "entries": [[
+                "section": "Audio",
+                "key": "MasterVolume",
+                "value": "0.8",
+                "default_value": "1.0",
+                "description": "Volume",
+                "value_kind": "float",
+                "acceptable_values": [String](),
+                "min_value": 0.0,
+                "max_value": 1.0,
+            ]],
+        ]
+        let parsed = try CoreBridge.parseProfileConfigFile(from: row)
+        #expect(parsed.configSource == .installation)
+        #expect(parsed.syncedWithInstallation == true)
+        #expect(parsed.entries.count == 1)
+    }
+
+    @Test func activityEntriesResolveLocalizedTitlesAcrossNewEvents() {
+        let codes = [
+            "installation_deployment_committed",
+            "installation_vanilla_restored",
+            "installation_launch_options_saved",
+            "profile_mods_bulk_removed",
+            "staged_update_recovered",
+            "unused_packages_pruned",
+        ]
+        let fallbackTitle = waypointString("activity.event.unknown")
+        for code in codes {
+            let entry = ActivityEntry(
+                id: code,
+                timestampUnixMillis: 1_700_000_000_000,
+                code: code,
+                component: "package",
+                level: "info"
+            )
+            #expect(!entry.title.hasPrefix("activity.event."))
+            #expect(entry.title != fallbackTitle)
+        }
+        let unknown = ActivityEntry(
+            id: "unknown",
+            timestampUnixMillis: 1_700_000_000_000,
+            code: "unrecognized_future_code",
+            component: "manager",
+            level: "info"
+        )
+        #expect(unknown.title == fallbackTitle)
     }
 
     @MainActor

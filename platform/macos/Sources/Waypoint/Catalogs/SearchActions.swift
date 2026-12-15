@@ -18,15 +18,18 @@ extension ShellModel {
         Task {
             let result = await Task.detached(priority: .utility) {
                 do {
-                    return CatalogListResult.success(try bridge.listCatalogs())
+                    let sources = try bridge.listCatalogs()
+                    let presets = (try? bridge.listCatalogPresets()) ?? []
+                    return CatalogListResult.success(sources, presets)
                 } catch {
                     return CatalogListResult.failure(error.localizedDescription)
                 }
             }.value
             self.catalogListIsLoading = false
             switch result {
-            case .success(let sources):
+            case .success(let sources, let presets):
                 self.catalogs = sources
+                self.catalogPresets = presets
                 self.refreshCatalogFilterOptions()
                 self.didLoadCatalogs = true
                 self.catalogOperationMessage = waypointString("catalog.sources_loaded", String(sources.count))
@@ -38,7 +41,23 @@ extension ShellModel {
         }
     }
 
-    func addCustomCatalog(id: String, name: String, indexURL: String) {
+    func refreshCatalogPresets() {
+        guard let bridge else { return }
+        Task { [weak self] in
+            let presets = await Task.detached(priority: .utility) {
+                try? bridge.listCatalogPresets()
+            }.value
+            guard let self, let presets else { return }
+            self.catalogPresets = presets
+        }
+    }
+
+    func addCustomCatalog(
+        id: String,
+        name: String,
+        indexURL: String,
+        catalogFormat: CatalogFormat? = nil
+    ) {
         guard !catalogMutationIsRunning else { return }
         guard let bridge else {
             catalogErrorMessage = waypointString("error.manager_unavailable")
@@ -50,13 +69,19 @@ extension ShellModel {
         Task {
             let result = await Task.detached(priority: .utility) {
                 do {
-                    return CatalogMutationResult.source(try bridge.addCustomCatalog(id: id, name: name, indexURL: indexURL))
+                    return CatalogMutationResult.source(try bridge.addCustomCatalog(
+                        id: id,
+                        name: name,
+                        indexURL: indexURL,
+                        catalogFormat: catalogFormat
+                    ))
                 } catch {
                     return CatalogMutationResult.failure(error.localizedDescription)
                 }
             }.value
             self.catalogMutationIsRunning = false
             self.finishCatalogMutation(result, success: waypointString("catalog.source_added", name))
+            self.refreshCatalogPresets()
         }
     }
 
@@ -110,6 +135,7 @@ extension ShellModel {
             }.value
             self.catalogMutationIsRunning = false
             self.finishCatalogMutation(result, success: waypointString("catalog.source_removed", catalog.name))
+            self.refreshCatalogPresets()
         }
     }
 
@@ -153,6 +179,14 @@ extension ShellModel {
         }
         let query = catalogSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let sourceID = catalogSourceFilterID.isEmpty ? nil : catalogSourceFilterID
+        let gameID: String?
+        if catalogGameScope == .activeGame,
+           let activeGameID = selectedInstallation?.gameID,
+           !activeGameID.isEmpty {
+            gameID = activeGameID
+        } else {
+            gameID = nil
+        }
         let installedFilter = catalogInstalledFilter
         catalogSearchIsLoading = true
         catalogSearchHasError = false
@@ -166,6 +200,7 @@ extension ShellModel {
                     return CatalogSearchResult.success(try bridge.searchCatalogs(
                         query: query,
                         sourceID: sourceID,
+                        gameID: gameID,
                         installedFilter: installedFilter
                     ))
                 } catch {
@@ -197,6 +232,7 @@ extension ShellModel {
             catalogID: hit.catalogID,
             catalogName: hit.catalogName,
             origin: hit.origin,
+            format: hit.format,
             freshness: hit.freshness,
             package: CatalogPackage(
                 packageID: hit.package.packageID,
@@ -204,6 +240,12 @@ extension ShellModel {
                 author: hit.package.author,
                 description: hit.package.description,
                 readmeURL: nil,
+                categories: hit.package.categories,
+                isDeprecated: hit.package.isDeprecated,
+                downloads: hit.package.downloads,
+                ratingScore: hit.package.ratingScore,
+                iconURL: hit.package.iconURL,
+                packageURL: hit.package.packageURL,
                 releases: []
             )
         )

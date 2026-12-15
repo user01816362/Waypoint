@@ -105,6 +105,11 @@ private enum ProfilePickerPurpose {
     }
 }
 
+private enum PendingUnsavedConfigurationAction {
+    case navigate(section: DesktopSection, settingsTab: SettingsTab?)
+    case selectProfile(ProfileSummary)
+}
+
 struct ContentView: View {
     @Bindable var model: ShellModel
     @Binding var selection: DesktopSection?
@@ -123,14 +128,33 @@ struct ContentView: View {
     @State private var profileEditMode: ProfileEditMode = .rename
     @State private var showProfileEdit = false
     @State private var isExportingProfile = false
+    @State private var pendingUnsavedConfigAction: PendingUnsavedConfigurationAction?
 
     private var activeSection: DesktopSection {
         selection ?? .library
     }
 
+    private var hasInterruptedDeployment: Bool {
+        model.deploymentStatus?.isInterrupted == true
+    }
+
+    private var interceptedSelection: Binding<DesktopSection?> {
+        Binding(
+            get: { selection },
+            set: { next in
+                guard next != selection else { return }
+                if let next, model.configFileDraftIsDirty {
+                    pendingUnsavedConfigAction = .navigate(section: next, settingsTab: nil)
+                } else {
+                    selection = next
+                }
+            }
+        )
+    }
+
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
+            List(selection: interceptedSelection) {
                 Section {
                     NavigationLink(value: DesktopSection.library) {
                         Label(DesktopSection.library.title, systemImage: DesktopSection.library.symbol)
@@ -164,12 +188,15 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 170, ideal: 215, max: 260)
         } detail: {
             VStack(spacing: 0) {
-                if !model.packageRecoveryOperations.isEmpty {
+                if !model.packageRecoveryOperations.isEmpty || hasInterruptedDeployment {
                     GlobalRecoveryBanner(
-                        count: model.packageRecoveryOperations.count,
+                        packageRecoveryCount: model.packageRecoveryOperations.count,
+                        hasInterruptedDeployment: hasInterruptedDeployment,
                         onOpenDiagnostics: {
-                            model.selectedSettingsTab = .diagnostics
-                            selection = .settings
+                            requestSectionChange(to: .settings, settingsTab: .diagnostics)
+                        },
+                        onOpenModsForDeploymentRecovery: {
+                            requestSectionChange(to: .mods)
                         }
                     )
                     Divider()
@@ -180,15 +207,13 @@ struct ContentView: View {
                     case .library:
                         LibraryScreen(
                             model: model,
-                            onManageMods: { selection = .mods }
+                            onManageMods: { requestSectionChange(to: .mods) }
                         )
                     case .mods:
                         ModsScreen(
                             model: model,
                             onImportLocalPackage: beginLocalPackageImport,
-                            onBackToLibrary: { selection = .library },
-                            onOpenConfiguration: { selection = .configuration },
-                            onCreateProfile: beginProfileCreation
+                            onOpenConfiguration: { requestSectionChange(to: .configuration) }
                         )
                     case .profiles:
                         ProfilesScreen(
@@ -220,7 +245,7 @@ struct ContentView: View {
                 if activeSection.isGameScoped {
                     ToolbarItem(placement: .navigation) {
                         Button {
-                            selection = .library
+                            requestSectionChange(to: .library)
                         } label: {
                             Label(waypointString("navigation.library"), systemImage: "chevron.left")
                         }
@@ -243,10 +268,10 @@ struct ContentView: View {
                         gameIcon: model.selectedInstallation.flatMap { model.installationIcon(for: $0) },
                         activeGameName: model.selectedInstallation?.displayName,
                         profiles: model.profiles.filter { $0.target == model.selectedProfileTarget },
-                        onSelect: model.selectProfile,
+                        onSelect: requestProfileSelection,
                         onCreate: beginProfileCreation,
-                        onManage: { selection = .profiles },
-                        onOpenLibrary: { selection = .library }
+                        onManage: { requestSectionChange(to: .profiles) },
+                        onOpenLibrary: { requestSectionChange(to: .library) }
                     )
                 }
                 .visibilityPriority(.high)
@@ -276,6 +301,40 @@ struct ContentView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .modifier(DownloadsPollingModifier(model: model))
+        .onChange(of: model.pendingNavigationRequest) { _, requested in
+            guard let requested else { return }
+            let desiredTab = model.pendingSettingsTabAfterNavigation
+            model.pendingNavigationRequest = nil
+            model.pendingSettingsTabAfterNavigation = nil
+            requestSectionChange(to: requested, settingsTab: desiredTab)
+        }
+        .confirmationDialog(
+            waypointString("configuration.unsaved_file_title"),
+            item: $pendingUnsavedConfigAction,
+            titleVisibility: .visible
+        ) { action in
+            Button(waypointString("action.save")) {
+                Task {
+                    let saved: Bool
+                    if let saveHandler = model.pendingSaveConfigFileHandler {
+                        saved = await saveHandler()
+                    } else {
+                        saved = true
+                    }
+                    if saved {
+                        performPendingUnsavedConfigAction(action)
+                    }
+                }
+            }
+            Button(waypointString("configuration.discard_changes"), role: .destructive) {
+                model.pendingDiscardConfigFileHandler?()
+                model.configFileDraftIsDirty = false
+                performPendingUnsavedConfigAction(action)
+            }
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(waypointString("configuration.unsaved_file_message"))
+        }
         .alert(profileEditMode.title, isPresented: $showProfileEdit) {
             TextField(waypointString("profile.name_placeholder"), text: $profileName)
                 .accessibilityLabel(waypointString("profile.name_placeholder"))
@@ -359,6 +418,9 @@ struct ContentView: View {
             ProfileHistoryView(profile: profile, model: model)
                 .frame(minWidth: 440, minHeight: 360)
         }
+        .sheet(item: $model.launchOptionsInstallation) { installation in
+            LaunchOptionsSheet(model: model, installation: installation)
+        }
         .fileExporter(
             isPresented: $showProfileExporter,
             document: profileDocument,
@@ -380,6 +442,37 @@ struct ContentView: View {
             case .success(let url): model.statusMessage = waypointString("status.support_bundle_saved", url.lastPathComponent)
             case .failure(let error): model.statusMessage = error.localizedDescription
             }
+        }
+    }
+
+    private func requestSectionChange(to target: DesktopSection, settingsTab: SettingsTab? = nil) {
+        if target != selection && model.configFileDraftIsDirty {
+            pendingUnsavedConfigAction = .navigate(section: target, settingsTab: settingsTab)
+            return
+        }
+        if let settingsTab {
+            model.selectedSettingsTab = settingsTab
+        }
+        selection = target
+    }
+
+    private func requestProfileSelection(_ profile: ProfileSummary) {
+        if profile.id != model.activeProfile?.id && model.configFileDraftIsDirty {
+            pendingUnsavedConfigAction = .selectProfile(profile)
+            return
+        }
+        model.selectProfile(profile)
+    }
+
+    private func performPendingUnsavedConfigAction(_ action: PendingUnsavedConfigurationAction) {
+        switch action {
+        case .navigate(let target, let desiredTab):
+            if let desiredTab {
+                model.selectedSettingsTab = desiredTab
+            }
+            selection = target
+        case .selectProfile(let profile):
+            model.selectProfile(profile)
         }
     }
 
@@ -442,21 +535,40 @@ struct ContentView: View {
 }
 
 private struct GlobalRecoveryBanner: View {
-    let count: Int
+    let packageRecoveryCount: Int
+    let hasInterruptedDeployment: Bool
     let onOpenDiagnostics: () -> Void
+    let onOpenModsForDeploymentRecovery: () -> Void
+
+    private var message: String {
+        if hasInterruptedDeployment && packageRecoveryCount > 0 {
+            return waypointString("recovery.banner_combined_message", packageRecoveryCount.formatted())
+        }
+        if hasInterruptedDeployment {
+            return waypointString("deploy.interrupted_banner_message")
+        }
+        return waypointString("recovery.banner_message", packageRecoveryCount.formatted())
+    }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text(waypointString("recovery.banner_message", count.formatted()))
+            Text(message)
                 .font(.callout.weight(.medium))
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button(waypointString("recovery.banner_action"), action: onOpenDiagnostics)
-                .buttonStyle(.glass)
-                .controlSize(.small)
+            if hasInterruptedDeployment {
+                Button(waypointString("deploy.interrupted_banner_action"), action: onOpenModsForDeploymentRecovery)
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+            }
+            if packageRecoveryCount > 0 {
+                Button(waypointString("recovery.banner_action"), action: onOpenDiagnostics)
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

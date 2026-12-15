@@ -57,18 +57,26 @@ struct DiagnosticsRecoveryPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if !model.downloads.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(model.downloads) { download in
-                        DownloadProgressRow(
-                            download: download,
-                            onCancel: { model.refreshDownloads(cancel: download.id) }
+            PackageRecoverySection(model: model)
+
+            if !model.stagedUpdateTags.isEmpty {
+                GroupBox(waypointString("settings.staged_recovery_heading")) {
+                    HStack(spacing: 12) {
+                        Label(
+                            waypointString("settings.staged_recovery_count", model.stagedUpdateTags.count.formatted()),
+                            systemImage: "arrow.down.app"
                         )
+                        .font(.callout)
+                        Spacer(minLength: 8)
+                        Button(waypointString("settings.staged_open_updates")) {
+                            model.selectedSettingsTab = .updates
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-
-            PackageRecoverySection(model: model)
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
@@ -143,7 +151,7 @@ struct DiagnosticsRecoveryPanel: View {
         .task {
             model.refreshActivity()
             model.refreshPackageRecovery()
-            await model.refreshDownloadsAsync()
+            model.refreshStagedUpdates()
         }
     }
 }

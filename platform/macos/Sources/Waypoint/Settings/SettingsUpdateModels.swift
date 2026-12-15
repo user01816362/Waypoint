@@ -40,3 +40,27 @@ enum AppUpdateTaskResult: Sendable {
     case staged(StagedAppUpdate)
     case failure(String)
 }
+
+struct UnusedPackageSummary: Identifiable, Equatable, Sendable {
+    var id: String { "\(packageID)@\(version)" }
+    let packageID: String
+    let version: String
+    let fileCount: Int
+    let totalBytes: UInt64
+    let retainedForHistory: Bool
+}
+
+struct UnusedPackagesSnapshot: Equatable, Sendable {
+    let packages: [UnusedPackageSummary]
+    let totalReclaimableBytes: UInt64
+    let totalStoredBytes: UInt64
+    let totalStoredCount: Int
+}
+
+struct PruneUnusedPackagesResult: Equatable, Sendable {
+    let removedCount: Int
+    let skippedReferencedCount: Int
+    let skippedModifiedCount: Int
+    let pendingRecoveryCount: Int
+    let reclaimedBytes: UInt64
+}

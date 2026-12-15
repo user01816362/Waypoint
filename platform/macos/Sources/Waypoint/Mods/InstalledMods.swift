@@ -61,6 +61,13 @@ struct ProfileModsPanel: View {
         filter != .all || !installedPackageSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var canDragReorder: Bool {
+        !hasActiveFilterOrSearch
+            && sort == .loadOrder
+            && !isBulkBusy
+            && model.pendingModToggleIDs.isEmpty
+    }
+
     private var isBulkBusy: Bool {
         model.profileModsIsLoading
             || model.profileModMutationIsRunning
@@ -160,56 +167,23 @@ struct ProfileModsPanel: View {
                             uniqueKeysWithValues: model.profileLoadOrder.enumerated().map { ($0.element, $0.offset) }
                         )
                         let totalLoadOrder = model.profileLoadOrder.count
+                        let installedIDs = installedPackageIDSet
+                        let enabledIDs = enabledPackageIDSet
                         LazyVStack(spacing: 6) {
                             ForEach(displayedMods) { mod in
-                                let orderPosition = loadOrderPositions[mod.packageID]
-                                let missingDeps = mod.dependencies.filter { !installedPackageIDSet.contains($0) }
-                                let disabledDeps = mod.dependencies.filter {
-                                    installedPackageIDSet.contains($0) && !enabledPackageIDSet.contains($0)
-                                }
-                                ProfileModRow(
-                                    packageID: mod.packageID,
-                                    version: mod.version,
-                                    enabled: mod.enabled,
-                                    source: mod.source,
-                                    pinnedVersion: mod.pinnedVersion,
-                                    ignoredVersion: mod.ignoredVersion,
-                                    updateCandidate: mod.updateCandidate,
-                                    conflictCount: mod.conflictCount,
-                                    missingDependencyCount: missingDeps.count,
-                                    disabledDependencyCount: disabledDeps.count,
-                                    loadOrderPosition: orderPosition,
-                                    canMoveUp: orderPosition.map { $0 > 0 } ?? false,
-                                    canMoveDown: orderPosition.map { $0 + 1 < totalLoadOrder } ?? false,
-                                    isSelected: selectedPackageIDs.contains(mod.packageID),
-                                    isInspected: inspectedPackageID == mod.packageID,
-                                    profileID: profile.id,
-                                    profileRevision: model.profileModsRevision ?? profile.revision,
-                                    isPendingToggle: model.pendingModToggleIDs.contains(mod.packageID),
-                                    hasPendingModToggles: !model.pendingModToggleIDs.isEmpty,
-                                    isRowBusy: isBulkBusy,
-                                    isUpdating: model.profileUpdateIsRunning
-                                        && model.profileUpdateProfileID == profile.id
-                                        && model.profileUpdateCurrentPackageID == mod.packageID,
-                                    onToggleSelection: { toggleSelection(mod.packageID) },
-                                    onInspect: { onInspectPackage(mod.packageID) },
-                                    onSetEnabled: { model.requestToggleProfileMod(mod, enabled: $0) },
-                                    onMoveUp: { model.reorderProfileMod(mod.packageID, delta: -1) },
-                                    onMoveDown: { model.reorderProfileMod(mod.packageID, delta: 1) },
-                                    onSetPin: { model.setProfileModPin(mod, version: $0) },
-                                    onSetIgnore: { model.setProfileModIgnore(mod, version: $0) },
-                                    onEditConfig: { onEditConfig(mod.packageID) },
-                                    onUpdate: { candidate, profileID, revision in
-                                        model.previewProfileModUpdates(
-                                            [candidate],
-                                            profileID: profileID,
-                                            expectedRevision: revision,
-                                            isBatch: false
-                                        )
-                                    },
-                                    onRemove: { model.removeProfileMod(mod) }
+                                modRow(
+                                    for: mod,
+                                    profile: profile,
+                                    loadOrderPosition: loadOrderPositions[mod.packageID],
+                                    totalLoadOrder: totalLoadOrder,
+                                    installedIDs: installedIDs,
+                                    enabledIDs: enabledIDs
                                 )
                             }
+                            .reorderable()
+                        }
+                        .reorderContainer(for: ProfileModSummary.self, isEnabled: canDragReorder) { difference in
+                            handleDragReorder(difference)
                         }
                     }
                 }
@@ -227,6 +201,9 @@ struct ProfileModsPanel: View {
             let validIDs = Set(mods.map(\.packageID))
             selectedPackageIDs = selectedPackageIDs.intersection(validIDs)
             recomputeDisplayedMods()
+        }
+        .onChange(of: model.profileModsProfileID) { _, _ in
+            selectedPackageIDs.removeAll()
         }
         .onChange(of: model.profileLoadOrder) { _, _ in recomputeDisplayedMods() }
         .onChange(of: installedPackageSearch) { _, _ in recomputeDisplayedMods() }
@@ -254,6 +231,84 @@ struct ProfileModsPanel: View {
         } message: {
             Text(waypointString("mods.remove_package_message"))
         }
+    }
+
+    @ViewBuilder
+    private func modRow(
+        for mod: ProfileModSummary,
+        profile: ProfileSummary,
+        loadOrderPosition: Int?,
+        totalLoadOrder: Int,
+        installedIDs: Set<String>,
+        enabledIDs: Set<String>
+    ) -> some View {
+        let missingDeps = mod.dependencies.filter { !installedIDs.contains($0) }
+        let disabledDeps = mod.dependencies.filter {
+            installedIDs.contains($0) && !enabledIDs.contains($0)
+        }
+        ProfileModRow(
+            packageID: mod.packageID,
+            version: mod.version,
+            enabled: mod.enabled,
+            source: mod.source,
+            pinnedVersion: mod.pinnedVersion,
+            ignoredVersion: mod.ignoredVersion,
+            updateCandidate: mod.updateCandidate,
+            conflictCount: mod.conflictCount,
+            conflictingPackages: mod.conflictingPackages,
+            missingDependencyCount: missingDeps.count,
+            disabledDependencyCount: disabledDeps.count,
+            loadOrderPosition: loadOrderPosition,
+            canMoveUp: loadOrderPosition.map { $0 > 0 } ?? false,
+            canMoveDown: loadOrderPosition.map { $0 + 1 < totalLoadOrder } ?? false,
+            isSelected: selectedPackageIDs.contains(mod.packageID),
+            isInspected: inspectedPackageID == mod.packageID,
+            profileID: profile.id,
+            profileRevision: model.profileModsRevision ?? profile.revision,
+            isPendingToggle: model.pendingModToggleIDs.contains(mod.packageID),
+            hasPendingModToggles: !model.pendingModToggleIDs.isEmpty,
+            isRowBusy: isBulkBusy,
+            isUpdating: model.profileUpdateIsRunning
+                && model.profileUpdateProfileID == profile.id
+                && model.profileUpdateCurrentPackageID == mod.packageID,
+            onToggleSelection: { toggleSelection(mod.packageID) },
+            onInspect: { onInspectPackage(mod.packageID) },
+            onSetEnabled: { model.requestToggleProfileMod(mod, enabled: $0) },
+            onMoveUp: { model.reorderProfileMod(mod.packageID, delta: -1) },
+            onMoveDown: { model.reorderProfileMod(mod.packageID, delta: 1) },
+            onSetPin: { model.setProfileModPin(mod, version: $0) },
+            onSetIgnore: { model.setProfileModIgnore(mod, version: $0) },
+            onEditConfig: { onEditConfig(mod.packageID) },
+            onUpdate: { candidate, profileID, revision in
+                model.previewProfileModUpdates(
+                    [candidate],
+                    profileID: profileID,
+                    expectedRevision: revision,
+                    isBatch: false
+                )
+            },
+            onRemove: { model.removeProfileMod(mod) }
+        )
+    }
+
+    private func handleDragReorder(
+        _ difference: ReorderDifference<ProfileModSummary.ID, ReorderableSingleCollectionIdentifier>
+    ) {
+        guard canDragReorder,
+              let movedID = difference.sources.first,
+              model.profileLoadOrder.contains(movedID) else {
+            return
+        }
+        var remaining = model.profileLoadOrder
+        remaining.removeAll { $0 == movedID }
+        let targetIndex: Int
+        switch difference.destination.position {
+        case .before(let targetID):
+            targetIndex = remaining.firstIndex(of: targetID) ?? remaining.count
+        case .end:
+            targetIndex = remaining.count
+        }
+        model.reorderProfileMod(packageID: movedID, toIndex: targetIndex)
     }
 
     private func toggleSelection(_ packageID: String) {
@@ -471,60 +526,6 @@ private struct ProfileModsToolbar: View {
     }
 }
 
-private struct ModsSelectionActionBar: View {
-    let selectedCount: Int
-    let isBusy: Bool
-    let onEnable: () -> Void
-    let onDisable: () -> Void
-    let onRemove: () -> Void
-    let onClear: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Label(
-                waypointString("mods.selected_count", selectedCount.formatted()),
-                systemImage: "checkmark.square.fill"
-            )
-            .font(.callout.weight(.semibold))
-            .foregroundStyle(Color.accentColor)
-
-            Spacer(minLength: 8)
-
-            Button(waypointString("mods.selection_enable"), action: onEnable)
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .disabled(isBusy)
-
-            Button(waypointString("mods.selection_disable"), action: onDisable)
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .disabled(isBusy)
-
-            Button(waypointString("action.delete"), role: .destructive, action: onRemove)
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .disabled(isBusy)
-
-            Button(waypointString("mods.selection_clear"), action: onClear)
-                .buttonStyle(.plain)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .disabled(isBusy)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.accentColor.opacity(0.10))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-    }
-}
-
 private struct ProfileModsStatusBanner: View {
     let localReviewIsRunning: Bool
     let localImportIsRunning: Bool
@@ -610,6 +611,7 @@ private struct ProfileModRow: View {
     let ignoredVersion: String?
     let updateCandidate: ProfileModUpdateCandidate?
     let conflictCount: Int
+    let conflictingPackages: [String]
     let missingDependencyCount: Int
     let disabledDependencyCount: Int
     let loadOrderPosition: Int?
@@ -644,6 +646,16 @@ private struct ProfileModRow: View {
             return (waypointString("mods.subtitle_missing_deps", missingDependencyCount.formatted()), true)
         }
         if conflictCount > 0 {
+            if let firstPeer = conflictingPackages.first {
+                let text = conflictingPackages.count > 1
+                    ? waypointString(
+                        "mods.subtitle_conflicts_with_more",
+                        firstPeer,
+                        (conflictingPackages.count - 1).formatted()
+                    )
+                    : waypointString("mods.subtitle_conflicts_with", firstPeer)
+                return (text, true)
+            }
             return (waypointString("mods.subtitle_conflicts", conflictCount.formatted()), true)
         }
         if disabledDependencyCount > 0 && enabled {

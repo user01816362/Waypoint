@@ -9,18 +9,12 @@ private struct ConfigurationSelection: Identifiable {
     var id: String { "\(profileID):\(mod.packageID)" }
 }
 
-private enum ConfigFileEditorMode: String, CaseIterable, Identifiable {
-    case form
-    case rawText
-
-    var id: String { rawValue }
-}
-
-private struct ConfigFileSectionGroup: Identifiable {
-    let name: String
-    let entries: [ProfileConfigFileEntry]
-
-    var id: String { name }
+private enum PendingConfigExitAction {
+    case switchMod(String)
+    case switchFile(String)
+    case switchMode(ConfigFileEditorMode)
+    case reloadFiles
+    case openJSONEditor(ProfileModSummary, ProfileSummary)
 }
 
 struct ConfigurationScreen: View {
@@ -28,6 +22,7 @@ struct ConfigurationScreen: View {
     @State private var selectedConfiguration: ConfigurationSelection?
     @State private var selectedPackageID = ""
     @State private var configFiles: [ProfileConfigFile] = []
+    @State private var configFolders: [ProfileConfigFolder] = []
     @State private var configFilesRevision: UInt64 = 0
     @State private var isLoadingConfigFiles = false
     @State private var configFilesLoadToken = UUID()
@@ -38,10 +33,12 @@ struct ConfigurationScreen: View {
     @State private var editorMode: ConfigFileEditorMode = .form
     @State private var editedValues: [String: String] = [:]
     @State private var rawTextDraft = ""
+    @State private var syncToGameFolder = false
     @State private var isSavingConfigFile = false
     @State private var configSaveError: String?
     @State private var configSaveStatus: String?
     @State private var showResetConfirmation = false
+    @State private var pendingExitAction: PendingConfigExitAction?
 
     private var activeProfile: ProfileSummary? { model.activeProfile }
 
@@ -51,6 +48,18 @@ struct ConfigurationScreen: View {
 
     private var selectedFile: ProfileConfigFile? {
         configFiles.first { $0.relativePath == selectedFilePath } ?? configFiles.first
+    }
+
+    private var hasTargetInstallationForConfig: Bool {
+        !configFolders.isEmpty
+    }
+
+    private var canSyncSelectedFileToInstallation: Bool {
+        guard hasTargetInstallationForConfig, let file = selectedFile else { return false }
+        let loweredPath = file.relativePath.lowercased()
+        return configFolders.contains { folder in
+            loweredPath.hasPrefix(folder.relativePath.lowercased() + "/")
+        }
     }
 
     private var pendingFormEdits: [String: String] {
@@ -74,6 +83,12 @@ struct ConfigurationScreen: View {
         }
     }
 
+    private var canSaveSelectedFile: Bool {
+        if isConfigFileDirty { return true }
+        guard let file = selectedFile else { return false }
+        return syncToGameFolder && canSyncSelectedFileToInstallation && file.syncedWithInstallation != true
+    }
+
     private var isWorkspaceBusy: Bool {
         model.profileModMutationIsRunning
             || model.profileUpdatePreviewIsRunning
@@ -95,6 +110,48 @@ struct ConfigurationScreen: View {
         return "\(profileID):\(modAvailability):\(selectedPackageID):\(configReloadToken)"
     }
 
+    private var interceptedPackageBinding: Binding<String> {
+        Binding(
+            get: { selectedPackageID },
+            set: { nextPackageID in
+                guard nextPackageID != selectedPackageID else { return }
+                if isConfigFileDirty {
+                    pendingExitAction = .switchMod(nextPackageID)
+                } else {
+                    selectedPackageID = nextPackageID
+                }
+            }
+        )
+    }
+
+    private var interceptedFilePathBinding: Binding<String> {
+        Binding(
+            get: { selectedFilePath },
+            set: { nextPath in
+                guard nextPath != selectedFilePath else { return }
+                if isConfigFileDirty {
+                    pendingExitAction = .switchFile(nextPath)
+                } else {
+                    selectedFilePath = nextPath
+                }
+            }
+        )
+    }
+
+    private var interceptedModeBinding: Binding<ConfigFileEditorMode> {
+        Binding(
+            get: { editorMode },
+            set: { nextMode in
+                guard nextMode != editorMode else { return }
+                if isConfigFileDirty {
+                    pendingExitAction = .switchMode(nextMode)
+                } else {
+                    editorMode = nextMode
+                }
+            }
+        )
+    }
+
     var body: some View {
         PageScaffold(title: waypointString("navigation.configuration"), subtitle: waypointString("configuration.subtitle")) {
             if let profile = activeProfile {
@@ -114,53 +171,7 @@ struct ConfigurationScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     VStack(alignment: .leading, spacing: 16) {
-                        // Package Selector Bar
-                        HStack(spacing: 12) {
-                            Picker(waypointString("configuration.package_picker"), selection: $selectedPackageID) {
-                                ForEach(model.profileMods) { mod in
-                                    Text(mod.hasConfigurationOverride ? "\(mod.packageID) •" : mod.packageID)
-                                        .tag(mod.packageID)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .frame(maxWidth: 320, alignment: .leading)
-                            .disabled(isSavingConfigFile)
-
-                            if let mod = selectedMod {
-                                Text(verbatim: "v\(mod.version)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer(minLength: 8)
-
-                            Button(waypointString("action.refresh"), systemImage: "arrow.clockwise") {
-                                reloadConfigFiles()
-                            }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.glass)
-                            .controlSize(.small)
-                            .disabled(isLoadingConfigFiles || isWorkspaceBusy)
-                            .help(waypointString("action.refresh"))
-                            .accessibilityLabel(waypointString("action.refresh"))
-
-                            if let mod = selectedMod {
-                                Button(waypointString("configuration.edit_json"), systemImage: "curlybraces") {
-                                    openJSONEditor(for: mod, in: profile)
-                                }
-                                .buttonStyle(.glass)
-                                .controlSize(.small)
-                                .disabled(isWorkspaceBusy)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(.separator.opacity(0.45), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
+                        headerBar(profile: profile)
 
                         if isLoadingConfigFiles {
                             ProgressView(waypointString("configuration.loading_files"))
@@ -169,10 +180,27 @@ struct ConfigurationScreen: View {
                             Label(configFilesError, systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.red)
                                 .fixedSize(horizontal: false, vertical: true)
-                        } else if let file = selectedFile, let mod = selectedMod {
-                            cfgIniEditorSection(file: file, mod: mod, profile: profile)
+                        } else if let file = selectedFile, selectedMod != nil {
+                            ConfigFileFormView(
+                                files: configFiles,
+                                file: file,
+                                selectedFilePath: interceptedFilePathBinding,
+                                editorMode: interceptedModeBinding,
+                                editedValues: $editedValues,
+                                rawTextDraft: $rawTextDraft,
+                                isDirty: isConfigFileDirty,
+                                canSave: canSaveSelectedFile,
+                                isSaving: isSavingConfigFile,
+                                isWorkspaceBusy: isWorkspaceBusy,
+                                onRevert: { hydrateDrafts(from: file) },
+                                onSave: {
+                                    Task {
+                                        _ = await saveSelectedConfigFileAsync()
+                                    }
+                                },
+                                onRequestReset: { showResetConfirmation = true }
+                            )
                         } else if let mod = selectedMod {
-                            // Smooth fallback to JSON override editor when package has no .cfg/.ini files
                             jsonFallbackCard(mod: mod, profile: profile)
                         }
 
@@ -201,10 +229,15 @@ struct ConfigurationScreen: View {
         .task {
             model.openMods()
             syncSelectedPackageFromModel()
+            registerExternalDraftHandlers()
         }
         .onChange(of: model.selectedConfigurationPackageID) { _, requested in
             if let requested, !requested.isEmpty {
-                selectedPackageID = requested
+                if isConfigFileDirty && requested != selectedPackageID {
+                    pendingExitAction = .switchMod(requested)
+                } else {
+                    selectedPackageID = requested
+                }
                 model.selectedConfigurationPackageID = nil
             }
         }
@@ -221,9 +254,12 @@ struct ConfigurationScreen: View {
         }
         .onChange(of: isConfigFileDirty, initial: true) { _, dirty in
             model.configFileDraftIsDirty = dirty
+            registerExternalDraftHandlers()
         }
         .onDisappear {
             model.configFileDraftIsDirty = false
+            model.pendingSaveConfigFileHandler = nil
+            model.pendingDiscardConfigFileHandler = nil
         }
         .sheet(item: $selectedConfiguration, onDismiss: {
             if shouldReloadAfterJSONSheet {
@@ -255,257 +291,132 @@ struct ConfigurationScreen: View {
         } message: {
             Text(waypointString("configuration.reset_file_message"))
         }
+        .confirmationDialog(
+            waypointString("configuration.unsaved_file_title"),
+            item: $pendingExitAction,
+            titleVisibility: .visible
+        ) { action in
+            Button(waypointString("action.save")) {
+                Task {
+                    if await saveSelectedConfigFileAsync() {
+                        performExitAction(action)
+                    }
+                }
+            }
+            .disabled(isSavingConfigFile)
+            Button(waypointString("configuration.discard_changes"), role: .destructive) {
+                discardCurrentDraft()
+                performExitAction(action)
+            }
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(waypointString("configuration.unsaved_file_message"))
+        }
     }
 
-    @ViewBuilder
-    private func cfgIniEditorSection(
-        file: ProfileConfigFile,
-        mod: ProfileModSummary,
-        profile: ProfileSummary
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // File selector + Form / Raw Text mode switch
+    private func headerBar(profile: ProfileSummary) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    fileHeaderSelector(file: file)
+                HStack(spacing: 12) {
+                    modPickerControls
                     Spacer(minLength: 8)
-                    modePicker
+                    headerActions(profile: profile)
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    fileHeaderSelector(file: file)
-                    modePicker
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        modPickerControls
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 8) {
+                        headerActions(profile: profile)
+                        Spacer(minLength: 0)
+                    }
                 }
             }
 
-            switch editorMode {
-            case .form:
-                if file.entries.isEmpty {
-                    ContentUnavailableView {
-                        Label(waypointString("configuration.no_parsed_entries"), systemImage: "doc.text")
-                    } description: {
-                        Text(waypointString("configuration.use_raw_text_hint"))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    let sections = groupedSections(from: file.entries)
-                    ForEach(sections) { section in
-                        GroupBox(section.name.isEmpty ? waypointString("configuration.section_general") : section.name) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                ForEach(section.entries) { entry in
-                                    configEntryControl(entry: entry)
-                                    if entry.id != section.entries.last?.id {
-                                        Divider()
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 4)
-                        }
-                    }
-                }
-            case .rawText:
-                TextEditor(text: $rawTextDraft)
-                    .font(.body.monospaced())
-                    .disabled(isSavingConfigFile)
-                    .frame(minHeight: 300)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(.separator.opacity(0.6), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
-                    .accessibilityLabel(file.relativePath)
-            }
-
-            // Save / Reset action bar
-            HStack(spacing: 10) {
-                if file.hasOverride {
-                    Button(waypointString("configuration.reset_to_default"), systemImage: "arrow.uturn.backward", role: .destructive) {
-                        showResetConfirmation = true
-                    }
-                    .buttonStyle(.glass)
-                    .disabled(isWorkspaceBusy)
-                }
-
-                if isConfigFileDirty {
-                    Button(waypointString("configuration.revert_unsaved")) {
-                        hydrateDrafts(from: file)
-                    }
-                    .buttonStyle(.glass)
-                    .disabled(isSavingConfigFile)
-                }
-
-                Spacer(minLength: 8)
-
-                if isSavingConfigFile {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-
-                Button(waypointString("action.save"), systemImage: "square.and.arrow.down") {
-                    saveSelectedConfigFile(file: file, mod: mod, profile: profile)
-                }
-                .buttonStyle(.glassProminent)
-                .disabled(!isConfigFileDirty || isWorkspaceBusy)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func fileHeaderSelector(file: ProfileConfigFile) -> some View {
-        HStack(spacing: 8) {
-            if configFiles.count > 1 {
-                Picker(waypointString("configuration.file_picker"), selection: $selectedFilePath) {
-                    ForEach(configFiles) { item in
-                        Text(item.hasOverride ? "\(item.relativePath) •" : item.relativePath)
-                            .tag(item.relativePath)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .disabled(isSavingConfigFile)
-            } else {
-                Label(file.relativePath, systemImage: "doc.text")
-                    .font(.callout.monospaced().weight(.medium))
-            }
-
-            Text(file.format.uppercased())
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background {
-                    Capsule().fill(.separator.opacity(0.2))
-                }
-
-            if file.hasOverride {
-                Text(waypointString("configuration.override_badge"))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background {
-                        Capsule().fill(Color.accentColor.opacity(0.14))
-                    }
-            }
-        }
-    }
-
-    private var modePicker: some View {
-        Picker(waypointString("configuration.editor_mode"), selection: $editorMode) {
-            Text(waypointString("configuration.mode_form")).tag(ConfigFileEditorMode.form)
-            Text(waypointString("configuration.mode_raw")).tag(ConfigFileEditorMode.rawText)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .disabled(isSavingConfigFile)
-    }
-
-    @ViewBuilder
-    private func configEntryControl(entry: ProfileConfigFileEntry) -> some View {
-        let currentValue = editedValues[entry.compositeKey] ?? entry.value
-        let isModified = currentValue != entry.value
-        let differsFromDefault = entry.defaultValue.map { $0 != currentValue } ?? false
-
-        VStack(alignment: .leading, spacing: 5) {
-            switch entry.valueKind {
-            case .boolean:
-                HStack(spacing: 8) {
-                    Text(entry.key)
-                        .font(.body.weight(.medium))
-                    if isModified {
-                        modifiedDot
-                    }
-                    Spacer(minLength: 12)
-                    Toggle(
-                        entry.key,
-                        isOn: Binding(
-                            get: { (editedValues[entry.compositeKey] ?? entry.value).lowercased() == "true" },
-                            set: { editedValues[entry.compositeKey] = $0 ? "true" : "false" }
-                        )
-                    )
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .disabled(isSavingConfigFile)
-                }
-
-            case .enumValue:
-                let options = entry.acceptableValues.contains(currentValue)
-                    ? entry.acceptableValues
-                    : [currentValue] + entry.acceptableValues
-                HStack(spacing: 8) {
-                    Text(entry.key)
-                        .font(.body.weight(.medium))
-                    if isModified {
-                        modifiedDot
-                    }
-                    Spacer(minLength: 12)
-                    Picker(
-                        entry.key,
-                        selection: Binding(
-                            get: { editedValues[entry.compositeKey] ?? entry.value },
-                            set: { editedValues[entry.compositeKey] = $0 }
-                        )
-                    ) {
-                        ForEach(options, id: \.self) { option in
-                            Text(option).tag(option)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .fixedSize()
-                    .disabled(isSavingConfigFile)
-                }
-
-            case .integer, .float, .string:
-                HStack(spacing: 8) {
-                    Text(entry.key)
-                        .font(.body.weight(.medium))
-                    if isModified {
-                        modifiedDot
-                    }
-                    Spacer(minLength: 12)
-                    TextField(
-                        entry.key,
-                        text: Binding(
-                            get: { editedValues[entry.compositeKey] ?? entry.value },
-                            set: { editedValues[entry.compositeKey] = $0 }
-                        )
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .font(entry.valueKind == .string ? Font.body : Font.body.monospacedDigit())
-                    .frame(minWidth: 140, maxWidth: 260)
-                    .disabled(isSavingConfigFile)
-                }
-            }
-
-            if !entry.description.isEmpty {
-                Text(entry.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: 10) {
-                if let rangeText = rangeHint(for: entry) {
-                    Text(rangeText)
-                        .font(.caption2.monospacedDigit())
+            if hasTargetInstallationForConfig || model.selectedInstallation != nil {
+                Divider()
+                HStack(spacing: 12) {
+                    Text(waypointString("configuration.profile_heading", profile.name))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
-                }
-                if let defaultValue = entry.defaultValue {
-                    Text(waypointString("configuration.default_value_hint", defaultValue))
-                        .font(.caption2)
-                        .foregroundStyle(differsFromDefault ? Color.orange : Color.secondary)
+                    Spacer(minLength: 8)
+                    if hasTargetInstallationForConfig {
+                        Toggle(waypointString("configuration.sync_to_game_folder"), isOn: $syncToGameFolder)
+                            .toggleStyle(.checkbox)
+                            .controlSize(.small)
+                            .disabled(!canSyncSelectedFileToInstallation || isSavingConfigFile)
+                            .help(waypointString(
+                                canSyncSelectedFileToInstallation
+                                    ? "configuration.sync_to_game_folder_help"
+                                    : "configuration.sync_to_game_folder_unavailable_help"
+                            ))
+                    }
                 }
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.separator.opacity(0.45), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 
-    private var modifiedDot: some View {
-        Circle()
-            .fill(Color.accentColor)
-            .frame(width: 6, height: 6)
-            .accessibilityHidden(true)
+    @ViewBuilder
+    private var modPickerControls: some View {
+        Picker(waypointString("configuration.package_picker"), selection: interceptedPackageBinding) {
+            ForEach(model.profileMods) { mod in
+                Text(mod.hasConfigurationOverride ? "\(mod.packageID) •" : mod.packageID)
+                    .tag(mod.packageID)
+            }
+        }
+        .pickerStyle(.menu)
+        .frame(maxWidth: 300, alignment: .leading)
+        .disabled(isSavingConfigFile)
+
+        if let mod = selectedMod {
+            Text(verbatim: "v\(mod.version)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func headerActions(profile: ProfileSummary) -> some View {
+        if model.selectedInstallation != nil {
+            Button(waypointString("configuration.open_config_folder"), systemImage: "folder") {
+                model.openConfigFolderForSelectedInstallation()
+            }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+            .help(waypointString("configuration.open_config_folder_help"))
+        }
+
+        Button(waypointString("action.refresh"), systemImage: "arrow.clockwise") {
+            if isConfigFileDirty {
+                pendingExitAction = .reloadFiles
+            } else {
+                reloadConfigFiles()
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .disabled(isLoadingConfigFiles || isWorkspaceBusy)
+        .help(waypointString("action.refresh"))
+        .accessibilityLabel(waypointString("action.refresh"))
+
+        if let mod = selectedMod {
+            Button(waypointString("configuration.edit_json"), systemImage: "curlybraces") {
+                requestOpenJSONEditor(for: mod, in: profile)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.small)
+            .disabled(isWorkspaceBusy)
+        }
     }
 
     private func jsonFallbackCard(mod: ProfileModSummary, profile: ProfileSummary) -> some View {
@@ -525,7 +436,7 @@ struct ConfigurationScreen: View {
                 }
                 Spacer(minLength: 12)
                 Button(waypointString("configuration.edit_json"), systemImage: "curlybraces") {
-                    openJSONEditor(for: mod, in: profile)
+                    requestOpenJSONEditor(for: mod, in: profile)
                 }
                 .buttonStyle(.glassProminent)
                 .disabled(isWorkspaceBusy)
@@ -535,25 +446,71 @@ struct ConfigurationScreen: View {
         }
     }
 
+    private func registerExternalDraftHandlers() {
+        model.pendingSaveConfigFileHandler = {
+            await saveSelectedConfigFileAsync()
+        }
+        model.pendingDiscardConfigFileHandler = {
+            discardCurrentDraft()
+        }
+    }
+
+    private func discardCurrentDraft() {
+        if let file = selectedFile {
+            hydrateDrafts(from: file)
+        } else {
+            editedValues = [:]
+            rawTextDraft = ""
+        }
+        model.configFileDraftIsDirty = false
+    }
+
+    private func performExitAction(_ action: PendingConfigExitAction) {
+        switch action {
+        case .switchMod(let nextID):
+            selectedPackageID = nextID
+        case .switchFile(let nextPath):
+            selectedFilePath = nextPath
+        case .switchMode(let nextMode):
+            editorMode = nextMode
+        case .reloadFiles:
+            reloadConfigFiles()
+        case .openJSONEditor(let mod, let profile):
+            openJSONEditor(for: mod, in: profile)
+        }
+    }
+
+    private func requestOpenJSONEditor(for mod: ProfileModSummary, in profile: ProfileSummary) {
+        if isConfigFileDirty {
+            pendingExitAction = .openJSONEditor(mod, profile)
+        } else {
+            openJSONEditor(for: mod, in: profile)
+        }
+    }
+
     private func openJSONEditor(for mod: ProfileModSummary, in profile: ProfileSummary) {
         guard model.profileModsProfileID == profile.id,
               let revision = model.profileModsRevision else {
             return
         }
+        let currentMod = model.profileMods.first { $0.packageID == mod.packageID } ?? mod
+        let currentProfile = model.activeProfile?.id == profile.id ? (model.activeProfile ?? profile) : profile
         shouldReloadAfterJSONSheet = false
         selectedConfiguration = ConfigurationSelection(
-            profileID: profile.id,
-            profileName: profile.name,
+            profileID: currentProfile.id,
+            profileName: currentProfile.name,
             revision: revision,
-            mod: mod
+            mod: currentMod
         )
     }
 
     private func syncSelectedPackageFromModel() {
         if let requested = model.selectedConfigurationPackageID,
            model.profileMods.contains(where: { $0.packageID == requested }) {
-            selectedPackageID = requested
-            model.selectedConfigurationPackageID = nil
+            if !isConfigFileDirty {
+                selectedPackageID = requested
+                model.selectedConfigurationPackageID = nil
+            }
             return
         }
         if !model.profileMods.contains(where: { $0.packageID == selectedPackageID }) {
@@ -574,6 +531,7 @@ struct ConfigurationScreen: View {
               model.profileMods.contains(where: { $0.packageID == selectedPackageID }) else {
             isLoadingConfigFiles = false
             configFiles = []
+            configFolders = []
             configFilesError = nil
             selectedFilePath = ""
             editedValues = [:]
@@ -593,10 +551,12 @@ struct ConfigurationScreen: View {
         do {
             let snapshot = try await model.listProfileConfigFiles(
                 profileID: profile.id,
-                packageID: packageID
+                packageID: packageID,
+                includeInstallationConfigs: true
             )
             guard !Task.isCancelled, configFilesLoadToken == loadToken else { return }
             configFiles = snapshot.files
+            configFolders = snapshot.configFolders
             configFilesRevision = snapshot.revision
             if !snapshot.files.contains(where: { $0.relativePath == selectedFilePath }) {
                 selectedFilePath = snapshot.files.first?.relativePath ?? ""
@@ -610,6 +570,7 @@ struct ConfigurationScreen: View {
         } catch {
             guard !Task.isCancelled, configFilesLoadToken == loadToken else { return }
             configFiles = []
+            configFolders = []
             configFilesError = error.localizedDescription
         }
     }
@@ -623,42 +584,50 @@ struct ConfigurationScreen: View {
         configSaveError = nil
     }
 
-    private func saveSelectedConfigFile(
-        file: ProfileConfigFile,
-        mod: ProfileModSummary,
-        profile: ProfileSummary
-    ) {
-        guard !isSavingConfigFile else { return }
+    @discardableResult
+    private func saveSelectedConfigFileAsync() async -> Bool {
+        guard !isSavingConfigFile,
+              let file = selectedFile,
+              let mod = selectedMod,
+              let profile = activeProfile else {
+            return false
+        }
         let revision = (model.profileModsProfileID == profile.id ? model.profileModsRevision : nil)
             .map { max($0, configFilesRevision) } ?? configFilesRevision
         let edits = editorMode == .form ? pendingFormEdits : [:]
         let rawText: String? = editorMode == .rawText ? rawTextDraft : nil
+        let shouldSync = syncToGameFolder && canSyncSelectedFileToInstallation
         isSavingConfigFile = true
         configSaveError = nil
         configSaveStatus = nil
+        defer { isSavingConfigFile = false }
 
-        Task {
-            defer { isSavingConfigFile = false }
-            do {
-                let saved = try await model.saveProfileConfigFile(
-                    profileID: profile.id,
-                    packageID: mod.packageID,
-                    relativePath: file.relativePath,
-                    edits: edits,
-                    rawText: rawText,
-                    expectedRevision: revision
-                )
-                guard activeProfile?.id == profile.id, selectedPackageID == mod.packageID else { return }
-                configFilesRevision = saved.revision
-                if let idx = configFiles.firstIndex(where: { $0.relativePath == saved.file.relativePath }) {
-                    configFiles[idx] = saved.file
-                }
-                hydrateDrafts(from: saved.file)
-                configSaveStatus = waypointString("configuration.saved")
-            } catch {
-                guard activeProfile?.id == profile.id, selectedPackageID == mod.packageID else { return }
+        do {
+            let saved = try await model.saveProfileConfigFile(
+                profileID: profile.id,
+                packageID: mod.packageID,
+                relativePath: file.relativePath,
+                edits: edits,
+                rawText: rawText,
+                expectedRevision: revision,
+                syncToInstallation: shouldSync
+            )
+            guard activeProfile?.id == profile.id, selectedPackageID == mod.packageID else { return true }
+            configFilesRevision = saved.revision
+            if let idx = configFiles.firstIndex(where: { $0.relativePath == saved.file.relativePath }) {
+                configFiles[idx] = saved.file
+            }
+            hydrateDrafts(from: saved.file)
+            model.configFileDraftIsDirty = false
+            configSaveStatus = waypointString(
+                saved.syncedToInstallation ? "configuration.saved_and_synced" : "configuration.saved"
+            )
+            return true
+        } catch {
+            if activeProfile?.id == profile.id, selectedPackageID == mod.packageID {
                 configSaveError = error.localizedDescription
             }
+            return false
         }
     }
 
@@ -709,115 +678,5 @@ struct ConfigurationScreen: View {
             }
         }
         return result
-    }
-
-    private func groupedSections(from entries: [ProfileConfigFileEntry]) -> [ConfigFileSectionGroup] {
-        var order: [String] = []
-        var grouped: [String: [ProfileConfigFileEntry]] = [:]
-        for entry in deduplicatedEntries(from: entries) {
-            if grouped[entry.section] == nil {
-                order.append(entry.section)
-            }
-            grouped[entry.section, default: []].append(entry)
-        }
-        return order.map { ConfigFileSectionGroup(name: $0, entries: grouped[$0] ?? []) }
-    }
-
-    private func rangeHint(for entry: ProfileConfigFileEntry) -> String? {
-        guard entry.minValue != nil || entry.maxValue != nil else { return nil }
-        let formatBound: (Double) -> String = { value in
-            if let exact = Int64(exactly: value) {
-                return String(exact)
-            }
-            return value.formatted()
-        }
-        switch (entry.minValue, entry.maxValue) {
-        case let (min?, max?):
-            return waypointString("configuration.range_min_max", formatBound(min), formatBound(max))
-        case let (min?, nil):
-            return waypointString("configuration.range_min", formatBound(min))
-        case let (nil, max?):
-            return waypointString("configuration.range_max", formatBound(max))
-        case (nil, nil):
-            return nil
-        }
-    }
-}
-
-struct PersistedConfigurationDraftMetadata: Codable, Equatable, Sendable {
-    let schemaVersion: Int
-    let profileID: String
-    let packageID: String
-    let baselineRevision: UInt64
-    let baselineJSON: String
-    let hasOverride: Bool
-}
-
-actor ConfigurationDraftStore {
-    static let shared = ConfigurationDraftStore()
-
-    private let keyPrefix = "com.waypoint.manager.configuration-draft.v1"
-    private let maximumDraftBytes = 1_048_576
-    private let maximumMetadataBytes = 1_048_576 * 6 + 4_096
-
-    private var defaults: UserDefaults { .standard }
-
-    func load(profileID: String, packageID: String) -> (PersistedConfigurationDraftMetadata, String)? {
-        let keys = keys(profileID: profileID, packageID: packageID)
-        guard let metadataData = defaults.data(forKey: keys.metadata),
-              metadataData.count <= maximumMetadataBytes,
-              let metadata = try? JSONDecoder().decode(PersistedConfigurationDraftMetadata.self, from: metadataData),
-              metadata.schemaVersion == 1,
-              metadata.profileID == profileID,
-              metadata.packageID == packageID,
-              metadata.baselineJSON.utf8.count <= maximumDraftBytes,
-              let draft = defaults.string(forKey: keys.draft),
-              draft.utf8.count <= maximumDraftBytes,
-              draft != metadata.baselineJSON else {
-            return nil
-        }
-        return (metadata, draft)
-    }
-
-    func updateDraft(_ draft: String, metadata: PersistedConfigurationDraftMetadata) {
-        let keys = keys(profileID: metadata.profileID, packageID: metadata.packageID)
-        guard draft != metadata.baselineJSON, draft.utf8.count <= maximumDraftBytes else {
-            defaults.removeObject(forKey: keys.draft)
-            return
-        }
-        if !defaults.bool(forKey: keys.prepared) {
-            guard let data = try? JSONEncoder().encode(metadata), data.count <= maximumMetadataBytes else { return }
-            defaults.set(data, forKey: keys.metadata)
-            defaults.set(true, forKey: keys.prepared)
-        }
-        defaults.set(draft, forKey: keys.draft)
-    }
-
-    func clear(profileID: String, packageID: String) {
-        let keys = keys(profileID: profileID, packageID: packageID)
-        defaults.removeObject(forKey: keys.metadata)
-        defaults.removeObject(forKey: keys.draft)
-        defaults.removeObject(forKey: keys.prepared)
-    }
-
-    private func keys(profileID: String, packageID: String) -> (metadata: String, draft: String, prepared: String) {
-        let profileToken = Data(profileID.utf8).base64EncodedString()
-        let packageToken = Data(packageID.utf8).base64EncodedString()
-        let identity = "\(keyPrefix).\(profileToken).\(packageToken)"
-        return ("\(identity).metadata", "\(identity).text", "\(identity).prepared")
-    }
-}
-
-enum ConfigurationDraftRecovery {
-    static func load(profileID: String, packageID: String) async -> (PersistedConfigurationDraftMetadata, String)? {
-        await ConfigurationDraftStore.shared.load(profileID: profileID, packageID: packageID)
-    }
-
-    static func updateDraft(_ draft: String, metadata: PersistedConfigurationDraftMetadata) async {
-        await ConfigurationDraftStore.shared.updateDraft(draft, metadata: metadata)
-    }
-
-    static func clear(profileID: String, packageID: String) async {
-        await ConfigurationDraftStore.shared.clear(profileID: profileID, packageID: packageID)
     }
 }

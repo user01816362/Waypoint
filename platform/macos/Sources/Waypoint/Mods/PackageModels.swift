@@ -86,7 +86,15 @@ enum ProfileModUpdateReasonCode: String, Equatable, Sendable {
 struct ProfileModUpdateArtifact: Equatable, Sendable {
     let filename: String
     let sizeBytes: UInt64
-    let sha256: String
+    let sha256: String?
+    let checksumStatus: String
+
+    var displayIntegrity: String {
+        if let sha256, !sha256.isEmpty {
+            return sha256
+        }
+        return waypointString("catalog.checksum_verified_on_download")
+    }
 }
 
 struct ProfileModUpdateCandidate: Equatable, Sendable {
@@ -158,6 +166,21 @@ struct SetAllModsEnabledResult: Equatable, Sendable {
     let loadOrder: [String]
 }
 
+enum BulkModAction: String, Equatable, Sendable {
+    case enable
+    case disable
+    case remove
+}
+
+struct BulkProfileModsResult: Equatable, Sendable {
+    let revision: UInt64
+    let action: BulkModAction
+    let changedPackages: [String]
+    let affectedDependencies: [String]
+    let skipped: [String: String]
+    let loadOrder: [String]
+}
+
 struct ReorderModResult: Equatable, Sendable {
     let revision: UInt64
     let packageID: String
@@ -218,12 +241,33 @@ struct ProfileConfigFileEntry: Identifiable, Equatable, Sendable {
     }
 }
 
+enum ProfileConfigSource: String, Equatable, Sendable {
+    case package
+    case installation
+}
+
+struct ProfileConfigFolder: Identifiable, Equatable, Sendable {
+    var id: String { relativePath }
+    let relativePath: String
+    let path: String
+    let exists: Bool
+}
+
+struct OpenConfigFolderResult: Equatable, Sendable {
+    let installationID: String
+    let path: String
+    let relativePath: String
+    let exists: Bool
+}
+
 struct ProfileConfigFile: Identifiable, Equatable, Sendable {
     var id: String { relativePath }
     let relativePath: String
     let format: String
     let rawText: String
     let hasOverride: Bool
+    let configSource: ProfileConfigSource
+    let syncedWithInstallation: Bool?
     let entries: [ProfileConfigFileEntry]
 }
 
@@ -231,6 +275,7 @@ struct ProfileConfigFilesSnapshot: Equatable, Sendable {
     let profileID: String
     let revision: UInt64
     let packageID: String
+    let configFolders: [ProfileConfigFolder]
     let files: [ProfileConfigFile]
 }
 
@@ -238,6 +283,7 @@ struct ProfileConfigFileSaveResult: Equatable, Sendable {
     let profileID: String
     let revision: UInt64
     let packageID: String
+    let syncedToInstallation: Bool
     let file: ProfileConfigFile
 }
 
@@ -265,6 +311,16 @@ enum ProfileModMutationCommand: Sendable {
     case setPin(profileID: String, packageID: String, version: String?, revision: UInt64)
     case setIgnore(profileID: String, packageID: String, version: String?, revision: UInt64)
     case remove(profileID: String, packageID: String, revision: UInt64)
+
+    var profileID: String {
+        switch self {
+        case .setEnabled(let profileID, _, _, _),
+             .setPin(let profileID, _, _, _),
+             .setIgnore(let profileID, _, _, _),
+             .remove(let profileID, _, _):
+            return profileID
+        }
+    }
 }
 
 enum LocalPackageReviewTaskResult: Sendable {

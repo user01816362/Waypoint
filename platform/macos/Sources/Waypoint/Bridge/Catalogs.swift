@@ -10,14 +10,32 @@ extension CoreBridge {
         return try catalogs.map(Self.catalogSummary(from:))
     }
 
-    func addCustomCatalog(id: String, name: String, indexURL: String) throws -> CatalogSummary {
-        let result = try request([
+    func listCatalogPresets() throws -> [CatalogPresetSummary] {
+        let result = try request(["type": "list-catalog-presets"])
+        guard let payload = result as? [String: Any],
+              let presets = payload["presets"] as? [[String: Any]] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        return try presets.map(Self.catalogPresetSummary(from:))
+    }
+
+    func addCustomCatalog(
+        id: String,
+        name: String,
+        indexURL: String,
+        catalogFormat: CatalogFormat? = nil
+    ) throws -> CatalogSummary {
+        var command: [String: Any] = [
             "type": "add-custom-catalog",
             "id": id,
             "name": name,
             "index_url": indexURL,
             "confirmed": true,
-        ])
+        ]
+        if let catalogFormat {
+            command["catalog_format"] = catalogFormat.rawValue
+        }
+        let result = try request(command)
         guard let payload = result as? [String: Any],
               let catalog = payload["catalog"] else {
             throw CoreBridgeError.invalidResponse
@@ -75,14 +93,16 @@ extension CoreBridge {
     func searchCatalogs(
         query: String,
         sourceID: String?,
+        gameID: String? = nil,
         installedFilter: CatalogProfileFilter
     ) throws -> CatalogSearchPage {
         let sourceValue: Any = sourceID.map { $0 as Any } ?? NSNull()
+        let gameValue: Any = gameID.map { $0 as Any } ?? NSNull()
         let result = try request([
             "type": "search-catalogs",
             "query": query,
             "source_id": sourceValue,
-            "game_id": NSNull(),
+            "game_id": gameValue,
             "installed_filter": installedFilter.rawValue,
         ])
         return try Self.catalogSearchPage(from: result)

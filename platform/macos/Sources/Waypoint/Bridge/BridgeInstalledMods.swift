@@ -376,12 +376,25 @@ extension CoreBridge {
         guard let artifactValue = value as? [String: Any],
               let filename = artifactValue["filename"] as? String,
               !filename.isEmpty,
-              let sizeBytes = Self.nonnegativeUInt64(artifactValue["size_bytes"]),
-              let sha256 = artifactValue["sha256"] as? String,
-              Self.isSHA256(sha256) else {
+              let sizeBytes = Self.nonnegativeUInt64(artifactValue["size_bytes"]) else {
             throw CoreBridgeError.invalidResponse
         }
-        return ProfileModUpdateArtifact(filename: filename, sizeBytes: sizeBytes, sha256: sha256)
+        let sha256 = try Self.optionalString(artifactValue["sha256"] ?? NSNull())
+        if let sha256, !Self.isSHA256(sha256) {
+            throw CoreBridgeError.invalidResponse
+        }
+        let checksumStatus = artifactValue["checksum_status"] as? String
+            ?? (sha256 != nil ? "declared" : "computed-on-download")
+        guard ["declared", "computed-on-download"].contains(checksumStatus),
+              (sha256 != nil) == (checksumStatus == "declared") else {
+            throw CoreBridgeError.invalidResponse
+        }
+        return ProfileModUpdateArtifact(
+            filename: filename,
+            sizeBytes: sizeBytes,
+            sha256: sha256,
+            checksumStatus: checksumStatus
+        )
     }
 
     private static func profileModUpdateCandidate(
@@ -460,7 +473,7 @@ extension CoreBridge {
                   dependencyCount != nil,
                   let artifact,
                   artifact.sizeBytes > 0,
-                  Self.isSHA256(artifact.sha256),
+                  artifact.sha256.map(Self.isSHA256) ?? (artifact.checksumStatus == "computed-on-download"),
                   planSHA256 != nil else {
                 throw CoreBridgeError.invalidResponse
             }

@@ -277,6 +277,10 @@ private struct GameInstallationCard: View {
                         Button(waypointString("library.details"), systemImage: "info.circle") {
                             showingDetails = true
                         }
+                        Button(waypointString("library.launch_options_action"), systemImage: "terminal") {
+                            model.openLaunchOptions(for: installation)
+                        }
+                        .disabled(!installation.present)
                         Button(waypointString("library.reveal"), systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([location])
                         }

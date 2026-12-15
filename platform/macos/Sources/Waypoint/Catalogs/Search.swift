@@ -4,6 +4,9 @@ struct CatalogSearchPanel: View {
     @Binding var query: String
     @Binding var sourceFilterID: String
     @Binding var installedFilter: CatalogProfileFilter
+    @Binding var gameScope: CatalogGameScope
+    let canScopeToActiveGame: Bool
+    let activeGameName: String?
     let catalogs: [CatalogFilterOption]
     let results: [CatalogSearchHit]
     let hasSearched: Bool
@@ -21,14 +24,22 @@ struct CatalogSearchPanel: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField(waypointString("catalog.search_placeholder"), text: $query)
+                    .textFieldStyle(.roundedBorder)
                     .disabled(isLoading)
                     .onSubmit(onSearch)
                     .accessibilityLabel(waypointString("catalog.search_placeholder"))
                 ViewThatFits(in: .horizontal) {
-                    searchFilters
-                    VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center, spacing: 10) {
+                        gameScopePicker
                         sourcePicker
                         installedPicker
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        gameScopePicker
+                        HStack(spacing: 10) {
+                            sourcePicker
+                            installedPicker
+                        }
                     }
                 }
                 HStack {
@@ -37,6 +48,7 @@ struct CatalogSearchPanel: View {
                         .disabled(isLoading || isMutationRunning)
                     if isLoading {
                         ProgressView(waypointString("catalog.searching"))
+                            .controlSize(.small)
                     }
                     Spacer(minLength: 0)
                 }
@@ -55,14 +67,7 @@ struct CatalogSearchPanel: View {
                 } else {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(results) { hit in
-                            CatalogPackageResultCard(
-                                name: hit.package.name,
-                                author: hit.package.author,
-                                description: hit.package.description,
-                                catalogName: hit.catalogName,
-                                origin: hit.origin,
-                                freshness: hit.freshness
-                            ) {
+                            CatalogPackageResultCard(hit: hit) {
                                 onSelectPackage(hit)
                             }
                         }
@@ -73,11 +78,22 @@ struct CatalogSearchPanel: View {
         }
     }
 
-    private var searchFilters: some View {
-        HStack(alignment: .center, spacing: 10) {
-            sourcePicker
-            installedPicker
+    private var gameScopePicker: some View {
+        Picker(waypointString("catalog.game_scope_filter"), selection: $gameScope) {
+            Text(waypointString("catalog.scope_active_game")).tag(CatalogGameScope.activeGame)
+            Text(waypointString("catalog.scope_all_games")).tag(CatalogGameScope.allGames)
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .disabled(!canScopeToActiveGame || isLoading || isMutationRunning)
+        .onChange(of: gameScope) { _, _ in onSearch() }
+        .accessibilityLabel(waypointString("catalog.game_scope_filter"))
+        .help(
+            canScopeToActiveGame
+                ? waypointString("catalog.scope_active_game_help", activeGameName ?? "")
+                : waypointString("catalog.scope_active_game_unavailable_help")
+        )
     }
 
     private var sourcePicker: some View {
@@ -105,33 +121,86 @@ struct CatalogSearchPanel: View {
 }
 
 private struct CatalogPackageResultCard: View {
-    let name: String
-    let author: String
-    let description: String
-    let catalogName: String
-    let origin: String
-    let freshness: String
+    let hit: CatalogSearchHit
     let onSelect: () -> Void
 
     var body: some View {
         GroupBox {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(name).font(.headline)
-                Text(waypointString("catalog.package_by_author", author))
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(hit.package.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    if let latestVersion = hit.package.latestVersion, !latestVersion.isEmpty {
+                        Text(verbatim: "v\(latestVersion)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    if hit.package.isDeprecated {
+                        Text(waypointString("catalog.deprecated_badge"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background {
+                                Capsule().fill(Color.orange.opacity(0.16))
+                            }
+                    }
+                    Spacer(minLength: 4)
+                    if let downloads = hit.package.downloads {
+                        Label(downloads.formatted(.number.notation(.compactName)), systemImage: "arrow.down.circle")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(hit.format.displayName)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(hit.format == .thunderstoreV1 ? Color.accentColor : Color.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background {
+                            Capsule().fill(
+                                (hit.format == .thunderstoreV1 ? Color.accentColor : Color.secondary).opacity(0.14)
+                            )
+                        }
+                }
+
+                Text(waypointString("catalog.package_by_author", hit.package.author))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text(description)
+
+                Text(hit.package.description)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
-                HStack {
-                    Text(waypointString("catalog.package_source", catalogName))
-                    Text(catalogOriginLabel(origin))
-                    Text(catalogFreshnessLabel(freshness))
+
+                if !hit.package.categories.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(Array(hit.package.categories.prefix(4)), id: \.self) { category in
+                            Text(category)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background {
+                                    Capsule().fill(.separator.opacity(0.2))
+                                }
+                        }
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Text(waypointString("catalog.package_source", hit.catalogName))
+                    Text(verbatim: "·")
+                    Text(catalogOriginLabel(hit.origin))
+                    Text(verbatim: "·")
+                    Text(catalogFreshnessLabel(hit.freshness))
+                    Spacer(minLength: 4)
+                    Button(waypointString("catalog.package_details"), systemImage: "chevron.right", action: onSelect)
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                Button(waypointString("catalog.package_details"), systemImage: "chevron.right", action: onSelect)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -140,13 +209,29 @@ private struct CatalogPackageResultCard: View {
 
 struct AddCatalogSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var catalogID = ""
-    @State private var catalogName = ""
-    @State private var indexURL = ""
+    @State private var catalogID: String
+    @State private var catalogName: String
+    @State private var indexURL: String
+    @State private var selectedFormat: CatalogFormat
+    @State private var useExplicitFormat: Bool
     @State private var validationError: String?
     @State private var showingConfirmation = false
     let isWorking: Bool
-    let onAdd: (String, String, String) -> Void
+    let onAdd: (String, String, String, CatalogFormat?) -> Void
+
+    init(
+        preset: CatalogPresetSummary? = nil,
+        isWorking: Bool,
+        onAdd: @escaping (String, String, String, CatalogFormat?) -> Void
+    ) {
+        _catalogID = State(initialValue: preset?.id ?? "")
+        _catalogName = State(initialValue: preset?.name ?? "")
+        _indexURL = State(initialValue: preset?.indexURL ?? "")
+        _selectedFormat = State(initialValue: preset?.catalogFormat ?? .waypointV1)
+        _useExplicitFormat = State(initialValue: preset != nil)
+        self.isWorking = isWorking
+        self.onAdd = onAdd
+    }
 
     private var canReview: Bool {
         !catalogID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -174,6 +259,21 @@ struct AddCatalogSheet: View {
                     .accessibilityLabel(waypointString("catalog.source_name"))
                 TextField(waypointString("catalog.index_url"), text: $indexURL)
                     .accessibilityLabel(waypointString("catalog.index_url"))
+                Picker(waypointString("catalog.format_label"), selection: Binding(
+                    get: { useExplicitFormat ? selectedFormat.rawValue : "auto" },
+                    set: { value in
+                        if let parsed = CatalogFormat(rawValue: value) {
+                            selectedFormat = parsed
+                            useExplicitFormat = true
+                        } else {
+                            useExplicitFormat = false
+                        }
+                    }
+                )) {
+                    Text(waypointString("catalog.format_auto")).tag("auto")
+                    Text(CatalogFormat.waypointV1.displayName).tag(CatalogFormat.waypointV1.rawValue)
+                    Text(CatalogFormat.thunderstoreV1.displayName).tag(CatalogFormat.thunderstoreV1.rawValue)
+                }
             }
             if let validationError {
                 Label(validationError, systemImage: "exclamationmark.triangle")
@@ -182,6 +282,7 @@ struct AddCatalogSheet: View {
             }
             HStack {
                 Button(waypointString("action.cancel")) { dismiss() }
+                    .buttonStyle(.glass)
                 Spacer()
                 Button(waypointString("catalog.review_add"), systemImage: "plus") {
                     guard canReview else {
@@ -196,7 +297,7 @@ struct AddCatalogSheet: View {
             }
         }
         .padding(22)
-        .frame(minWidth: 460, minHeight: 360)
+        .frame(minWidth: 480, minHeight: 380)
         .confirmationDialog(
             waypointString("catalog.add_confirmation_title", catalogName.trimmingCharacters(in: .whitespacesAndNewlines)),
             isPresented: $showingConfirmation,
@@ -206,7 +307,8 @@ struct AddCatalogSheet: View {
                 onAdd(
                     catalogID.trimmingCharacters(in: .whitespacesAndNewlines),
                     catalogName.trimmingCharacters(in: .whitespacesAndNewlines),
-                    indexURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                    indexURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                    useExplicitFormat ? selectedFormat : nil
                 )
                 dismiss()
             }

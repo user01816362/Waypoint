@@ -182,6 +182,7 @@ extension ShellModel {
 
     func finishGameLibraryTask(_ result: GameLibraryTaskResult, silent: Bool = false) {
         let previousProfileTarget = selectedProfileTarget
+        let previousActiveGameID = selectedInstallation?.gameID
         switch result {
         case .loaded(let installations, let metadata):
             refreshInstallationIcons(for: installations)
@@ -234,5 +235,19 @@ extension ShellModel {
         if previousProfileTarget != selectedProfileTarget {
             loadProfileModsIfNeeded(force: true)
         }
+        let currentActiveGameID = selectedInstallation?.gameID
+        if previousActiveGameID != currentActiveGameID {
+            if currentActiveGameID?.isEmpty != false {
+                if catalogGameScope == .activeGame {
+                    catalogGameScope = .allGames
+                    if catalogHasSearched {
+                        searchCatalogPackages()
+                    }
+                }
+            } else if catalogGameScope == .activeGame && catalogHasSearched {
+                searchCatalogPackages()
+            }
+        }
+        refreshDeploymentStatus()
     }
 }

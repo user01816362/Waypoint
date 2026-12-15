@@ -1,5 +1,12 @@
 import SwiftUI
 
+private enum PresetScopeFilter: String, CaseIterable, Identifiable {
+    case activeGame
+    case allGames
+
+    var id: String { rawValue }
+}
+
 private struct PendingScopeChange {
     let profile: ProfileSummary
     let target: ProfileTarget
@@ -8,6 +15,7 @@ private struct PendingScopeChange {
 struct ProfilesScreen: View {
     @Bindable var model: ShellModel
     @State private var searchQuery = ""
+    @State private var scopeFilter: PresetScopeFilter = .activeGame
     @State private var bundleProfile: ProfileSummary?
     @State private var pendingScopeChange: PendingScopeChange?
     @State private var showingShareCodeImport = false
@@ -19,10 +27,23 @@ struct ProfilesScreen: View {
     let onDelete: (ProfileSummary) -> Void
     let onSync: (ProfileSummary) -> Void
 
+    private var hasSelectedGame: Bool {
+        model.selectedInstallation != nil
+    }
+
+    private var effectiveScopeFilter: PresetScopeFilter {
+        hasSelectedGame ? scopeFilter : .allGames
+    }
+
     private var filteredProfiles: [ProfileSummary] {
+        var result = model.profiles
+        if effectiveScopeFilter == .activeGame {
+            let target = model.selectedProfileTarget
+            result = result.filter { $0.target == target }
+        }
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return model.profiles }
-        return model.profiles.filter { $0.name.localizedStandardContains(query) }
+        guard !query.isEmpty else { return result }
+        return result.filter { $0.name.localizedStandardContains(query) }
     }
 
     private var isImportBusy: Bool {
@@ -89,15 +110,39 @@ struct ProfilesScreen: View {
                     Text(waypointString("profile.empty_description"))
                 }
             } else {
-                TextField(waypointString("profile.search"), text: $searchQuery)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel(waypointString("profile.search"))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        TextField(waypointString("profile.search"), text: $searchQuery)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityLabel(waypointString("profile.search"))
+                        presetScopePicker
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        TextField(waypointString("profile.search"), text: $searchQuery)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityLabel(waypointString("profile.search"))
+                        presetScopePicker
+                    }
+                }
 
                 if filteredProfiles.isEmpty {
-                    ContentUnavailableView {
-                        Label(waypointString("profile.search_empty"), systemImage: "magnifyingglass")
-                    } description: {
-                        Text(waypointString("profile.search_empty_description"))
+                    if effectiveScopeFilter == .activeGame && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        ContentUnavailableView {
+                            Label(waypointString("profile.scope_filter_empty"), systemImage: "person.2")
+                        } description: {
+                            Text(waypointString("profile.scope_filter_empty_description"))
+                        } actions: {
+                            Button(waypointString("profile.show_all_games")) {
+                                scopeFilter = .allGames
+                            }
+                            .buttonStyle(.glass)
+                        }
+                    } else {
+                        ContentUnavailableView {
+                            Label(waypointString("profile.search_empty"), systemImage: "magnifyingglass")
+                        } description: {
+                            Text(waypointString("profile.search_empty_description"))
+                        }
                     }
                 } else {
                     LazyVStack(spacing: 8) {
@@ -197,6 +242,18 @@ struct ProfilesScreen: View {
                 change.profile.name
             ))
         }
+    }
+
+    private var presetScopePicker: some View {
+        Picker(waypointString("profile.scope_filter_label"), selection: $scopeFilter) {
+            Text(waypointString("catalog.scope_active_game")).tag(PresetScopeFilter.activeGame)
+            Text(waypointString("catalog.scope_all_games")).tag(PresetScopeFilter.allGames)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .disabled(!hasSelectedGame)
+        .accessibilityLabel(waypointString("profile.scope_filter_label"))
     }
 }
 

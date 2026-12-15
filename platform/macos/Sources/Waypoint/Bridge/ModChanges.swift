@@ -112,6 +112,45 @@ extension CoreBridge {
         )
     }
 
+    func bulkProfileMods(
+        profileID: String,
+        action: BulkModAction,
+        packageIDs: [String],
+        expectedRevision: UInt64,
+        cascade: Bool,
+        confirmed: Bool
+    ) throws -> BulkProfileModsResult {
+        let result = try request([
+            "type": "bulk-profile-mods",
+            "profile_id": profileID,
+            "action": action.rawValue,
+            "package_ids": packageIDs,
+            "expected_revision": expectedRevision,
+            "cascade": cascade,
+            "confirmed": confirmed,
+        ])
+        guard let payload = result as? [String: Any],
+              payload["profile_id"] as? String == profileID,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
+              let actionRaw = payload["action"] as? String,
+              let resolvedAction = BulkModAction(rawValue: actionRaw),
+              resolvedAction == action,
+              let changedPackages = payload["changed_packages"] as? [String],
+              let affectedDependencies = payload["affected_dependencies"] as? [String],
+              let loadOrder = payload["load_order"] as? [String] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let skipped = payload["skipped"] as? [String: String] ?? [:]
+        return BulkProfileModsResult(
+            revision: revision,
+            action: resolvedAction,
+            changedPackages: changedPackages,
+            affectedDependencies: affectedDependencies,
+            skipped: skipped,
+            loadOrder: loadOrder
+        )
+    }
+
     func reorderProfileMod(
         profileID: String,
         packageID: String,
@@ -141,12 +180,14 @@ extension CoreBridge {
 
     func listProfileConfigFiles(
         profileID: String,
-        packageID: String
+        packageID: String,
+        includeInstallationConfigs: Bool = true
     ) throws -> ProfileConfigFilesSnapshot {
         let result = try request([
             "type": "list-profile-config-files",
             "profile_id": profileID,
             "package_id": packageID,
+            "include_installation_configs": includeInstallationConfigs,
         ])
         guard let payload = result as? [String: Any],
               payload["profile_id"] as? String == profileID,
@@ -155,11 +196,21 @@ extension CoreBridge {
               let rawFiles = payload["files"] as? [[String: Any]] else {
             throw CoreBridgeError.invalidResponse
         }
+        let rawFolders = payload["config_folders"] as? [[String: Any]] ?? []
+        let configFolders: [ProfileConfigFolder] = try rawFolders.map { row in
+            guard let relativePath = row["relative_path"] as? String,
+                  let path = row["path"] as? String,
+                  let exists = row["exists"] as? Bool else {
+                throw CoreBridgeError.invalidResponse
+            }
+            return ProfileConfigFolder(relativePath: relativePath, path: path, exists: exists)
+        }
         let files = try rawFiles.map(Self.parseProfileConfigFile(from:))
         return ProfileConfigFilesSnapshot(
             profileID: profileID,
             revision: revision,
             packageID: packageID,
+            configFolders: configFolders,
             files: files
         )
     }
@@ -170,7 +221,8 @@ extension CoreBridge {
         relativePath: String,
         edits: [String: String],
         rawText: String?,
-        expectedRevision: UInt64
+        expectedRevision: UInt64,
+        syncToInstallation: Bool = false
     ) throws -> ProfileConfigFileSaveResult {
         var command: [String: Any] = [
             "type": "save-profile-config-file",
@@ -179,6 +231,7 @@ extension CoreBridge {
             "relative_path": relativePath,
             "edits": edits,
             "expected_revision": expectedRevision,
+            "sync_to_installation": syncToInstallation,
         ]
         if let rawText {
             command["raw_text"] = rawText
@@ -211,6 +264,27 @@ extension CoreBridge {
         )
     }
 
+    func openConfigFolder(installationID: String) throws -> OpenConfigFolderResult {
+        let result = try request([
+            "type": "open-config-folder",
+            "installation_id": installationID,
+        ])
+        guard let payload = result as? [String: Any],
+              payload["installation_id"] as? String == installationID,
+              let path = payload["path"] as? String,
+              !path.isEmpty,
+              let relativePath = payload["relative_path"] as? String,
+              let exists = payload["exists"] as? Bool else {
+            throw CoreBridgeError.invalidResponse
+        }
+        return OpenConfigFolderResult(
+            installationID: installationID,
+            path: path,
+            relativePath: relativePath,
+            exists: exists
+        )
+    }
+
     private static func parseProfileConfigFileSaveResult(
         from value: Any,
         expectedProfileID: String,
@@ -223,11 +297,13 @@ extension CoreBridge {
               let rawFile = payload["file"] as? [String: Any] else {
             throw CoreBridgeError.invalidResponse
         }
+        let syncedToInstallation = payload["synced_to_installation"] as? Bool ?? false
         let file = try Self.parseProfileConfigFile(from: rawFile)
         return ProfileConfigFileSaveResult(
             profileID: expectedProfileID,
             revision: revision,
             packageID: expectedPackageID,
+            syncedToInstallation: syncedToInstallation,
             file: file
         )
     }
@@ -240,6 +316,22 @@ extension CoreBridge {
               let hasOverride = row["has_override"] as? Bool,
               let rawEntries = row["entries"] as? [[String: Any]] else {
             throw CoreBridgeError.invalidResponse
+        }
+        let sourceRaw = row["config_source"] as? String ?? "package"
+        guard let configSource = ProfileConfigSource(rawValue: sourceRaw) else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let syncedWithInstallation: Bool?
+        if let rawSynced = row["synced_with_installation"] {
+            if rawSynced is NSNull {
+                syncedWithInstallation = nil
+            } else if let boolValue = rawSynced as? Bool {
+                syncedWithInstallation = boolValue
+            } else {
+                throw CoreBridgeError.invalidResponse
+            }
+        } else {
+            syncedWithInstallation = nil
         }
         let entries = try rawEntries.map { entry -> ProfileConfigFileEntry in
             guard let section = entry["section"] as? String,
@@ -271,6 +363,8 @@ extension CoreBridge {
             format: format,
             rawText: rawText,
             hasOverride: hasOverride,
+            configSource: configSource,
+            syncedWithInstallation: syncedWithInstallation,
             entries: entries
         )
     }
@@ -374,7 +468,7 @@ extension CoreBridge {
               payload["package_id"] as? String == packageID,
               revisionMatches,
               let hasConfigurationOverride = payload["has_config_override"] as? Bool,
-              hasConfigurationOverride == (configurationJSON != nil) else {
+              configurationJSON != nil || !hasConfigurationOverride else {
             throw CoreBridgeError.invalidResponse
         }
     }

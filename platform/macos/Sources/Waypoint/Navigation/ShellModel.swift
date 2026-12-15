@@ -84,11 +84,11 @@ final class ShellModel {
     }
 
     var downloads: [Download] = []
-
     var archiveBusy = false
 
     let bridge: CoreBridge?
 
+    // Settings state
     var didLoadSavedSettings = false
     var savedDownloadUpdates = false
     var savedAppearance: AppearancePreference = .system
@@ -101,8 +101,15 @@ final class ShellModel {
     var appearanceSaveWorkerTask: Task<Void, Never>?
     var settingsSaveInFlight = false
     var settingsSaveTask: Task<Bool, Never>?
+    var appearance: AppearancePreference = .system
+    var updateChannel = "stable"
+    var locale = "system"
+    var checkForUpdates = true
+    var downloadUpdates = false
+    var shortcuts: [String: ShortcutPreference] = [:]
+    var selectedSettingsTab: SettingsTab = .general
 
-    var profiles: [ProfileSummary] = []
+    // Library, launch options, and deployment state
     var gameInstallations: [GameInstallation] = []
     var installationMetadata: [String: CachedInstallationMetadata] = [:]
     var installationIcons: [String: NSImage] = [:]
@@ -111,24 +118,35 @@ final class ShellModel {
     var gameLibraryIsOperating = false
     var gameLibraryStatusMessage = ""
     var gameLibraryErrorMessage: String?
-    var importReview: ProfileImportReview?
-    var historyReview: [ProfileHistoryRecord] = []
-    var appearance: AppearancePreference = .system
-    var updateChannel = "stable"
-    var locale = "system"
-    var checkForUpdates = true
-    var downloadUpdates = false
-    var shortcuts: [String: ShortcutPreference] = [:]
-    var statusMessage = ""
     var runtimeVerifiedCellCount = 0
     var moddedLaunchAvailable = false
-    var diagnosticPreview: String?
-    var recentActivity: [ActivityEntry] = []
-    var packageRecoveryOperations: [PackageRecoveryOperation] = []
-    var packageRecoveryIsLoading = false
-    var packageRecoveryIsRunning = false
-    var packageRecoveryStatusMessage = ""
-    var packageRecoveryErrorMessage: String?
+
+    var deploymentStatus: DeploymentStatus?
+    var deploymentStatusRequestID: UUID?
+    var deploymentStatusIsLoading = false
+    var deploymentOperationIsRunning = false
+    var deploymentStatusMessage = ""
+    var deploymentErrorMessage: String?
+    var deploymentPreview: DeploymentPreview?
+    var deploymentVerification: DeploymentVerificationResult?
+
+    var launchOptionsInstallation: GameInstallation?
+    var launchPlan: LaunchPlan?
+    var launchPlanIsLoading = false
+    var launchOptionsIsSaving = false
+    var launchOptionsStatusMessage = ""
+    var launchOptionsErrorMessage: String?
+
+    // Profiles and sync state
+    var profiles: [ProfileSummary] = []
+    var importReview: ProfileImportReview?
+    var historyReview: [ProfileHistoryRecord] = []
+    var profileFolderSyncStatus = ""
+    var profileFolderSyncIsRunning = false
+    var profileFolderSyncFolderPath = ""
+    var profileFolderSyncReview: ProfileFolderSyncReview?
+
+    // Installed mods, health, updates, and local import state
     var profileMods: [ProfileModSummary] = []
     var profileLoadOrder: [String] = []
     var profileFileConflicts: [ProfileFileConflict] = []
@@ -137,7 +155,6 @@ final class ShellModel {
     var profileHealthRequestID: UUID?
     var pendingCascadeToggle: ModTogglePreview?
     var selectedConfigurationPackageID: String?
-    var selectedSettingsTab: SettingsTab = .general
     var profileModsProfileID: String?
     var profileModsRevision: UInt64?
     var profileModsIsLoading = false
@@ -153,25 +170,42 @@ final class ShellModel {
     var profileUpdateErrorMessage: String?
     var profileUpdateCurrentPackageID: String?
     var profileUpdateProfileID: String?
-    var configFileDraftIsDirty = false
-    var jsonConfigurationDraftIsDirty = false
-
-    var configurationDraftIsDirty: Bool {
-        configFileDraftIsDirty || jsonConfigurationDraftIsDirty
-    }
     var profileModsStatusMessage = ""
     var profileModsErrorMessage: String?
     var profileModsOperationErrorMessage: String?
+    var profileModsLoadRequestID: UUID?
+    var profileModsLoadProfileID: String?
+
     var localPackageReview: LocalPackageReview?
     var activeLocalPackageFileAccess: SecurityScopedFileAccess?
     var localPackageReviewIsRunning = false
     var localPackageImportIsRunning = false
     var localPackageStatusMessage = ""
     var localPackageErrorMessage: String?
-    var profileFolderSyncStatus = ""
-    var profileFolderSyncIsRunning = false
-    var profileFolderSyncFolderPath = ""
-    var profileFolderSyncReview: ProfileFolderSyncReview?
+
+    // Configuration unsaved-draft guard state
+    var configFileDraftIsDirty = false
+    var jsonConfigurationDraftIsDirty = false
+    var pendingNavigationRequest: DesktopSection?
+    var pendingSettingsTabAfterNavigation: SettingsTab?
+    @ObservationIgnored var pendingSaveConfigFileHandler: (@MainActor () async -> Bool)?
+    @ObservationIgnored var pendingDiscardConfigFileHandler: (@MainActor () -> Void)?
+    @ObservationIgnored var pendingDiscardJSONDraftHandler: (@MainActor () -> Void)?
+
+    var configurationDraftIsDirty: Bool {
+        configFileDraftIsDirty || jsonConfigurationDraftIsDirty
+    }
+
+    // Activity, diagnostics, package recovery, staged updates, and storage cleanup state
+    var statusMessage = ""
+    var diagnosticPreview: String?
+    var recentActivity: [ActivityEntry] = []
+    var packageRecoveryOperations: [PackageRecoveryOperation] = []
+    var packageRecoveryIsLoading = false
+    var packageRecoveryIsRunning = false
+    var packageRecoveryStatusMessage = ""
+    var packageRecoveryErrorMessage: String?
+
     var appUpdateCheckInProgress = false
     var appUpdateStageInProgress = false
     var appUpdateStatusMessage = ""
@@ -179,11 +213,27 @@ final class ShellModel {
     var availableAppUpdate: AvailableAppUpdate?
     var appUpdateFoundByManualCheck = false
     var stagedAppUpdate: StagedAppUpdate?
+    var stagedUpdateTags: [String] = []
+    var stagedUpdatesIsLoading = false
+    var stagedUpdateRecoveryInProgress = false
+    var stagedUpdateRecoveryMessage = ""
+    var stagedUpdateRecoveryError: String?
+
+    var unusedPackagesSnapshot: UnusedPackagesSnapshot?
+    var unusedPackagesIsLoading = false
+    var unusedPackagesIsPruning = false
+    var includeHistoryRetainedUnused = false
+    var storageCleanupStatusMessage = ""
+    var storageCleanupErrorMessage: String?
+
+    // Catalogs state
     var catalogs: [CatalogSummary] = []
+    var catalogPresets: [CatalogPresetSummary] = []
     var enabledCatalogOptions: [CatalogFilterOption] = []
     var catalogSearchQuery = ""
     var catalogSourceFilterID = ""
     var catalogInstalledFilter: CatalogProfileFilter = .all
+    var catalogGameScope: CatalogGameScope = .allGames
     var catalogSearchResults: [CatalogSearchHit] = []
     var catalogHasSearched = false
     var catalogSearchHasError = false
@@ -202,147 +252,11 @@ final class ShellModel {
     var catalogPackageDownloadErrorMessage: String?
     var catalogPackageInstallReview: CatalogPackageInstallReview?
     var didLoadCatalogs = false
-    var profileModsLoadRequestID: UUID?
-    var profileModsLoadProfileID: String?
-
-    var selectedInstallation: GameInstallation? {
-        gameInstallations.first { $0.isSelected && $0.present }
-    }
-
-    var isSelectedInstallationRunning: Bool {
-        guard let installation = selectedInstallation else { return false }
-        let path = cachedMetadata(for: installation)?.standardizedPath ?? standardizedPath(for: installation.path)
-        return runningBundles.contains(path)
-    }
-
-    var isSelectedInstallationOpening: Bool {
-        guard let installation = selectedInstallation else { return false }
-        let path = cachedMetadata(for: installation)?.standardizedPath ?? standardizedPath(for: installation.path)
-        return openingBundles.contains(path)
-    }
-
-    var canPlaySelectedInstallation: Bool {
-        guard let installation = selectedInstallation, installation.present else { return false }
-        if cachedMetadata(for: installation)?.canLaunchLocalApp == true {
-            return true
-        }
-        return installation.standardLaunchAvailable
-    }
-
-    func playSelectedInstallation() {
-        guard let installation = selectedInstallation, installation.present else { return }
-        if cachedMetadata(for: installation)?.canLaunchLocalApp == true {
-            openLocalGame(installation)
-        } else if installation.standardLaunchAvailable {
-            selectAndLaunchStandardGame(installation)
-        }
-    }
-
-    var activeProfile: ProfileSummary? {
-        let target = selectedProfileTarget
-        return profiles.first { $0.isActive && $0.target == target }
-    }
-
-    var selectedProfileTarget: ProfileTarget {
-        guard let installation = selectedInstallation else { return .unassigned }
-        return profileTarget(for: installation)
-    }
-
-    var shouldPollDownloads: Bool {
-        appUpdateStageInProgress
-            || catalogPackageDownloadIsRunning
-            || profileUpdateIsRunning
-            || !downloads.isEmpty
-    }
 
     subscript(navigationShortcutKey action: String) -> String {
         get { shortcuts[action]?.key ?? "" }
         set { setNavigationShortcut(action, key: newValue) }
     }
-
-    func standardizedPath(for path: String) -> String {
-        URL(fileURLWithPath: path).standardizedFileURL.path
-    }
-
-    func installationIcon(for installation: GameInstallation) -> NSImage? {
-        installationIcons[installation.id]
-    }
-
-    func cachedMetadata(for installation: GameInstallation) -> CachedInstallationMetadata? {
-        installationMetadata[installation.id]
-    }
-
-    func refreshInstallationIcons(for installations: [GameInstallation]) {
-        let currentIDs = Set(installations.map(\.id))
-        var nextIcons = installationIcons.filter { currentIDs.contains($0.key) }
-        for installation in installations {
-            let path = installation.path
-            let existing = nextIcons[installation.id]
-            let previousPath = installationMetadata[installation.id]?.standardizedPath
-            let newPath = standardizedPath(for: path)
-            if existing == nil || previousPath != newPath {
-                nextIcons[installation.id] = NSWorkspace.shared.icon(forFile: path)
-            }
-        }
-        installationIcons = nextIcons
-    }
-
-    func profileTarget(for installation: GameInstallation) -> ProfileTarget {
-        if installation.identityStatus == "game-validated",
-           let gameID = installation.gameID,
-           !gameID.isEmpty {
-            return .game(gameID)
-        }
-        return .installation(installation.id)
-    }
-
-    func profileScopeLabel(_ target: ProfileTarget, displayName: String? = nil) -> String {
-        switch target {
-        case .unassigned:
-            return waypointString("profile.scope_unassigned")
-        case .installation(let id):
-            let name = displayName
-                ?? gameInstallations.first(where: { $0.id == id })?.displayName
-                ?? id
-            return waypointString("profile.scope_installation_named", name)
-        case .game(let id):
-            return waypointString("profile.scope_game_named", displayName ?? id)
-        }
-    }
-
-    var availableProfileModUpdates: [ProfileModSummary] {
-        guard profileModsProfileID == activeProfile?.id else { return [] }
-        return profileMods.filter { $0.updateCandidate?.status == .available }
-    }
-
-    var canStartProfileModUpdates: Bool {
-        guard let profile = activeProfile,
-              profileModsProfileID == profile.id,
-              profileModsRevision == profile.revision,
-              !profileModsIsLoading,
-              profileModsErrorMessage == nil,
-              !profileModMutationIsRunning,
-              pendingModToggleIDs.isEmpty,
-              !profileUpdatePreviewIsRunning,
-              !profileUpdateIsRunning,
-              profileModUpdateReview == nil,
-              !catalogPackageDownloadIsRunning,
-              !localPackageImportIsRunning,
-              !profileFolderSyncIsRunning else {
-            return false
-        }
-        return true
-    }
-
-    var appUpdateStatusSymbol: String {
-        if appUpdateErrorMessage != nil { return "exclamationmark.triangle" }
-        if appUpdateCheckInProgress || appUpdateStageInProgress { return "arrow.triangle.2.circlepath" }
-        if stagedAppUpdate != nil { return "checkmark.shield" }
-        if availableAppUpdate != nil { return "arrow.down.app" }
-        return "checkmark.circle"
-    }
-
-    var automaticUpdateStagingEnabled: Bool { savedDownloadUpdates }
 
     init(checkAtStartup: Bool = true) {
         do {
@@ -351,6 +265,7 @@ final class ShellModel {
                 guard let self else { return }
                 self.refreshGameInstallations(silent: true)
                 self.refreshPackageRecovery()
+                self.refreshStagedUpdates()
                 await self.refreshAsync(loadProfileMods: true)
                 if checkAtStartup && self.didLoadSavedSettings && self.checkForUpdates {
                     self.checkAppUpdate(saveCurrentSettings: false, allowAutomaticStaging: true)
@@ -388,6 +303,7 @@ final class ShellModel {
             if let loadedProfiles {
                 profiles = loadedProfiles
                 loadProfileModsIfNeeded()
+                refreshDeploymentStatus()
             }
         case .failure(let error):
             reportLocalPackageError(error.localizedDescription)
@@ -524,67 +440,5 @@ final class ShellModel {
         case .failure(let error):
             statusMessage = error.localizedDescription
         }
-    }
-
-    nonisolated static func parseProfiles(from rows: [[String: Any]]) -> [ProfileSummary] {
-        rows.compactMap { row in
-            guard let id = row["id"] as? String,
-                  let name = row["name"] as? String,
-                  let target = ProfileTarget(jsonValue: row["target"]) else { return nil }
-            return ProfileSummary(
-                id: id,
-                name: name,
-                target: target,
-                targetDisplayName: row["target_display_name"] as? String,
-                revision: CoreBridge.nonnegativeUInt64(row["revision"]) ?? 0,
-                installedCount: CoreBridge.nonnegativeInt(row["installed_package_count"]) ?? 0,
-                enabledCount: CoreBridge.nonnegativeInt(row["enabled_package_count"]) ?? 0,
-                isActive: row["is_active"] as? Bool ?? false
-            )
-        }
-    }
-
-    nonisolated static func parseActivityEntries(from rows: [[String: Any]]) -> [ActivityEntry] {
-        var counts: [String: Int] = [:]
-        var chronological: [ActivityEntry] = []
-        chronological.reserveCapacity(rows.count)
-        for row in rows.reversed() {
-            guard let timestamp = CoreBridge.nonnegativeUInt64(row["timestamp_unix_millis"]),
-                  let code = row["code"] as? String,
-                  let component = row["component"] as? String,
-                  let level = row["level"] as? String else { continue }
-            let baseKey = "\(timestamp)-\(component)-\(code)-\(level)"
-            let occurrence = counts[baseKey, default: 0]
-            counts[baseKey] = occurrence + 1
-            chronological.append(ActivityEntry(
-                id: "\(baseKey)-\(occurrence)",
-                timestampUnixMillis: timestamp,
-                code: code,
-                component: component,
-                level: level
-            ))
-        }
-        return chronological.reversed()
-    }
-
-    nonisolated static func parseDownloads(from result: [String: Any]) -> [Download]? {
-        guard let rows = result["downloads"] as? [[String: Any]] else { return nil }
-        return rows.compactMap { row in
-            guard let id = CoreBridge.nonnegativeUInt64(row["id"]),
-                  let completed = CoreBridge.numericValue(row["completed_bytes"])?.int64Value,
-                  let total = CoreBridge.numericValue(row["total_bytes"])?.int64Value,
-                  let cancelling = row["cancel_requested"] as? Bool else { return nil }
-            return Download(
-                id: id,
-                manager: row["kind"] as? String == "manager",
-                completed: completed,
-                total: total,
-                cancelling: cancelling
-            )
-        }
-    }
-
-    nonisolated static func metadataMap(for installations: [GameInstallation]) -> [String: CachedInstallationMetadata] {
-        Dictionary(uniqueKeysWithValues: installations.map { ($0.id, CachedInstallationMetadata.load(for: $0)) })
     }
 }

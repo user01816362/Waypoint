@@ -48,7 +48,7 @@ struct ProfileModUpdateControl: View {
                     "mods.update_artifact_summary",
                     artifact.filename,
                     formattedByteCount(artifact.sizeBytes),
-                    artifact.sha256
+                    artifact.displayIntegrity
                 ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -252,7 +252,7 @@ private struct ProfileModUpdatePlanPackageRow: View {
                     "mods.update_artifact_summary",
                     package.artifact.filename,
                     formattedByteCount(package.artifact.sizeBytes),
-                    package.artifact.sha256
+                    package.artifact.displayIntegrity
                 ))
                 .font(.caption)
                 .textSelection(.enabled)

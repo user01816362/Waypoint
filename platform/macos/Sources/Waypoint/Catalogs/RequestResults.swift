@@ -8,7 +8,7 @@ enum CatalogMutationResult: Sendable {
 }
 
 enum CatalogListResult: Sendable {
-    case success([CatalogSummary])
+    case success([CatalogSummary], [CatalogPresetSummary])
     case failure(String)
 }
 

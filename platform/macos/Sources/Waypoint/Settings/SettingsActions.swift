@@ -196,6 +196,7 @@ extension ShellModel {
                 self.stagedAppUpdate = staged
                 self.appUpdateStatusMessage = waypointString("settings.update_staged", staged.tag)
                 self.appUpdateErrorMessage = nil
+                self.refreshStagedUpdates()
             case .failure(let message):
                 self.appUpdateStatusMessage = waypointString("settings.update_stage_failed")
                 self.appUpdateErrorMessage = message

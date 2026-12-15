@@ -99,6 +99,99 @@ extension CoreBridge {
         return try Self.parseRuntimeInspectionResponse(from: result, expectedInstallationID: installationID)
     }
 
+    func getLaunchPlan(installationID: String) throws -> LaunchPlan {
+        let result = try request([
+            "type": "get-launch-plan",
+            "installation_id": installationID,
+        ])
+        return try Self.parseLaunchPlan(from: result, expectedInstallationID: installationID)
+    }
+
+    func setInstallationLaunchOptions(
+        installationID: String,
+        customArgs: String,
+        protonDLLOverride: String?
+    ) throws -> SaveLaunchOptionsResult {
+        let trimmedOverride = protonDLLOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var command: [String: Any] = [
+            "type": "set-installation-launch-options",
+            "installation_id": installationID,
+            "custom_args": customArgs,
+        ]
+        if let trimmedOverride, !trimmedOverride.isEmpty {
+            command["proton_dll_override"] = trimmedOverride
+        } else {
+            command["proton_dll_override"] = NSNull()
+        }
+        let result = try request(command)
+        guard let payload = result as? [String: Any],
+              payload["installation_id"] as? String == installationID,
+              let rawPlan = payload["launch_plan"] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let options = try Self.parseLaunchOptions(from: payload["launch_options"])
+        let plan = try Self.parseLaunchPlan(from: rawPlan, expectedInstallationID: installationID)
+        return SaveLaunchOptionsResult(
+            installationID: installationID,
+            launchOptions: options,
+            launchPlan: plan
+        )
+    }
+
+    static func parseLaunchOptions(from value: Any?) throws -> InstallationLaunchOptions {
+        guard let value, !(value is NSNull) else {
+            return .empty
+        }
+        guard let object = value as? [String: Any] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let customArgs = object["custom_args"] as? String ?? ""
+        let protonDLLOverride = try Self.optionalString(object["proton_dll_override"] ?? NSNull())
+        return InstallationLaunchOptions(
+            customArgs: customArgs,
+            protonDLLOverride: protonDLLOverride
+        )
+    }
+
+    static func parseLaunchPlan(
+        from value: Any,
+        expectedInstallationID: String? = nil
+    ) throws -> LaunchPlan {
+        guard let payload = value as? [String: Any],
+              let installationID = payload["installation_id"] as? String,
+              !installationID.isEmpty,
+              expectedInstallationID == nil || installationID == expectedInstallationID,
+              let parsedEnv = payload["parsed_env"] as? [String: String],
+              let parsedPrefix = payload["parsed_prefix"] as? [String],
+              let parsedArgs = payload["parsed_args"] as? [String],
+              let protonDetected = payload["proton_detected"] as? Bool,
+              let executionEnvironment = payload["execution_environment"] as? String,
+              let moddedLaunchAvailable = payload["modded_launch_available"] as? Bool,
+              let notes = payload["notes"] as? [String] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        let launchOptions = try Self.parseLaunchOptions(from: payload["launch_options"])
+        let suggestedDLLOverride = try Self.optionalString(payload["suggested_dll_override"] ?? NSNull())
+        let effectiveDLLOverride = try Self.optionalString(payload["effective_dll_override"] ?? NSNull())
+        let steamPreview = try Self.optionalString(payload["steam_launch_options_preview"] ?? NSNull())
+        let standardLaunchURI = try Self.optionalString(payload["standard_launch_uri"] ?? NSNull())
+        return LaunchPlan(
+            installationID: installationID,
+            launchOptions: launchOptions,
+            parsedEnv: parsedEnv,
+            parsedPrefix: parsedPrefix,
+            parsedArgs: parsedArgs,
+            protonDetected: protonDetected,
+            suggestedDLLOverride: suggestedDLLOverride,
+            effectiveDLLOverride: effectiveDLLOverride,
+            executionEnvironment: executionEnvironment,
+            steamLaunchOptionsPreview: steamPreview,
+            standardLaunchURI: standardLaunchURI,
+            moddedLaunchAvailable: moddedLaunchAvailable,
+            notes: notes
+        )
+    }
+
     static func parseRuntimeInspectionResponse(
         from value: Any,
         expectedInstallationID: String? = nil
@@ -225,6 +318,7 @@ extension CoreBridge {
               !standardLaunchAvailable || (present && source == "steam" && providerProductID != nil) else {
             throw CoreBridgeError.invalidResponse
         }
+        let launchOptions = try Self.parseLaunchOptions(from: row["launch_options"])
         return GameInstallation(
             id: id,
             gameID: gameID,
@@ -235,6 +329,7 @@ extension CoreBridge {
             providerBuildID: providerBuildID,
             identityStatus: identityStatus,
             identityEvidence: evidence,
+            launchOptions: launchOptions,
             isSelected: isSelected,
             present: present,
             standardLaunchAvailable: standardLaunchAvailable,

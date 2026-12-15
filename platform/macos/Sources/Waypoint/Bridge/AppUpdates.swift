@@ -7,7 +7,7 @@ extension CoreBridge {
     }
 
     func stageAppUpdate(for update: AvailableAppUpdate) throws -> StagedAppUpdate {
-        guard let platformTarget = Self.expectedUpdatePlatformTarget else {
+        guard Self.expectedUpdatePlatformTarget != nil else {
             throw CoreBridgeError.invalidResponse
         }
         let result = try request([
@@ -17,9 +17,46 @@ extension CoreBridge {
             "expected_size": update.asset.sizeBytes,
             "confirmed": true,
         ])
-        guard let staged = result as? [String: Any],
+        return try parseStagedAppUpdate(
+            from: result,
+            expectedTag: update.tag,
+            expectedSize: update.asset.sizeBytes,
+            expectedSHA256: update.asset.sha256
+        )
+    }
+
+    func listStagedUpdates() throws -> [String] {
+        let result = try request(["type": "list-staged-updates"])
+        guard let payload = result as? [String: Any],
+              let tags = payload["tags"] as? [String] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        return tags
+    }
+
+    func recoverStagedUpdate(tag: String) throws -> StagedAppUpdate {
+        let result = try request([
+            "type": "recover-staged-update",
+            "tag": tag,
+        ])
+        return try parseStagedAppUpdate(
+            from: result,
+            expectedTag: tag,
+            expectedSize: nil,
+            expectedSHA256: nil
+        )
+    }
+
+    private func parseStagedAppUpdate(
+        from result: Any,
+        expectedTag: String,
+        expectedSize: UInt64?,
+        expectedSHA256: String?
+    ) throws -> StagedAppUpdate {
+        guard let platformTarget = Self.expectedUpdatePlatformTarget,
+              let staged = result as? [String: Any],
               let tag = staged["tag"] as? String,
-              tag == update.tag,
+              tag == expectedTag,
               staged["platform_target"] as? String == platformTarget,
               let path = staged["path"] as? String,
               let sizeNumber = staged["size_bytes"] as? NSNumber,
@@ -42,8 +79,8 @@ extension CoreBridge {
             .standardizedFileURL
         guard signatureStatus == "unsigned",
               sizeBytes <= maximumUpdateAssetBytes,
-              sizeBytes == update.asset.sizeBytes,
-              sha256 == update.asset.sha256,
+              expectedSize == nil || sizeBytes == expectedSize,
+              expectedSHA256 == nil || sha256 == expectedSHA256,
               stagedURL.isFileURL,
               stagedURL.path.hasPrefix("/"),
               stagedURL.lastPathComponent == expectedFilename,

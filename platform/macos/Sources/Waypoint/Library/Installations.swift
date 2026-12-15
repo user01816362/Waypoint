@@ -1,5 +1,34 @@
 import Foundation
 
+struct InstallationLaunchOptions: Equatable, Sendable {
+    let customArgs: String
+    let protonDLLOverride: String?
+
+    static let empty = InstallationLaunchOptions(customArgs: "", protonDLLOverride: nil)
+}
+
+struct LaunchPlan: Equatable, Sendable {
+    let installationID: String
+    let launchOptions: InstallationLaunchOptions
+    let parsedEnv: [String: String]
+    let parsedPrefix: [String]
+    let parsedArgs: [String]
+    let protonDetected: Bool
+    let suggestedDLLOverride: String?
+    let effectiveDLLOverride: String?
+    let executionEnvironment: String
+    let steamLaunchOptionsPreview: String?
+    let standardLaunchURI: String?
+    let moddedLaunchAvailable: Bool
+    let notes: [String]
+}
+
+struct SaveLaunchOptionsResult: Equatable, Sendable {
+    let installationID: String
+    let launchOptions: InstallationLaunchOptions
+    let launchPlan: LaunchPlan
+}
+
 struct GameInstallation: Identifiable, Equatable, Sendable {
     let id: String
     let gameID: String?
@@ -10,6 +39,7 @@ struct GameInstallation: Identifiable, Equatable, Sendable {
     let providerBuildID: String?
     let identityStatus: String
     let identityEvidence: [String]
+    let launchOptions: InstallationLaunchOptions
     let isSelected: Bool
     let present: Bool
     let standardLaunchAvailable: Bool
@@ -104,13 +134,7 @@ struct GameRuntimeInspection: Equatable, Sendable {
     }
 
     var environmentDisplayName: String {
-        switch executionEnvironment {
-        case "native": waypointString("library.runtime_env_native")
-        case "macos-rosetta": "Rosetta 2"
-        case "steam-proton": "Proton"
-        case "unknown": waypointString("library.runtime_unknown")
-        default: executionEnvironment
-        }
+        executionEnvironmentDisplayName(executionEnvironment)
     }
 
     var formattedLoaders: String {
@@ -134,6 +158,18 @@ struct GameRuntimeInspectionResponse: Equatable, Sendable {
     let installationID: String
     let present: Bool
     let inspection: GameRuntimeInspection
+}
+
+func executionEnvironmentDisplayName(_ value: String) -> String {
+    switch value {
+    case "native": waypointString("library.runtime_env_native")
+    case "macos-rosetta": waypointString("library.runtime_env_rosetta")
+    case "steam-proton": waypointString("library.runtime_env_proton")
+    case "windows-emulation": waypointString("library.runtime_env_windows_emulation")
+    case "incompatible-arch": waypointString("library.runtime_env_incompatible_arch")
+    case "unknown": waypointString("library.runtime_unknown")
+    default: value
+    }
 }
 
 struct StandardLaunchRoute: Sendable {
@@ -164,11 +200,6 @@ final class GameFolderAccess: @unchecked Sendable {
             url.stopAccessingSecurityScopedResource()
         }
     }
-}
-
-private enum GameFolderTaskResult: Sendable {
-    case success([GameInstallation])
-    case failure(String)
 }
 
 enum StandardLaunchTaskResult: Sendable {

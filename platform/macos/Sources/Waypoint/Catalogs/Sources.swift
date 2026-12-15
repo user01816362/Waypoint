@@ -16,6 +16,7 @@ struct CatalogStatusMessage: View {
                         Spacer(minLength: 8)
                         if isWorking {
                             ProgressView()
+                                .controlSize(.small)
                                 .accessibilityLabel(message)
                         }
                     }
@@ -31,9 +32,125 @@ struct CatalogStatusMessage: View {
     }
 }
 
+struct CatalogSourcesSection: View {
+    let catalogs: [CatalogSummary]
+    let presets: [CatalogPresetSummary]
+    let activeGameID: String?
+    let isLoading: Bool
+    let isMutationRunning: Bool
+    let onAddCustom: () -> Void
+    let onSelectPreset: (CatalogPresetSummary) -> Void
+    let onRefreshSources: () -> Void
+    let onSetEnabled: (CatalogSummary, Bool) -> Void
+    let onRefreshCatalog: (CatalogSummary) -> Void
+    let onRemoveCatalog: (CatalogSummary) -> Void
+
+    private var isWorking: Bool {
+        isLoading || isMutationRunning
+    }
+
+    private var sortedPresets: [CatalogPresetSummary] {
+        guard let activeGameID, !activeGameID.isEmpty else { return presets }
+        return presets.sorted { left, right in
+            let leftMatch = left.gameID == activeGameID
+            let rightMatch = right.gameID == activeGameID
+            if leftMatch != rightMatch { return leftMatch }
+            return left.name.localizedStandardCompare(right.name) == .orderedAscending
+        }
+    }
+
+    var body: some View {
+        GroupBox(waypointString("catalog.sources_heading")) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(waypointString("catalog.sources_description"))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        actionButtons
+                        Spacer(minLength: 0)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        actionButtons
+                    }
+                }
+
+                if isLoading && catalogs.isEmpty {
+                    ProgressView(waypointString("catalog.loading_sources"))
+                } else if catalogs.isEmpty {
+                    ContentUnavailableView {
+                        Label(waypointString("catalog.no_sources"), systemImage: "shippingbox")
+                    } description: {
+                        Text(waypointString("catalog.no_sources_description"))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    LazyVStack(spacing: 10) {
+                        ForEach(catalogs) { catalog in
+                            CatalogSourceCard(
+                                name: catalog.name,
+                                origin: catalog.origin,
+                                format: catalog.format,
+                                enabled: catalog.enabled,
+                                indexURL: catalog.indexURL,
+                                cachedPackageCount: catalog.cachedPackageCount,
+                                fetchedAtUnixSeconds: catalog.fetchedAtUnixSeconds,
+                                freshness: catalog.freshness,
+                                lastRefreshStatus: catalog.lastRefreshStatus,
+                                lastRefreshAttemptAtUnixSeconds: catalog.lastRefreshAttemptAtUnixSeconds,
+                                lastRefreshErrorCode: catalog.lastRefreshErrorCode,
+                                isWorking: isWorking,
+                                onSetEnabled: { enabled in onSetEnabled(catalog, enabled) },
+                                onRefresh: { onRefreshCatalog(catalog) },
+                                onRemove: { onRemoveCatalog(catalog) }
+                            )
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        if !sortedPresets.isEmpty {
+            Menu {
+                ForEach(sortedPresets) { preset in
+                    Button {
+                        onSelectPreset(preset)
+                    } label: {
+                        if preset.alreadyAdded {
+                            Label(preset.name, systemImage: "checkmark")
+                        } else {
+                            Text(preset.name)
+                        }
+                    }
+                    .disabled(preset.alreadyAdded)
+                }
+            } label: {
+                Label(waypointString("catalog.add_community_catalog"), systemImage: "sparkles")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.glassProminent)
+            .disabled(isWorking)
+        }
+
+        Button(waypointString("catalog.add_source"), systemImage: "plus", action: onAddCustom)
+            .buttonStyle(.glass)
+            .disabled(isWorking)
+
+        Button(waypointString("catalog.refresh_sources"), systemImage: "arrow.clockwise", action: onRefreshSources)
+            .buttonStyle(.glass)
+            .disabled(isWorking)
+    }
+}
+
 struct CatalogSourceCard: View {
     let name: String
     let origin: String
+    let format: CatalogFormat
     let enabled: Bool
     let indexURL: String
     let cachedPackageCount: Int?
@@ -51,14 +168,18 @@ struct CatalogSourceCard: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 10) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(name).font(.headline)
+                        formatBadge
                         Text(catalogOriginLabel(origin)).font(.caption).foregroundStyle(.secondary)
                         Spacer(minLength: 8)
                         stateLabel
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(name).font(.headline)
+                        HStack(spacing: 6) {
+                            Text(name).font(.headline)
+                            formatBadge
+                        }
                         Text(catalogOriginLabel(origin)).font(.caption).foregroundStyle(.secondary)
                         stateLabel
                     }
@@ -91,48 +212,55 @@ struct CatalogSourceCard: View {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(lastRefreshStatus == "failed" ? .orange : .secondary)
+                .foregroundStyle(lastRefreshStatus == "failed" ? Color.orange : Color.secondary)
                 ViewThatFits(in: .horizontal) {
                     HStack {
-                        Button(
-                            waypointString(enabled ? "catalog.source_disable" : "catalog.source_enable"),
-                            systemImage: enabled ? "pause.circle" : "checkmark.circle"
-                        ) {
-                            onSetEnabled(!enabled)
-                        }
-                        .help(waypointString(enabled ? "catalog.source_disable_help" : "catalog.source_enable_help"))
-                        .disabled(isWorking)
-                        Button(waypointString("catalog.source_refresh"), systemImage: "arrow.clockwise", action: onRefresh)
-                            .disabled(isWorking)
-                        if origin == "user-added" {
-                            Button(waypointString("catalog.source_remove"), systemImage: "trash", role: .destructive, action: onRemove)
-                                .help(waypointString("catalog.source_remove_help"))
-                                .disabled(isWorking)
-                        }
+                        sourceCardButtons
                         Spacer(minLength: 0)
                     }
                     VStack(alignment: .leading) {
-                        Button(
-                            waypointString(enabled ? "catalog.source_disable" : "catalog.source_enable"),
-                            systemImage: enabled ? "pause.circle" : "checkmark.circle"
-                        ) {
-                            onSetEnabled(!enabled)
-                        }
-                        .help(waypointString(enabled ? "catalog.source_disable_help" : "catalog.source_enable_help"))
-                        .disabled(isWorking)
-                        Button(waypointString("catalog.source_refresh"), systemImage: "arrow.clockwise", action: onRefresh)
-                            .disabled(isWorking)
-                        if origin == "user-added" {
-                            Button(waypointString("catalog.source_remove"), systemImage: "trash", role: .destructive, action: onRemove)
-                                .help(waypointString("catalog.source_remove_help"))
-                                .disabled(isWorking)
-                        }
+                        sourceCardButtons
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var formatBadge: some View {
+        Text(format.displayName)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(format == .thunderstoreV1 ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background {
+                Capsule().fill((format == .thunderstoreV1 ? Color.accentColor : Color.secondary).opacity(0.14))
+            }
+    }
+
+    @ViewBuilder
+    private var sourceCardButtons: some View {
+        Button(
+            waypointString(enabled ? "catalog.source_disable" : "catalog.source_enable"),
+            systemImage: enabled ? "pause.circle" : "checkmark.circle"
+        ) {
+            onSetEnabled(!enabled)
+        }
+        .buttonStyle(.glass)
+        .help(waypointString(enabled ? "catalog.source_disable_help" : "catalog.source_enable_help"))
+        .disabled(isWorking)
+
+        Button(waypointString("catalog.source_refresh"), systemImage: "arrow.clockwise", action: onRefresh)
+            .buttonStyle(.glass)
+            .disabled(isWorking)
+
+        if origin == "user-added" {
+            Button(waypointString("catalog.source_remove"), systemImage: "trash", role: .destructive, action: onRemove)
+                .buttonStyle(.glass)
+                .help(waypointString("catalog.source_remove_help"))
+                .disabled(isWorking)
+        }
     }
 
     private var stateLabel: some View {

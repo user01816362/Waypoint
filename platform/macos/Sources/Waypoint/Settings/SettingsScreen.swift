@@ -35,6 +35,17 @@ struct SettingsScreen: View {
     let onPreviewDiagnostics: () -> Void
     let onSaveDiagnostics: () -> Void
     @State private var updatePendingStage: AvailableAppUpdate?
+    @State private var showingPruneConfirmation = false
+
+    private var formattedReclaimableBytes: String {
+        let bytes = model.unusedPackagesSnapshot?.totalReclaimableBytes ?? 0
+        return ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+    }
+
+    private var formattedStoredBytes: String {
+        let bytes = model.unusedPackagesSnapshot?.totalStoredBytes ?? 0
+        return ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+    }
 
     var body: some View {
         PageScaffold(title: waypointString("navigation.settings"), subtitle: waypointString("settings.subtitle")) {
@@ -92,10 +103,27 @@ struct SettingsScreen: View {
         } message: { _ in
             Text(waypointString("settings.stage_confirmation_message"))
         }
+        .confirmationDialog(
+            waypointString(
+                "settings.storage_prune_confirm_title",
+                (model.unusedPackagesSnapshot?.packages.count ?? 0).formatted(),
+                formattedReclaimableBytes
+            ),
+            isPresented: $showingPruneConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(waypointString("settings.storage_prune_confirm_action"), role: .destructive) {
+                model.pruneUnusedPackages()
+            }
+            .disabled(model.unusedPackagesIsPruning)
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: {
+            Text(waypointString("settings.storage_prune_confirm_message"))
+        }
     }
 
     private var generalSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             Form {
                 Section(waypointString("settings.appearance")) {
                     Picker(waypointString("settings.color_scheme"), selection: $model.appearance) {
@@ -110,10 +138,143 @@ struct SettingsScreen: View {
             }
             .formStyle(.columns)
 
+            storageCleanupSection
+
             Text(waypointString("settings.system_accessibility"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var storageCleanupSection: some View {
+        GroupBox(waypointString("settings.storage_heading")) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(waypointString("settings.storage_description"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let snapshot = model.unusedPackagesSnapshot {
+                    HStack(spacing: 16) {
+                        LabeledContent(
+                            waypointString("settings.storage_total_stored"),
+                            value: waypointString(
+                                "settings.storage_count_and_size",
+                                snapshot.totalStoredCount.formatted(),
+                                formattedStoredBytes
+                            )
+                        )
+                        Spacer(minLength: 12)
+                        LabeledContent(
+                            waypointString("settings.storage_reclaimable"),
+                            value: formattedReclaimableBytes
+                        )
+                    }
+                    .font(.callout.monospacedDigit())
+                }
+
+                Toggle(
+                    waypointString("settings.storage_include_history"),
+                    isOn: $model.includeHistoryRetainedUnused
+                )
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .disabled(model.unusedPackagesIsLoading || model.unusedPackagesIsPruning)
+                .onChange(of: model.includeHistoryRetainedUnused) { _, _ in
+                    let hadSnapshot = model.unusedPackagesSnapshot != nil
+                    model.unusedPackagesSnapshot = nil
+                    model.storageCleanupStatusMessage = ""
+                    model.storageCleanupErrorMessage = nil
+                    if hadSnapshot {
+                        model.scanUnusedPackages()
+                    }
+                }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        storageActionButtons
+                        Spacer(minLength: 0)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        storageActionButtons
+                    }
+                }
+
+                if model.unusedPackagesIsLoading || model.unusedPackagesIsPruning {
+                    ProgressView(model.storageCleanupStatusMessage)
+                        .controlSize(.small)
+                } else if !model.storageCleanupStatusMessage.isEmpty {
+                    Label(model.storageCleanupStatusMessage, systemImage: "checkmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let error = model.storageCleanupErrorMessage {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let snapshot = model.unusedPackagesSnapshot, !snapshot.packages.isEmpty {
+                    DisclosureGroup(waypointString("settings.storage_unused_list", snapshot.packages.count.formatted())) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(snapshot.packages) { pkg in
+                                HStack(spacing: 8) {
+                                    Text(verbatim: "\(pkg.packageID) · v\(pkg.version)")
+                                        .font(.caption.monospaced())
+                                        .lineLimit(1)
+                                    if pkg.retainedForHistory {
+                                        Text(waypointString("settings.storage_history_badge"))
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.orange)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background {
+                                                Capsule().fill(Color.orange.opacity(0.14))
+                                            }
+                                    }
+                                    Spacer(minLength: 8)
+                                    Text(ByteCountFormatter.string(
+                                        fromByteCount: Int64(clamping: pkg.totalBytes),
+                                        countStyle: .file
+                                    ))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .padding(.top, 6)
+                    }
+                    .font(.callout)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var storageActionButtons: some View {
+        Button(waypointString("settings.storage_scan"), systemImage: "magnifyingglass") {
+            model.scanUnusedPackages()
+        }
+        .buttonStyle(.glass)
+        .disabled(model.unusedPackagesIsLoading || model.unusedPackagesIsPruning)
+
+        let canPrune = !(model.unusedPackagesSnapshot?.packages.isEmpty ?? true)
+            && !model.unusedPackagesIsLoading
+            && !model.unusedPackagesIsPruning
+
+        Button(
+            waypointString("settings.storage_prune_action"),
+            systemImage: "trash",
+            role: .destructive
+        ) {
+            showingPruneConfirmation = true
+        }
+        .buttonStyle(.glass)
+        .disabled(!canPrune)
     }
 
     private var updatesSection: some View {
@@ -221,6 +382,67 @@ struct SettingsScreen: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            }
+
+            stagedUpdateRecoverySection
+        }
+        .task {
+            model.refreshStagedUpdates()
+        }
+    }
+
+    @ViewBuilder
+    private var stagedUpdateRecoverySection: some View {
+        if !model.stagedUpdateTags.isEmpty
+            || !model.stagedUpdateRecoveryMessage.isEmpty
+            || model.stagedUpdateRecoveryError != nil {
+            GroupBox(waypointString("settings.staged_recovery_heading")) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(waypointString("settings.staged_recovery_description"))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(waypointString("action.refresh"), systemImage: "arrow.clockwise") {
+                            model.refreshStagedUpdates()
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .disabled(model.stagedUpdatesIsLoading || model.stagedUpdateRecoveryInProgress)
+                    }
+
+                    ForEach(model.stagedUpdateTags, id: \.self) { tag in
+                        HStack(spacing: 10) {
+                            Label(tag, systemImage: "shippingbox")
+                                .font(.callout.monospaced())
+                            Spacer(minLength: 8)
+                            Button(waypointString("settings.staged_recovery_action"), systemImage: "checkmark.shield") {
+                                model.recoverStagedUpdate(tag: tag)
+                            }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                            .disabled(model.stagedUpdateRecoveryInProgress)
+                        }
+                    }
+
+                    if model.stagedUpdateRecoveryInProgress {
+                        ProgressView(model.stagedUpdateRecoveryMessage)
+                            .controlSize(.small)
+                    } else if !model.stagedUpdateRecoveryMessage.isEmpty {
+                        Label(model.stagedUpdateRecoveryMessage, systemImage: "checkmark.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let error = model.stagedUpdateRecoveryError {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
