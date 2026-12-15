@@ -9,6 +9,9 @@ Waypoint is an early implementation. Read the product scope and relevant archite
 - [First-release scope](docs/product/first-release-scope.md) for target assumptions and release blockers.
 - [Architecture](docs/architecture/overview.md) for process and runtime boundaries.
 - [UI and UX](docs/architecture/ui-ux.md) when changing launcher or in-game menu behavior.
+- [Game discovery](docs/architecture/game-discovery.md) when changing store or folder scanning.
+- [Catalogs and updates](docs/architecture/catalogs.md) when changing package search, resolution, or updates.
+- [Profile scope](docs/architecture/profile-scope.md) when changing profile targeting, import/export, or folder sync.
 - [Loading and injection](docs/architecture/loading-and-injection.md) when changing game/runtime integrations.
 - [Repository layout](docs/architecture/repository-layout.md) when adding source, platform, or packaging directories.
 - [Agent workflow](docs/development/agent-workflow.md) for delegation and hand-off rules.

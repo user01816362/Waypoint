@@ -10,27 +10,33 @@ Waypoint/
 ├── AGENTS.md
 ├── AGENT.md
 ├── FEATURES.md
+├── SECURITY.md
 ├── crates/
-│   ├── domain/                        # game, profile, package, compatibility state
-│   ├── application/                   # user actions and orchestration
-│   ├── compatibility/                 # evidence records and matching
+│   ├── domain/                        # game, profile, package types & shared fs_atomic
+│   ├── application/                   # user actions, launch/runtime contracts, menu schemas
+│   ├── compatibility/                 # evidence records, 2-tier capabilities, cell matching
 │   ├── discovery/                     # read-only install discovery and local registry
-│   ├── catalogs/                      # catalog clients and metadata cache
-│   ├── packages/                      # dependencies, archive checks, transactions
-│   ├── profiles/                      # isolation, import/export, revision conflicts
-│   ├── diagnostics/                   # structured, redacted diagnostics
-│   ├── desktop-ffi/                   # versioned JSON C ABI for native shells
+│   ├── catalogs/                      # catalog clients, SemVer resolver, metadata cache
+│   ├── network/                       # bounded HTTPS client with SSRF/redirect guards
+│   ├── packages/                      # archive validation, ownership, staging, recovery
+│   ├── profiles/                      # isolation, import/export, revisions, folder sync
+│   ├── settings/                      # schema-versioned app preferences and shortcuts
+│   ├── diagnostics/                   # locked JSONL activity log and redacted support bundles
+│   ├── updates/                       # stable/nightly release checks and SHA-256 staging
+│   └── desktop-ffi/                   # versioned JSON C ABI and in-process Rust client
 ├── platform/
-│   ├── windows/                       # WinUI 3/C++/WinRT shell
-│   ├── macos/                         # SwiftUI/AppKit shell
-│   └── linux/                         # GTK 4 shell
+│   ├── include/                       # versioned C ABI header and modulemap
+│   ├── windows/                       # WinUI 3 / C++/WinRT shell
+│   ├── macos/                         # SwiftUI 27 / AppKit shell
+│   └── linux/                         # GTK 4.24 / libadwaita 1.10 shell
+├── support/                           # compatibility manifest and official catalog index
 ├── assets/icons/                      # source artwork and native platform formats
 ├── packaging/{windows,macos,linux}/   # installable package scripts
 ├── .github/workflows/                 # hosted CI, builds, and release automation
 └── docs/{product,architecture,decisions,reference,user-guide,development}/
 ```
 
-Implemented Rust packages currently include `crates/compatibility`, `crates/discovery`, `crates/domain`, `crates/profiles`, `crates/catalogs`, `crates/network`, `crates/packages`, `crates/application`, `crates/settings`, `crates/diagnostics`, `crates/updates`, `crates/desktop-ffi`, and the GTK package under `platform/linux`. Each OS directory contains its native shell. Packaging runs on hosted workers and produces unsigned release candidates after compilation and integrity verification. Platform signing is not configured in the current release pipeline. No game has runtime-verified support. Manager gaps remain in package-defined configuration schemas and app-update installation and rollback.
+Implemented Rust packages include all 12 shared crates under `crates/` plus the GTK shell under `platform/linux`. Packaging runs on hosted runners and produces unsigned release candidates after compilation and integrity verification. Platform signing is not configured in the current release pipeline, and no game has runtime-verified support yet. See [README.md](../../README.md) for the single canonical development status summary.
 
 The root `Cargo.toml` is a virtual workspace manifest, so it intentionally has no root `src/`. Each Rust crate owns its `src/lib.rs` or `src/main.rs`; the macOS Swift package uses `Sources/`, and the Windows C++/WinRT project owns its XAML and C++ source. Do not create an empty workspace-root `src/` or duplicate application trees. Add a game adapter or payload directory only when a concrete integration exists and has its own evidence-backed support boundary.
 

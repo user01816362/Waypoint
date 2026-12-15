@@ -10,7 +10,7 @@ Waypoint publishes unsigned platform packages from GitHub-hosted runners. Releas
 | macOS arm64 | `Waypoint-macos-arm64.dmg` and `Waypoint-macos-arm64.zip`, each containing the app bundle | The app and containers are unsigned and not notarized. Gatekeeper may block launch. Verify the downloaded checksum before opening it. The macOS 27 package job creates and mounts its DMG with the current `diskutil image` interface. Apple documents the available user override in [Open apps safely on your Mac](https://support.apple.com/en-us/102445). |
 | Linux x86_64 | `Waypoint-linux-x86_64.AppImage` and `Waypoint-linux-x86_64.tar.zst` portable bundle | No GPG signature is attached. Verify the downloaded checksum before running the AppImage or extracted executable. |
 
-Windows `.deb` and `.rpm` packages are not provided until Waypoint declares and tests exact distribution/version baselines. Linux is not one uniform package target.
+Linux `.deb` and `.rpm` packages are not provided until Waypoint declares and tests exact distribution/version baselines. Linux is not one uniform package target.
 
 ## Integrity and provenance
 

@@ -4,7 +4,7 @@
 
 Open Library and scan for installations or choose a folder. Select the installation you want to manage. Store records identify a location. The compatibility details show whether Waypoint can launch that installation with mods.
 
-In Profiles, create a profile for your installation. Switch profiles to keep enabled packages and configuration separate. You can skip setup and resume it later from Settings.
+In Profiles, create a profile for your installation. Switch profiles from Profiles or the workspace header to keep enabled packages and configuration separate. Existing onboarding history is preserved in storage; direct library and profile selection is the primary entry flow.
 
 ## Move a profile
 

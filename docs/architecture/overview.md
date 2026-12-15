@@ -1,21 +1,19 @@
 # System architecture
 
-**Status:** shared Rust manager foundations, native shells, profile/catalog workflows, profile mod update discovery and confirmed update-one/update-all staging, read-only Steam installation observations, and standard Steam handoff are implemented in source. Steam metadata is not game-identity verification. Selected local packages can travel in a portable profile ZIP. Package-defined configuration schemas, self-update installation and rollback, game adapters, payload, and runtime verification remain incomplete. Native platform builds and interactive behavior still require hosted CI/runtime validation.
+**Status:** shared Rust manager foundations, native desktop shells, profile/catalog workflows, profile-scoped JSON + `waypoint.config.json` v1 field editing, portable profile ZIPs, read-only Steam/Epic/Heroic/folder observations, and standard Steam/macOS local launch handoffs are implemented in source. Self-update installation/rollback, concrete game adapters, game-directory deployment, and runtime-verified support cells remain incomplete. See [README.md](../../README.md) for the single canonical development status summary.
 
 ## System boundaries
 
-```text
-Windows WinUI 3/C++ shell ──┐
-                            ├── versioned C ABI ── Rust manager core
-macOS SwiftUI/AppKit shell ─┘                         │
-                                                      ├── discovery, compatibility, catalogs
-Linux GTK 4/Rust shell ─────── safe Rust client ──────┤
-                                                      ├── profiles, package transactions, diagnostics
-                                                      └── verified game adapter hand-off
-                                                               │
-                                                      game-specific Rust payload
-                                                               │
-                                                      game runtime + in-game renderer
+```mermaid
+flowchart LR
+    WIN["Windows WinUI 3 / C++ shell"] --> ABI["Versioned C ABI (desktop-ffi)"]
+    MAC["macOS SwiftUI 27 / AppKit shell"] --> ABI
+    LNX["Linux GTK 4 / libadwaita shell"] --> CORE["Shared Rust Manager Core"]
+    ABI --> CORE
+    CORE --> MODS["Discovery, Compatibility, Catalogs, Profiles, Packages"]
+    CORE --> OPS["Settings, Updates, Redacted Diagnostics"]
+    CORE -.->|"Verified Adapter Hand-off"| ADAPTER["Game Adapter (Tier 1 / Tier 2)"]
+    ADAPTER -.-> PAYLOAD["Game-Specific Rust Payload & In-Game Menu"]
 ```
 
 The manager is an external process. It owns discovery, package/catalog network access, profiles, settings, launch orchestration, recovery, and diagnostics. The game payload is a separately built artifact and only owns its game-specific lifecycle, supported game API access, and menu bridge. The adapter declares the route between them. No generic injector API may imply support beyond a verified adapter.

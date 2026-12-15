@@ -1,6 +1,6 @@
 # Profile ownership and installation scope
 
-**Status:** installation targets and per-target active-profile persistence are implemented in the shared profile store. The native shells are being updated to display scope and expose explicit reassignment. Runtime behavior remains subject to hosted platform builds.
+**Status:** implemented in the shared profile store and all three native desktop shells. Runtime behavior remains subject to hosted platform builds and interactive verification.
 
 ## Ownership model
 
@@ -34,6 +34,6 @@ The same profile can be shared across installations only after both are assigned
 
 ## Portable profile ZIPs
 
-Use Export portable ZIP in Profiles to choose local packages and save to a new file. The destination must support hard links. Ordinary JSON export and folder sync keep profile metadata only. The ZIP includes the profile document, an ownership index and numbered file contents for up to 128 selected local packages. The archive limit is 1 GiB including metadata. Saves and game folders are excluded.
+Use Export portable ZIP in Profiles to choose local packages and save to a new file. Ordinary JSON export and folder sync keep profile metadata only; portable export uses atomic file placement with fallback for filesystems without hard-link support (such as FAT32, exFAT, and SMB). The ZIP includes the profile document, an ownership index and numbered file contents for up to 128 selected local packages. The archive limit is 1 GiB including metadata. Saves and game folders are excluded.
 
 Import reads the ZIP before confirmation and displays the package list, byte count, profile contents and destination. The manager checks the reviewed archive digest again before importing. Existing identical packages can be reused. Conflicting content for an existing version blocks import. A failed profile save can leave verified packages in private storage for reuse. The original ZIP digest in a local package record describes its original source. The portable archive carries extracted files and its own integrity checks. Only import archives from trusted sources.

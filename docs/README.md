@@ -4,12 +4,14 @@
 
 - [First-release scope](product/first-release-scope.md)
 - [First-release feature list](../FEATURES.md)
-- [Onboarding and operating modes](onboarding-and-modes.md)
+- [Library and launch routes](onboarding-and-modes.md)
 
 ## Architecture
 
 - [System overview](architecture/overview.md)
 - [Desktop and in-game UI/UX](architecture/ui-ux.md)
+- [Game discovery](architecture/game-discovery.md)
+- [Catalogs and updates](architecture/catalogs.md)
 - [Game loading and injection boundary](architecture/loading-and-injection.md)
 - [Profile ownership and installation scope](architecture/profile-scope.md)
 - [Waypoint app updates](architecture/app-updates.md)
@@ -27,9 +29,11 @@
 
 - [Agent workflow](development/agent-workflow.md)
 - [Documentation standard](development/documentation-standard.md)
+- [Localization guide](development/localization.md)
 - [Verification plan](development/verification-plan.md)
+- [Release packages](release-packages.md)
 - [Release checklist](release-checklist.md)
-- [User guide status](user-guide/README.md)
+- [User guide](user-guide/README.md)
 
 ## Decisions
 

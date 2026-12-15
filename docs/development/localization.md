@@ -1,6 +1,6 @@
 # Localization
 
-This guide records the localization resource conventions for Waypoint’s three native desktop shells. It describes the macOS resource setup, the Linux gettext implementation, and the Windows resource approach. This Linux change does not alter the other platform shells.
+This guide records the localization resource conventions for Waypoint’s three native desktop shells: macOS SwiftPM `.lproj` tables, Linux GNU gettext catalogs, and Windows WinUI `.resw` resources.
 
 ## Resource ownership
 
