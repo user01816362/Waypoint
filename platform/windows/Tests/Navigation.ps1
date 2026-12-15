@@ -41,7 +41,7 @@ try {
         throw "Could not find $id with expected title '$name'"
     }
     [xml]$strings = Get-Content 'platform/windows/Strings/en-US/Resources.resw' -Raw
-    foreach ($page in 'Profiles','Mods','Configuration','Activity','Settings','Library') {
+    foreach ($page in 'Profiles','Mods','Configuration','Settings','Library') {
         Write-Host "Opening $page"
         Use-WaypointElement "Nav$page"
         $title = $strings.SelectSingleNode("//data[@name='${page}Heading']/value").InnerText

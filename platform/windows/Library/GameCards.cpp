@@ -28,25 +28,30 @@ namespace winrt::WaypointWindows::implementation
         if (!m_updating_game_installations) ApplyGameFilter();
     }
 
+    void MainWindow::GameInstallationsHost_SizeChanged(IInspectable const&, SizeChangedEventArgs const& args)
+    {
+        auto const width = static_cast<double>(args.NewSize().Width);
+        if (width <= 0.0)
+        {
+            return;
+        }
+        auto const next_columns = std::clamp<std::size_t>(
+            static_cast<std::size_t>((width + 14.0) / 334.0),
+            1U,
+            4U);
+        if (next_columns != m_game_card_columns)
+        {
+            m_game_card_columns = next_columns;
+            if (!m_game_installations.empty())
+            {
+                RebuildGameCards();
+            }
+        }
+    }
+
     void MainWindow::ApplyGameFilter()
     {
-        if (!GameSearchBox() || !GameInstallationsList() || !GameSearchEmpty()) return;
-        GameSearchBox().Visibility(m_game_installations.empty() ? Visibility::Collapsed : Visibility::Visible);
-        auto const query = SearchKey(GameSearchBox().Text());
-        auto const children = GameInstallationsList().Children();
-        auto const count = std::min<std::size_t>(children.Size(), m_game_installations.size());
-        bool any{};
-        for (std::size_t index = 0; index < count; ++index)
-        {
-            auto const& row = m_game_installations[index];
-            auto const matches = query.empty()
-                || SearchKey(FromUtf8(row.display_name)).find(query) != std::wstring::npos
-                || SearchKey(FromUtf8(row.path)).find(query) != std::wstring::npos;
-            children.GetAt(static_cast<std::uint32_t>(index)).Visibility(
-                matches ? Visibility::Visible : Visibility::Collapsed);
-            any = any || matches;
-        }
-        GameSearchEmpty().Visibility(count && !any ? Visibility::Visible : Visibility::Collapsed);
+        RebuildGameCards();
     }
 
     void MainWindow::UpdateGameInstallationControls()
@@ -58,6 +63,10 @@ namespace winrt::WaypointWindows::implementation
         if (GameInstallationsHost())
         {
             GameInstallationsHost().IsEnabled(idle);
+        }
+        if (HeaderPlayButton())
+        {
+            HeaderPlayButton().IsEnabled(idle && HeaderPlayButton().Visibility() == Visibility::Visible);
         }
     }
 
@@ -80,13 +89,49 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::RebuildGameCards()
     {
-        if (!GameInstallationsList() || !GameInstallationsEmptyText())
+        if (!GameInstallationsList() || !GameInstallationsEmptyText() || !GameSearchBox() || !GameSearchEmpty())
         {
             return;
         }
         {
             BoolGuard guard{ m_updating_game_installations };
-            GameInstallationsList().Children().Clear();
+            auto const grid = GameInstallationsList();
+            grid.Children().Clear();
+            grid.ColumnDefinitions().Clear();
+            grid.RowDefinitions().Clear();
+
+            GameSearchBox().Visibility(m_game_installations.empty() ? Visibility::Collapsed : Visibility::Visible);
+            auto const query = SearchKey(GameSearchBox().Text());
+
+            std::vector<GameInstallationRow const*> visible_rows;
+            visible_rows.reserve(m_game_installations.size());
+            for (auto const& row : m_game_installations)
+            {
+                auto const matches = query.empty()
+                    || SearchKey(FromUtf8(row.display_name)).find(query) != std::wstring::npos
+                    || SearchKey(FromUtf8(row.path)).find(query) != std::wstring::npos;
+                if (matches)
+                {
+                    visible_rows.push_back(&row);
+                }
+            }
+
+            auto const columns = std::max<std::size_t>(1U, m_game_card_columns);
+            for (std::size_t col = 0; col < columns; ++col)
+            {
+                ColumnDefinition col_def;
+                col_def.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+                grid.ColumnDefinitions().Append(col_def);
+            }
+            auto const row_count = visible_rows.empty()
+                ? std::size_t{ 0 }
+                : (visible_rows.size() + columns - 1U) / columns;
+            for (std::size_t row_index = 0; row_index < row_count; ++row_index)
+            {
+                RowDefinition row_def;
+                row_def.Height(GridLengthHelper::Auto());
+                grid.RowDefinitions().Append(row_def);
+            }
 
             auto const card_style = LookupStyle(L"WaypointCardStyle");
             auto const active_card_style = LookupStyle(L"WaypointActiveCardStyle");
@@ -94,13 +139,13 @@ namespace winrt::WaypointWindows::implementation
             auto const accent_badge_text_style = LookupStyle(L"WaypointAccentBadgeTextStyle");
             auto const muted_badge_style = LookupStyle(L"WaypointMutedBadgeStyle");
             auto const secondary_text_style = LookupStyle(L"WaypointSecondaryTextStyle");
-            auto const subtitle_style = LookupStyle(L"SubtitleTextBlockStyle");
             auto const accent_button_style = LookupStyle(L"AccentButtonStyle");
 
-            auto profile_summary_for = [this](GameInstallationRow const& row) -> hstring
+            auto preset_summary_for = [this](GameInstallationRow const& row) -> hstring
             {
                 std::size_t matching_count{};
-                std::optional<std::string> active_name;
+                ProfileRow const* active_match{};
+                ProfileRow const* first_match{};
                 for (auto const& profile : m_profiles)
                 {
                     bool const matches = (row.identity_status == "game-validated" && row.game_id)
@@ -109,19 +154,19 @@ namespace winrt::WaypointWindows::implementation
                     if (matches)
                     {
                         ++matching_count;
-                        if (profile.active)
+                        if (!first_match) first_match = &profile;
+                        if (profile.active || profile.is_current)
                         {
-                            active_name = profile.name;
+                            active_match = &profile;
                         }
                     }
                 }
-                if (active_name)
+                auto const chosen = active_match ? active_match : (matching_count == 1U ? first_match : nullptr);
+                if (chosen)
                 {
-                    return Text(L"ActiveWorkspaceSummaryProfilePrefix") + L" " + FromUtf8(*active_name);
-                }
-                if (matching_count == 1U)
-                {
-                    return Text(L"GameCardProfileCountOneLabel");
+                    return FromUtf8(chosen->name) + L" · "
+                        + to_hstring(chosen->enabled_package_count) + L"/" + to_hstring(chosen->installed_package_count)
+                        + L" " + Text(L"GameCardModsShortLabel");
                 }
                 if (matching_count > 1U)
                 {
@@ -130,9 +175,11 @@ namespace winrt::WaypointWindows::implementation
                 return Text(L"GameCardNoProfilesLabel");
             };
 
-            for (auto const& row : m_game_installations)
+            for (std::size_t idx = 0; idx < visible_rows.size(); ++idx)
             {
+                auto const& row = *visible_rows[idx];
                 auto const installation_id = row.id;
+                auto const installation_path = row.path;
 
                 Border card;
                 if (row.selected && active_card_style)
@@ -149,43 +196,61 @@ namespace winrt::WaypointWindows::implementation
                     card.Padding(Thickness{ 16, 16, 16, 16 });
                     card.BorderThickness(row.selected ? Thickness{ 2, 2, 2, 2 } : Thickness{ 1, 1, 1, 1 });
                 }
+                card.HorizontalAlignment(HorizontalAlignment::Stretch);
+                card.VerticalAlignment(VerticalAlignment::Stretch);
 
-                StackPanel body;
-                body.Spacing(10);
+                Grid card_layout;
+                card_layout.RowSpacing(8);
+                RowDefinition top_row_def;
+                top_row_def.Height(GridLengthHelper::Auto());
+                RowDefinition meta_row_def;
+                meta_row_def.Height(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+                RowDefinition footer_row_def;
+                footer_row_def.Height(GridLengthHelper::Auto());
+                card_layout.RowDefinitions().Append(top_row_def);
+                card_layout.RowDefinitions().Append(meta_row_def);
+                card_layout.RowDefinitions().Append(footer_row_def);
 
+                // Element 1: Header (icon + bold title + <=1 status pill + top-right info & more icon buttons)
                 Grid header;
-                header.ColumnSpacing(12);
+                header.ColumnSpacing(8);
+                ColumnDefinition icon_col;
+                icon_col.Width(GridLengthHelper::Auto());
                 ColumnDefinition title_col;
                 title_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
-                ColumnDefinition menu_col;
-                menu_col.Width(GridLengthHelper::Auto());
+                ColumnDefinition actions_col;
+                actions_col.Width(GridLengthHelper::Auto());
+                header.ColumnDefinitions().Append(icon_col);
                 header.ColumnDefinitions().Append(title_col);
-                header.ColumnDefinitions().Append(menu_col);
+                header.ColumnDefinitions().Append(actions_col);
 
-                Grid title_row;
-                title_row.ColumnSpacing(8);
-                title_row.VerticalAlignment(VerticalAlignment::Center);
+                FontIcon game_icon;
+                game_icon.Glyph(L"\uE7FC");
+                game_icon.FontSize(18.0);
+                game_icon.VerticalAlignment(VerticalAlignment::Center);
+                Grid::SetColumn(game_icon, 0);
+                header.Children().Append(game_icon);
+
+                Grid title_stack;
+                title_stack.ColumnSpacing(8);
+                title_stack.VerticalAlignment(VerticalAlignment::Center);
                 ColumnDefinition name_col;
                 name_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
                 ColumnDefinition badge_col;
                 badge_col.Width(GridLengthHelper::Auto());
-                title_row.ColumnDefinitions().Append(name_col);
-                title_row.ColumnDefinitions().Append(badge_col);
+                title_stack.ColumnDefinitions().Append(name_col);
+                title_stack.ColumnDefinitions().Append(badge_col);
 
                 TextBlock title;
                 title.Text(FromUtf8(row.display_name));
-                if (subtitle_style)
-                {
-                    title.Style(subtitle_style);
-                }
-                else
-                {
-                    title.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
-                }
+                title.FontSize(15.0);
+                title.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+                title.TextTrimming(TextTrimming::CharacterEllipsis);
                 title.TextWrapping(TextWrapping::Wrap);
+                title.MaxLines(2);
                 title.VerticalAlignment(VerticalAlignment::Center);
                 Grid::SetColumn(title, 0);
-                title_row.Children().Append(title);
+                title_stack.Children().Append(title);
 
                 if (row.selected)
                 {
@@ -196,22 +261,45 @@ namespace winrt::WaypointWindows::implementation
                     if (accent_badge_text_style) badge_text.Style(accent_badge_text_style);
                     badge.Child(badge_text);
                     Grid::SetColumn(badge, 1);
-                    title_row.Children().Append(badge);
+                    title_stack.Children().Append(badge);
                 }
                 else if (!row.present)
                 {
                     Border missing_badge;
                     if (muted_badge_style) missing_badge.Style(muted_badge_style);
                     TextBlock missing_text;
-                    missing_text.Text(Text(L"GameInstallationMissing"));
+                    missing_text.Text(Text(L"GameCardMissingBadge"));
                     if (secondary_text_style) missing_text.Style(secondary_text_style);
                     missing_badge.Child(missing_text);
                     Grid::SetColumn(missing_badge, 1);
-                    title_row.Children().Append(missing_badge);
+                    title_stack.Children().Append(missing_badge);
                 }
+                Grid::SetColumn(title_stack, 1);
+                header.Children().Append(title_stack);
 
-                Grid::SetColumn(title_row, 0);
-                header.Children().Append(title_row);
+                StackPanel header_buttons;
+                header_buttons.Orientation(Orientation::Horizontal);
+                header_buttons.Spacing(4);
+                header_buttons.VerticalAlignment(VerticalAlignment::Top);
+
+                Button info_button;
+                FontIcon info_icon;
+                info_icon.Glyph(L"\uE946");
+                info_icon.FontSize(14.0);
+                info_button.Content(info_icon);
+                info_button.Padding(Thickness{ 6, 4, 6, 4 });
+                AutomationProperties::SetName(
+                    info_button,
+                    Text(L"GameCardInspectRuntimeTooltip") + L" " + FromUtf8(row.display_name));
+                ToolTipService::SetToolTip(info_button, winrt::box_value(Text(L"GameCardInspectRuntimeTooltip")));
+                info_button.Click([weak = get_weak(), installation_id](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->ShowGameInstallationDetailsAsync(installation_id);
+                    }
+                });
+                header_buttons.Children().Append(info_button);
 
                 MenuFlyout overflow_menu;
                 if (row.present && !row.selected)
@@ -241,6 +329,23 @@ namespace winrt::WaypointWindows::implementation
                 });
                 overflow_menu.Items().Append(details_item);
 
+                if (row.present)
+                {
+                    MenuFlyoutItem open_folder_item;
+                    open_folder_item.Text(Text(L"GameDetailsOpenFolderAction"));
+                    FontIcon folder_icon;
+                    folder_icon.Glyph(L"\uE8B7");
+                    open_folder_item.Icon(folder_icon);
+                    open_folder_item.Click([weak = get_weak(), installation_path](IInspectable const&, RoutedEventArgs const&)
+                    {
+                        if (auto self = weak.get())
+                        {
+                            self->OpenFolderPathAsync(installation_path);
+                        }
+                    });
+                    overflow_menu.Items().Append(open_folder_item);
+                }
+
                 overflow_menu.Items().Append(MenuFlyoutSeparator{});
 
                 MenuFlyoutItem remove_item;
@@ -258,57 +363,71 @@ namespace winrt::WaypointWindows::implementation
                 Button more_button;
                 more_button.Content(SymbolIcon(Symbol::More));
                 more_button.Flyout(overflow_menu);
-                more_button.VerticalAlignment(VerticalAlignment::Top);
+                more_button.Padding(Thickness{ 6, 4, 6, 4 });
                 AutomationProperties::SetName(
                     more_button,
                     Text(L"GameCardMoreActionsAutomationName") + L" " + FromUtf8(row.display_name));
-                ToolTipService::SetToolTip(more_button, box_value(Text(L"GameCardMoreActionsAutomationName")));
-                Grid::SetColumn(more_button, 1);
-                header.Children().Append(more_button);
+                ToolTipService::SetToolTip(more_button, winrt::box_value(Text(L"GameCardMoreActionsAutomationName")));
+                header_buttons.Children().Append(more_button);
 
-                body.Children().Append(header);
+                Grid::SetColumn(header_buttons, 2);
+                header.Children().Append(header_buttons);
+                Grid::SetRow(header, 0);
+                card_layout.Children().Append(header);
 
-                auto const source = row.source == "steam" ? Text(L"GameInstallationSourceSteam")
+                // Elements 2 & 3: 1-line muted source/build subtitle + 1-line compact preset summary
+                StackPanel meta_stack;
+                meta_stack.Spacing(4);
+
+                auto const source_label = row.source == "steam" ? Text(L"GameInstallationSourceSteam")
                     : row.source == "heroic-epic" ? Text(L"GameInstallationSourceHeroicEpic")
                     : row.source == "heroic-gog" ? Text(L"GameInstallationSourceHeroicGog")
                     : row.source == "epic-launcher" ? Text(L"GameInstallationSourceEpicLauncher")
                     : row.source == "manual" ? Text(L"GameInstallationSourceManual")
                     : Text(L"GameInstallationSourceProvider");
-                auto const build = row.provider_build_id
-                    ? Text(row.source == "steam" ? L"GameInstallationBuildPrefix" : L"GameInstallationVersionPrefix") + L": " + FromUtf8(*row.provider_build_id)
-                    : Text(L"GameInstallationBuildUnknown");
-
-                TextBlock facts;
-                facts.Text(source + L" · " + build + L" · " + profile_summary_for(row));
-                if (secondary_text_style)
+                auto subtitle_text = source_label;
+                if (row.provider_build_id)
                 {
-                    facts.Style(secondary_text_style);
+                    subtitle_text = subtitle_text + L" · "
+                        + Text(row.source == "steam" ? L"GameInstallationBuildPrefix" : L"GameInstallationVersionPrefix")
+                        + L" " + FromUtf8(*row.provider_build_id);
                 }
-                else
-                {
-                    facts.TextWrapping(TextWrapping::Wrap);
-                }
-                body.Children().Append(facts);
 
+                TextBlock subtitle;
+                subtitle.Text(subtitle_text);
+                if (secondary_text_style) subtitle.Style(secondary_text_style);
+                subtitle.MaxLines(1);
+                subtitle.TextTrimming(TextTrimming::CharacterEllipsis);
+                meta_stack.Children().Append(subtitle);
+
+                TextBlock preset_summary;
+                preset_summary.Text(preset_summary_for(row));
+                if (secondary_text_style) preset_summary.Style(secondary_text_style);
+                preset_summary.MaxLines(1);
+                preset_summary.TextTrimming(TextTrimming::CharacterEllipsis);
+                meta_stack.Children().Append(preset_summary);
+
+                Grid::SetRow(meta_stack, 1);
+                card_layout.Children().Append(meta_stack);
+
+                // Element 4: Footer (Play + Manage)
                 StackPanel actions;
                 actions.Orientation(Orientation::Horizontal);
                 actions.Spacing(8);
+                actions.Margin(Thickness{ 0, 4, 0, 0 });
 
                 auto const can_play = row.present && row.standard_launch_available;
                 if (can_play)
                 {
                     Button play_button;
-                    if (accent_button_style)
-                    {
-                        play_button.Style(accent_button_style);
-                    }
+                    if (accent_button_style) play_button.Style(accent_button_style);
                     StackPanel play_content;
                     play_content.Orientation(Orientation::Horizontal);
                     play_content.Spacing(6);
-                    SymbolIcon play_icon(Symbol::Play);
+                    play_content.Children().Append(SymbolIcon(Symbol::Play));
                     TextBlock play_label;
-                    play_label.Text(Text(L"GameCardPlaySteamLabel"));
-                    play_content.Children().Append(play_icon);
+                    play_label.Text(Text(L"GameCardPlayShortLabel"));
+                    play_label.VerticalAlignment(VerticalAlignment::Center);
                     play_content.Children().Append(play_label);
                     play_button.Content(play_content);
                     AutomationProperties::SetName(
@@ -331,7 +450,7 @@ namespace winrt::WaypointWindows::implementation
                     {
                         manage_button.Style(accent_button_style);
                     }
-                    manage_button.Content(box_value(Text(L"GameCardManageModsLabel")));
+                    manage_button.Content(winrt::box_value(Text(L"GameCardManageShortLabel")));
                     AutomationProperties::SetName(
                         manage_button,
                         Text(L"GameCardManageModsLabel") + L" " + FromUtf8(row.display_name));
@@ -352,19 +471,20 @@ namespace winrt::WaypointWindows::implementation
                     actions.Children().Append(manage_button);
                 }
 
-                if (actions.Children().Size() > 0)
-                {
-                    body.Children().Append(actions);
-                }
+                Grid::SetRow(actions, 2);
+                card_layout.Children().Append(actions);
 
-                card.Child(body);
-                GameInstallationsList().Children().Append(card);
+                card.Child(card_layout);
+                Grid::SetRow(card, static_cast<std::int32_t>(idx / columns));
+                Grid::SetColumn(card, static_cast<std::int32_t>(idx % columns));
+                grid.Children().Append(card);
             }
 
             GameInstallationsEmptyText().Visibility(m_game_installations.empty()
                 ? Visibility::Visible : Visibility::Collapsed);
+            GameSearchEmpty().Visibility(!m_game_installations.empty() && visible_rows.empty()
+                ? Visibility::Visible : Visibility::Collapsed);
         }
-        ApplyGameFilter();
         UpdateGameInstallationControls();
     }
 

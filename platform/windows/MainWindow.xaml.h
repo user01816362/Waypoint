@@ -2,6 +2,7 @@
 #include "MainWindow.g.h"
 #include "CoreClient.h"
 #include <map>
+#include <set>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.Windows.ApplicationModel.Resources.h>
 
@@ -14,7 +15,19 @@ namespace winrt::WaypointWindows::implementation
         void ModsPage_SelectionChanged(
             Microsoft::UI::Xaml::Controls::SelectorBar const& sender,
             Microsoft::UI::Xaml::Controls::SelectorBarSelectionChangedEventArgs const& args);
+        void SettingsSectionBar_SelectionChanged(
+            Microsoft::UI::Xaml::Controls::SelectorBar const& sender,
+            Microsoft::UI::Xaml::Controls::SelectorBarSelectionChangedEventArgs const& args);
+        void OpenRecovery_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void BackToLibrary_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void WorkspaceContextFlyout_Opening(IInspectable const& sender, IInspectable const& args);
+        void HeaderPlay_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void HeaderDownloadsFlyout_Opening(IInspectable const& sender, IInspectable const& args);
+        void RefreshHeaderDownloads_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void GameSearch_TextChanged(IInspectable const&, Microsoft::UI::Xaml::Controls::TextChangedEventArgs const&);
+        void GameInstallationsHost_SizeChanged(
+            IInspectable const& sender,
+            Microsoft::UI::Xaml::SizeChangedEventArgs const& args);
         void RefreshGameInstallations_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget DiscoverGames_Click(
             IInspectable const& sender,
@@ -42,6 +55,21 @@ namespace winrt::WaypointWindows::implementation
         winrt::fire_and_forget DownloadCatalogPackage_Click(
             IInspectable const& sender,
             Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void ProfileHealth_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void EnableAllProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void DisableAllProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void BulkModsAction_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void ModsMasterDetailGrid_SizeChanged(
+            IInspectable const& sender,
+            Microsoft::UI::Xaml::SizeChangedEventArgs const& args);
+        void InspectorMoveUp_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void InspectorMoveDown_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void InspectorPin_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void InspectorClearPin_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void InspectorIgnore_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void InspectorClearIgnore_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void InspectorEditConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void InspectorRemove_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void ProfileModsList_SelectionChanged(
             IInspectable const& sender,
             Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const& args);
@@ -60,13 +88,21 @@ namespace winrt::WaypointWindows::implementation
         void ConfigurationJsonEditor_TextChanged(
             IInspectable const& sender,
             Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
+        void ConfigFileSelector_SelectionChanged(
+            IInspectable const& sender,
+            Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const& args);
+        void ConfigRawTextToggle_Toggled(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void ConfigRawTextEditor_TextChanged(
+            IInspectable const& sender,
+            Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
+        winrt::fire_and_forget SaveConfigFile_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        winrt::fire_and_forget ResetConfigFile_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void SyncProfileFolder_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ResolveProfileFolderSync_Click(
             IInspectable const& sender,
             Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Data::Json::JsonObject> ProfileFileRequest(winrt::Windows::Data::Json::JsonObject command);
         void ProfileAction_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void ManageProfiles_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ClearActivity_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget AddCustomCatalog_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void RefreshCatalog_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -79,7 +115,6 @@ namespace winrt::WaypointWindows::implementation
         void ImportLocalPackage_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void RefreshProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void UpdateAllProfileMods_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        winrt::fire_and_forget ProfileModAction_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget EditConfigFields_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget SaveProfileConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget ClearProfileConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -193,19 +228,85 @@ namespace winrt::WaypointWindows::implementation
             std::string release_notes;
         };
 
+        struct ProfileFileConflictRow
+        {
+            std::string relative_path;
+            std::vector<std::string> packages;
+            std::string winning_package_id;
+            bool identical_content{};
+        };
+
         struct ProfileModRow
         {
             std::string package_id;
             std::string version;
             std::string source;
             std::string dependencies;
+            std::vector<std::string> dependency_ids;
             std::optional<std::string> pinned_version;
             std::optional<std::string> ignored_version;
             std::optional<std::uint64_t> load_order_index;
             std::string config_json;
             bool enabled{};
             bool has_config_override{};
+            std::uint64_t conflict_count{};
+            std::vector<std::string> conflicting_packages;
             std::optional<ProfileModUpdateCandidate> update_candidate;
+        };
+
+        struct ProfileHealthIssueRow
+        {
+            std::string severity;
+            std::string code;
+            std::optional<std::string> package_id;
+            std::vector<std::string> related_packages;
+            std::string detail;
+            std::optional<std::string> fixable_action;
+        };
+
+        struct ProfileHealthReport
+        {
+            std::string profile_id;
+            std::uint64_t revision{};
+            std::string status;
+            std::uint64_t error_count{};
+            std::uint64_t warning_count{};
+            std::uint64_t file_conflict_count{};
+            std::uint64_t missing_dependency_count{};
+            std::uint64_t disabled_dependency_count{};
+            std::uint64_t update_available_count{};
+            std::vector<ProfileHealthIssueRow> issues;
+        };
+
+        struct ConfigFileEntryRow
+        {
+            std::string section;
+            std::string key;
+            std::string value;
+            std::optional<std::string> default_value;
+            std::string description;
+            std::string value_kind;
+            std::vector<std::string> acceptable_values;
+            std::optional<double> min_value;
+            std::optional<double> max_value;
+        };
+
+        struct ConfigFileRow
+        {
+            std::string relative_path;
+            std::string format;
+            std::string raw_text;
+            bool has_override{};
+            std::vector<ConfigFileEntryRow> entries;
+        };
+
+        struct ActiveDownloadRow
+        {
+            std::uint64_t id{};
+            std::string kind;
+            std::uint64_t completed_bytes{};
+            std::uint64_t total_bytes{};
+            bool cancel_requested{};
         };
 
         struct ProfileFolderSyncConflict
@@ -240,17 +341,32 @@ namespace winrt::WaypointWindows::implementation
         std::vector<CatalogPackageRow> m_catalog_results;
         std::vector<winrt::Windows::Data::Json::JsonObject> m_catalog_releases;
         std::vector<ProfileModRow> m_profile_mods;
+        std::vector<std::string> m_profile_load_order;
+        std::vector<ProfileFileConflictRow> m_profile_file_conflicts;
+        std::optional<ProfileHealthReport> m_profile_health;
+        std::set<std::string> m_checked_profile_mods;
+        std::set<std::string> m_mods_with_missing_deps;
+        std::set<std::string> m_mods_with_disabled_deps;
         std::map<std::string, std::string> m_profile_mod_update_plan_sha256;
         std::vector<std::size_t> m_displayed_profile_mod_indices;
         std::string m_selected_profile_mod_id;
         std::vector<PendingPackageOperation> m_pending_package_operations;
+        std::vector<ActiveDownloadRow> m_active_downloads;
         std::optional<ProfileFolderSyncConflict> m_profile_folder_sync_conflict;
         std::optional<std::string> m_diagnosticPreview;
         std::optional<AvailableAppUpdate> m_availableAppUpdate;
+        std::vector<ConfigFileRow> m_config_files;
+        std::size_t m_selected_config_file_index{};
+        std::map<std::string, std::string> m_config_file_pending_edits;
+        std::string m_pending_config_package_id;
+        std::size_t m_game_card_columns{ 2 };
         std::uint64_t m_profiles_generation{};
         std::uint64_t m_catalogs_generation{};
         std::uint64_t m_activity_generation{};
+        std::uint64_t m_downloads_generation{};
         std::uint64_t m_settings_generation{};
+        std::uint64_t m_profile_health_generation{};
+        std::uint64_t m_config_files_generation{};
         bool m_settings_save_in_flight{};
         std::optional<winrt::hstring> m_pending_appearance_save;
         bool m_updating_game_installations{};
@@ -281,6 +397,7 @@ namespace winrt::WaypointWindows::implementation
         bool m_profile_mod_update_confirmation_open{};
         bool m_profile_folder_sync_running{};
         winrt::hstring m_current_page;
+        winrt::hstring m_settings_section{ L"general" };
         winrt::Microsoft::UI::Xaml::Controls::NavigationViewItem m_current_navigation_item{ nullptr };
         std::string m_configuration_profile_id;
         std::string m_configuration_package_id;
@@ -294,6 +411,9 @@ namespace winrt::WaypointWindows::implementation
         bool m_updating_navigation_shortcuts{};
         bool m_dialog_open{};
         bool m_configuration_dirty{};
+        bool m_config_file_raw_mode{};
+        bool m_config_file_dirty{};
+        bool m_config_files_loading{};
         bool m_configuration_stale{};
         bool m_configuration_size_valid{ true };
         bool m_configuration_operation_running{};
@@ -312,6 +432,11 @@ namespace winrt::WaypointWindows::implementation
         winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Data::Json::IJsonValue> CoreRequestAsync(
             winrt::Windows::Data::Json::JsonObject command);
         void UpdateWorkspaceHeaderSummary();
+        void UpdateGlobalRecoveryBanner();
+        void UpdateDownloadsHeaderUI();
+        void RefreshDownloads();
+        winrt::fire_and_forget RefreshDownloadsAsync(std::uint64_t generation);
+        void ShowSettingsSection(winrt::hstring const& section);
         void ShowPage(winrt::hstring const& page);
         void NavigateToPage(winrt::hstring const& page);
         void RequestNavigationToPage(winrt::hstring const& page);
@@ -323,6 +448,7 @@ namespace winrt::WaypointWindows::implementation
         winrt::fire_and_forget SelectGameInstallationByIdAsync(std::string installation_id, bool open_mods);
         winrt::fire_and_forget RemoveGameInstallationByIdAsync(std::string installation_id);
         winrt::fire_and_forget LaunchStandardGameByIdAsync(std::string installation_id);
+        winrt::fire_and_forget OpenFolderPathAsync(std::string path);
         winrt::fire_and_forget ShowGameInstallationDetailsAsync(std::string installation_id);
         bool ParseGameInstallation(
             winrt::Windows::Data::Json::JsonObject const& value,
@@ -345,9 +471,19 @@ namespace winrt::WaypointWindows::implementation
         void ApplyProfilesFilter();
         void BeginProfileModsRefresh();
         winrt::fire_and_forget RefreshProfileModsAsync(std::string profile_id, std::uint64_t generation);
+        winrt::fire_and_forget RefreshProfileHealthAsync(
+            std::string profile_id,
+            std::uint64_t generation,
+            bool refresh_on_conflict_mismatch = false);
+        void UpdateProfileHealthBadge();
+        winrt::fire_and_forget ShowProfileHealthDialogAsync();
+        winrt::fire_and_forget EnableDisabledDependenciesAsync(std::vector<std::string> package_ids);
         void RebuildProfileModsList();
         void ApplyProfileModsFilter();
         void UpdateProfileModControls();
+        void UpdateProfileModsBulkBar();
+        void UpdateProfileModInspector();
+        void UpdateModsHeroHeader();
         std::optional<ProfileModRow> SelectedProfileMod();
         std::optional<ProfileModRow> FindProfileMod(std::string const& package_id) const;
         winrt::hstring FormatProfileModDetails(ProfileModRow const& mod) const;
@@ -357,6 +493,9 @@ namespace winrt::WaypointWindows::implementation
             std::string package_id,
             bool desired_enabled,
             Microsoft::UI::Xaml::Controls::ToggleSwitch toggle);
+        winrt::fire_and_forget SetAllProfileModsEnabledAsync(bool desired_enabled);
+        winrt::fire_and_forget ReorderProfileModAsync(std::string package_id, int delta);
+        winrt::fire_and_forget RunBulkModsActionAsync(std::string action_name);
         winrt::fire_and_forget PromptProfileModVersionActionAsync(std::string package_id, bool pin);
         winrt::fire_and_forget ShowProfileModDetailsDialogAsync(std::string package_id);
         winrt::fire_and_forget RunProfileModActionForPackageAsync(
@@ -369,12 +508,25 @@ namespace winrt::WaypointWindows::implementation
             std::string profile_id,
             std::uint64_t expected_revision);
         void SetProfileModOperationBusy(bool busy);
+        void OpenConfigurationForPackage(std::string package_id);
         void RebuildConfigurationList();
         void LoadProfileConfiguration(ProfileModRow const& mod);
+        bool ParseConfigFileObject(
+            winrt::Windows::Data::Json::JsonObject const& obj,
+            ConfigFileRow& out) const;
+        winrt::fire_and_forget LoadProfileConfigFilesAsync(
+            std::string profile_id,
+            std::string package_id,
+            std::uint64_t generation);
+        void RebuildConfigFileEditor();
+        void RenderSelectedConfigFile();
+        bool HasUnsavedConfigurationChanges() const noexcept;
         void SelectConfigurationPackage(std::string const& package_id);
         void UpdateConfigurationControls();
         bool ValidateConfigurationEditor();
         winrt::Windows::Foundation::IAsyncOperation<bool> PersistProfileConfigurationAsync(bool clear_override);
+        winrt::Windows::Foundation::IAsyncOperation<bool> PersistConfigFileAsync();
+        winrt::fire_and_forget ResetSelectedConfigFileAsync();
         winrt::fire_and_forget ResolveUnsavedConfigurationSelectionAsync(std::string target_package_id);
         winrt::fire_and_forget ResolveUnsavedConfigurationNavigationAsync(winrt::hstring target_page);
         winrt::fire_and_forget CancelLocalPackageReviewAsync(std::string review_id);

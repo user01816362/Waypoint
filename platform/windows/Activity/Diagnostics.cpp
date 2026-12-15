@@ -24,11 +24,6 @@ namespace winrt::WaypointWindows::implementation
         }
     }
 
-    void MainWindow::ManageProfiles_Click(IInspectable const&, RoutedEventArgs const&)
-    {
-        RootNavigation().SelectedItem(ProfilesNavigationItem());
-    }
-
     void MainWindow::RefreshActivity_Click(IInspectable const&, RoutedEventArgs const&)
     {
         RefreshActivity();
@@ -98,6 +93,7 @@ namespace winrt::WaypointWindows::implementation
             auto request = MakeCommand(L"cancel-download");
             request.Insert(L"id", JsonValue::CreateNumberValue(static_cast<double>(download_id)));
             (void)co_await CoreRequestAsync(request);
+            RefreshDownloads();
             RefreshActivity();
         }
         catch (...)
@@ -114,14 +110,6 @@ namespace winrt::WaypointWindows::implementation
             co_return;
         }
 
-        struct DownloadRow
-        {
-            std::uint64_t id{};
-            std::string kind;
-            std::uint64_t completed_bytes{};
-            std::uint64_t total_bytes{};
-            bool cancel_requested{};
-        };
         struct EventRow
         {
             double timestamp_unix_millis{};
@@ -135,7 +123,7 @@ namespace winrt::WaypointWindows::implementation
         list_activity_command.Insert(L"limit", JsonValue::CreateNumberValue(100));
 
         winrt::apartment_context ui_thread;
-        std::vector<DownloadRow> download_rows;
+        std::vector<ActiveDownloadRow> download_rows;
         std::vector<EventRow> event_rows;
         hstring error_message;
 
@@ -152,7 +140,7 @@ namespace winrt::WaypointWindows::implementation
                     auto const row = value.GetObject();
                     auto const id = TryGetUnsigned(row, L"id");
                     if (!id) continue;
-                    download_rows.push_back(DownloadRow{
+                    download_rows.push_back(ActiveDownloadRow{
                         *id,
                         Utf8(row.GetNamedString(L"kind", L"")),
                         TryGetUnsigned(row, L"completed_bytes").value_or(0),
@@ -196,6 +184,9 @@ namespace winrt::WaypointWindows::implementation
             SetStatus(Text(L"OperationFailedPrefix") + L" " + error_message);
             co_return;
         }
+
+        m_active_downloads = download_rows;
+        UpdateDownloadsHeaderUI();
 
         for (auto const& row : download_rows)
         {

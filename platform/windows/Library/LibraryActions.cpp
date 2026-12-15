@@ -164,6 +164,31 @@ namespace winrt::WaypointWindows::implementation
         RefreshGameInstallationsAsync(Text(L"GameInstallationAddedStatus"));
     }
 
+    winrt::fire_and_forget MainWindow::OpenFolderPathAsync(std::string path)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (path.empty())
+        {
+            co_return;
+        }
+        try
+        {
+            auto const opened = co_await Windows::System::Launcher::LaunchFolderPathAsync(FromUtf8(path));
+            if (!opened)
+            {
+                SetStatus(Text(L"GameDetailsOpenFolderFailedStatus"));
+            }
+        }
+        catch (hresult_error const& error)
+        {
+            ReportFailure(error);
+        }
+        catch (std::exception const&)
+        {
+            SetStatus(Text(L"GameDetailsOpenFolderFailedStatus"));
+        }
+    }
+
     winrt::fire_and_forget MainWindow::ShowGameInstallationDetailsAsync(std::string installation_id)
     {
         [[maybe_unused]] auto lifetime = get_strong();
@@ -172,7 +197,87 @@ namespace winrt::WaypointWindows::implementation
         {
             co_return;
         }
-        auto const& row = *found;
+        auto const row = *found;
+
+        struct RuntimeInspectionSummary
+        {
+            bool loaded{};
+            hstring error;
+            std::optional<std::string> executable_format;
+            std::vector<std::string> architectures;
+            std::optional<std::string> primary_executable;
+            std::string engine;
+            std::string runtime;
+            std::string execution_environment;
+            std::vector<std::string> detected_loaders;
+            std::vector<std::string> evidence;
+        } runtime_info;
+
+        if (m_core && row.present)
+        {
+            winrt::apartment_context ui_thread;
+            auto command = MakeCommand(L"inspect-game-runtime");
+            command.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(row.id)));
+            co_await winrt::resume_background();
+            try
+            {
+                auto const response = m_core->Request(command).GetObject();
+                if (auto const inspection = TryGetObject(response, L"inspection"))
+                {
+                    if (auto const fmt = TryGetString(inspection, L"executable_format"))
+                    {
+                        runtime_info.executable_format = Utf8(*fmt);
+                    }
+                    if (auto const primary = TryGetString(inspection, L"primary_executable"))
+                    {
+                        runtime_info.primary_executable = Utf8(*primary);
+                    }
+                    runtime_info.engine = Utf8(inspection.GetNamedString(L"engine", L"unknown"));
+                    runtime_info.runtime = Utf8(inspection.GetNamedString(L"runtime", L"unknown"));
+                    runtime_info.execution_environment = Utf8(inspection.GetNamedString(L"execution_environment", L"unknown"));
+                    if (auto const archs = TryGetArray(inspection, L"architectures"))
+                    {
+                        for (std::uint32_t i = 0; i < archs->Size(); ++i)
+                        {
+                            if (archs->GetAt(i).ValueType() == JsonValueType::String)
+                            {
+                                runtime_info.architectures.emplace_back(Utf8(archs->GetStringAt(i)));
+                            }
+                        }
+                    }
+                    if (auto const loaders = TryGetArray(inspection, L"detected_loaders"))
+                    {
+                        for (std::uint32_t i = 0; i < loaders->Size(); ++i)
+                        {
+                            if (loaders->GetAt(i).ValueType() == JsonValueType::String)
+                            {
+                                runtime_info.detected_loaders.emplace_back(Utf8(loaders->GetStringAt(i)));
+                            }
+                        }
+                    }
+                    if (auto const evs = TryGetArray(inspection, L"evidence"))
+                    {
+                        for (std::uint32_t i = 0; i < evs->Size(); ++i)
+                        {
+                            if (evs->GetAt(i).ValueType() == JsonValueType::String)
+                            {
+                                runtime_info.evidence.emplace_back(Utf8(evs->GetStringAt(i)));
+                            }
+                        }
+                    }
+                    runtime_info.loaded = true;
+                }
+            }
+            catch (hresult_error const& error)
+            {
+                runtime_info.error = error.message();
+            }
+            catch (std::exception const& error)
+            {
+                runtime_info.error = to_hstring(error.what());
+            }
+            co_await ui_thread;
+        }
 
         auto const source = row.source == "steam" ? Text(L"GameInstallationSourceSteam")
             : row.source == "heroic-epic" ? Text(L"GameInstallationSourceHeroicEpic")
@@ -202,6 +307,36 @@ namespace winrt::WaypointWindows::implementation
                         ? Text(L"GameInstallationStandardLaunchRouteUnavailable")
                         : Text(L"GameInstallationStandardLaunchUnavailable");
 
+        auto join_list = [](std::vector<std::string> const& items) -> hstring
+        {
+            std::wstring joined;
+            for (std::size_t idx = 0; idx < items.size(); ++idx)
+            {
+                if (idx != 0) joined += L", ";
+                joined += FromUtf8(items[idx]).c_str();
+            }
+            return hstring(joined);
+        };
+
+        auto format_engine = [this](std::string const& engine) -> hstring
+        {
+            if (engine == "unity-il2cpp") return L"Unity (IL2CPP)";
+            if (engine == "unity-mono") return L"Unity (Mono)";
+            if (engine == "godot") return L"Godot";
+            if (engine == "unreal") return L"Unreal Engine";
+            if (engine == "unknown" || engine.empty()) return Text(L"GameRuntimeUnknownValue");
+            return FromUtf8(engine);
+        };
+
+        auto format_environment = [this](std::string const& env) -> hstring
+        {
+            if (env == "native") return Text(L"GameRuntimeEnvNative");
+            if (env == "steam-proton") return Text(L"GameRuntimeEnvProton");
+            if (env == "macos-rosetta") return Text(L"GameRuntimeEnvRosetta");
+            if (env == "unknown" || env.empty()) return Text(L"GameRuntimeUnknownValue");
+            return FromUtf8(env);
+        };
+
         hstring evidence_text;
         for (auto const& evidence : row.identity_evidence)
         {
@@ -214,30 +349,117 @@ namespace winrt::WaypointWindows::implementation
             evidence_text = evidence_text + label;
         }
 
-        hstring details = FromUtf8(row.path) + L"\n\n"
-            + source + L" · " + build + L" · " + presence + L" · " + active + L"\n"
+        auto const section_header_style = LookupStyle(L"WaypointSectionHeaderStyle");
+        auto const secondary_style = LookupStyle(L"WaypointSecondaryTextStyle");
+
+        StackPanel content_stack;
+        content_stack.Spacing(10);
+
+        TextBlock runtime_heading;
+        runtime_heading.Text(Text(L"GameRuntimeSectionHeading"));
+        if (section_header_style) runtime_heading.Style(section_header_style);
+        content_stack.Children().Append(runtime_heading);
+
+        TextBlock runtime_body;
+        runtime_body.TextWrapping(TextWrapping::Wrap);
+        runtime_body.IsTextSelectionEnabled(true);
+        if (runtime_info.loaded)
+        {
+            auto arch_display = runtime_info.architectures.empty()
+                ? Text(L"GameRuntimeNoneDetected")
+                : join_list(runtime_info.architectures);
+            if (runtime_info.executable_format && !runtime_info.executable_format->empty())
+            {
+                arch_display = FromUtf8(*runtime_info.executable_format) + L" (" + arch_display + L")";
+            }
+            auto loaders_display = runtime_info.detected_loaders.empty()
+                ? Text(L"GameRuntimeNoneDetected")
+                : join_list(runtime_info.detected_loaders);
+            auto runtime_display = (runtime_info.runtime.empty() || runtime_info.runtime == "unknown")
+                ? Text(L"GameRuntimeUnknownValue")
+                : FromUtf8(runtime_info.runtime);
+
+            hstring runtime_text =
+                Text(L"GameRuntimeEngineLabel") + L": " + format_engine(runtime_info.engine) + L"\n"
+                + Text(L"GameRuntimeRuntimeLabel") + L": " + runtime_display + L"\n"
+                + Text(L"GameRuntimeArchitectureLabel") + L": " + arch_display + L"\n"
+                + Text(L"GameRuntimeEnvironmentLabel") + L": " + format_environment(runtime_info.execution_environment) + L"\n"
+                + Text(L"GameRuntimeLoadersLabel") + L": " + loaders_display;
+            if (runtime_info.primary_executable && !runtime_info.primary_executable->empty())
+            {
+                runtime_text = runtime_text + L"\n" + Text(L"GameRuntimePrimaryExeLabel") + L": "
+                    + FromUtf8(*runtime_info.primary_executable);
+            }
+            if (!runtime_info.evidence.empty())
+            {
+                runtime_text = runtime_text + L"\n" + Text(L"GameRuntimeEvidenceLabel") + L":";
+                for (auto const& ev : runtime_info.evidence)
+                {
+                    runtime_text = runtime_text + L"\n• " + FromUtf8(ev);
+                }
+            }
+            runtime_body.Text(runtime_text);
+        }
+        else if (!runtime_info.error.empty())
+        {
+            runtime_body.Text(Text(L"GameRuntimeInspectFailedStatus") + L" " + runtime_info.error);
+        }
+        else
+        {
+            runtime_body.Text(Text(L"GameRuntimeUnavailableStatus"));
+        }
+        content_stack.Children().Append(runtime_body);
+
+        TextBlock install_heading;
+        install_heading.Text(Text(L"GameDetailsInstallSectionHeading"));
+        if (section_header_style) install_heading.Style(section_header_style);
+        content_stack.Children().Append(install_heading);
+
+        hstring details = source + L" · " + build + L" · " + presence + L" · " + active + L"\n"
             + identity;
         if (row.provider_product_id)
         {
             details = details + L"\n" + Text(L"GameInstallationProductIdPrefix") + L": " + FromUtf8(*row.provider_product_id);
         }
         details = details + L"\n" + Text(L"GameInstallationIdentityEvidence") + L": " + evidence_text
-            + L"\n" + standard_launch + L" · " + compatibility;
+            + L"\n" + standard_launch + L"\n" + compatibility;
 
-        TextBlock body;
-        body.Text(details);
-        body.TextWrapping(TextWrapping::Wrap);
-        body.IsTextSelectionEnabled(true);
+        TextBlock install_body;
+        install_body.Text(details);
+        install_body.TextWrapping(TextWrapping::Wrap);
+        install_body.IsTextSelectionEnabled(true);
+        content_stack.Children().Append(install_body);
+
+        TextBlock path_heading;
+        path_heading.Text(Text(L"GameDetailsPathLabel"));
+        if (secondary_style) path_heading.Style(secondary_style);
+        content_stack.Children().Append(path_heading);
+
+        TextBlock path_body;
+        path_body.Text(FromUtf8(row.path));
+        path_body.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
+        path_body.TextWrapping(TextWrapping::Wrap);
+        path_body.IsTextSelectionEnabled(true);
+        content_stack.Children().Append(path_body);
+
         ScrollViewer scroll;
-        scroll.Content(body);
-        scroll.MaxHeight(420);
+        scroll.Content(content_stack);
+        scroll.MaxHeight(460);
 
         ContentDialog dialog;
         dialog.Title(winrt::box_value(FromUtf8(row.display_name) + L" — " + Text(L"GameInstallationDetails")));
         dialog.Content(scroll);
+        if (row.present)
+        {
+            dialog.PrimaryButtonText(Text(L"GameDetailsOpenFolderAction"));
+        }
         dialog.CloseButtonText(Text(L"CloseButton"));
         dialog.DefaultButton(ContentDialogButton::Close);
-        (void)co_await ShowDialogSafelyAsync(dialog);
+        auto const decision = co_await ShowDialogSafelyAsync(dialog);
+        if (decision == ContentDialogResult::Primary && row.present)
+        {
+            OpenFolderPathAsync(row.path);
+        }
     }
 
     winrt::fire_and_forget MainWindow::SelectGameInstallationByIdAsync(std::string installation_id, bool open_mods)

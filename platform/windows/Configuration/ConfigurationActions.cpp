@@ -5,6 +5,29 @@ namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
+    winrt::fire_and_forget MainWindow::SaveConfigFile_Click(IInspectable const&, RoutedEventArgs const&)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_config_file_dirty || m_configuration_stale || m_config_files.empty())
+        {
+            UpdateConfigurationControls();
+            co_return;
+        }
+        (void)co_await PersistConfigFileAsync();
+    }
+
+    winrt::fire_and_forget MainWindow::ResetConfigFile_Click(IInspectable const&, RoutedEventArgs const&)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (m_configuration_stale || m_config_files.empty() || m_selected_config_file_index >= m_config_files.size()
+            || !m_config_files[m_selected_config_file_index].has_override)
+        {
+            co_return;
+        }
+        ResetSelectedConfigFileAsync();
+        co_return;
+    }
+
     winrt::fire_and_forget MainWindow::SaveProfileConfig_Click(IInspectable const&, RoutedEventArgs const&)
     {
         [[maybe_unused]] auto lifetime = get_strong();
@@ -49,7 +72,7 @@ namespace winrt::WaypointWindows::implementation
     winrt::fire_and_forget MainWindow::ReloadProfileConfig_Click(IInspectable const&, RoutedEventArgs const&)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        if (!m_configuration_dirty && !m_configuration_stale)
+        if (!HasUnsavedConfigurationChanges() && !m_configuration_stale)
         {
             BeginProfileModsRefresh();
             co_return;
@@ -65,6 +88,7 @@ namespace winrt::WaypointWindows::implementation
             co_return;
         }
         m_configuration_dirty = false;
+        m_config_file_dirty = false;
         m_configuration_stale = false;
         BeginProfileModsRefresh();
     }
@@ -93,11 +117,14 @@ namespace winrt::WaypointWindows::implementation
         bool proceed{};
         if (result == ContentDialogResult::Primary)
         {
-            proceed = co_await PersistProfileConfigurationAsync(false);
+            proceed = m_config_file_dirty
+                ? co_await PersistConfigFileAsync()
+                : co_await PersistProfileConfigurationAsync(false);
         }
         else if (result == ContentDialogResult::Secondary)
         {
             m_configuration_dirty = false;
+            m_config_file_dirty = false;
             m_configuration_stale = false;
             SelectConfigurationPackage(target_package_id);
             proceed = true;
@@ -134,11 +161,16 @@ namespace winrt::WaypointWindows::implementation
         bool proceed{};
         if (result == ContentDialogResult::Primary)
         {
-            proceed = co_await PersistProfileConfigurationAsync(false);
+            proceed = m_config_file_dirty
+                ? co_await PersistConfigFileAsync()
+                : co_await PersistProfileConfigurationAsync(false);
         }
         else if (result == ContentDialogResult::Secondary)
         {
             m_configuration_dirty = false;
+            m_config_file_dirty = false;
+            m_config_files.clear();
+            m_config_file_pending_edits.clear();
             m_configuration_stale = false;
             m_configuration_profile_id.clear();
             m_configuration_package_id.clear();

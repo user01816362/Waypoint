@@ -159,24 +159,81 @@ namespace winrt::WaypointWindows::implementation
         m_updating_profiles = true;
         m_profiles = std::move(rows);
         ProfilesList().Items().Clear();
+        auto const card_style = LookupStyle(L"WaypointCardStyle");
+        auto const active_card_style = LookupStyle(L"WaypointActiveCardStyle");
+        auto const accent_badge_style = LookupStyle(L"WaypointAccentBadgeStyle");
+        auto const accent_badge_text_style = LookupStyle(L"WaypointAccentBadgeTextStyle");
+        auto const secondary_text_style = LookupStyle(L"WaypointSecondaryTextStyle");
+
         for (auto const& row : m_profiles)
         {
+            Border card;
+            if (row.is_current && active_card_style)
+            {
+                card.Style(active_card_style);
+            }
+            else if (card_style)
+            {
+                card.Style(card_style);
+            }
+            else
+            {
+                card.CornerRadius(CornerRadius{ 8, 8, 8, 8 });
+                card.BorderThickness(Thickness{ 1, 1, 1, 1 });
+            }
+            card.Padding(Thickness{ 14, 10, 14, 10 });
+
             StackPanel item_content;
-            item_content.Spacing(3);
+            item_content.Spacing(4);
+
+            Grid header;
+            header.ColumnSpacing(8);
+            ColumnDefinition name_col;
+            name_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+            ColumnDefinition badge_col;
+            badge_col.Width(GridLengthHelper::Auto());
+            header.ColumnDefinitions().Append(name_col);
+            header.ColumnDefinitions().Append(badge_col);
 
             TextBlock title;
             title.Text(FromUtf8(row.name));
             title.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
             title.TextWrapping(TextWrapping::Wrap);
+            title.VerticalAlignment(VerticalAlignment::Center);
+            Grid::SetColumn(title, 0);
+            header.Children().Append(title);
+
+            if (row.is_current)
+            {
+                Border badge;
+                if (accent_badge_style) badge.Style(accent_badge_style);
+                TextBlock badge_text;
+                badge_text.Text(Text(L"ActiveProfileLabel"));
+                if (accent_badge_text_style) badge_text.Style(accent_badge_text_style);
+                badge.Child(badge_text);
+                Grid::SetColumn(badge, 1);
+                header.Children().Append(badge);
+            }
+            item_content.Children().Append(header);
 
             TextBlock details;
             details.Text(FormatProfileListDetails(row));
-            details.TextWrapping(TextWrapping::Wrap);
-            item_content.Children().Append(title);
+            if (secondary_text_style)
+            {
+                details.Style(secondary_text_style);
+            }
+            else
+            {
+                details.TextWrapping(TextWrapping::Wrap);
+            }
             item_content.Children().Append(details);
 
+            card.Child(item_content);
+
             ListViewItem item;
-            item.Content(item_content);
+            item.Content(card);
+            item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+            item.Padding(Thickness{ 0, 3, 0, 3 });
             ProfilesList().Items().Append(item);
         }
 
@@ -383,7 +440,8 @@ namespace winrt::WaypointWindows::implementation
             return;
         }
         auto const list_item = ProfilesList().Items().GetAt(static_cast<std::uint32_t>(index)).try_as<ListViewItem>();
-        auto const content = list_item ? list_item.Content().try_as<StackPanel>() : nullptr;
+        auto const card = list_item ? list_item.Content().try_as<Border>() : nullptr;
+        auto const content = card ? card.Child().try_as<StackPanel>() : nullptr;
         if (content && content.Children().Size() >= 2U)
         {
             if (auto const details = content.Children().GetAt(1).try_as<TextBlock>())

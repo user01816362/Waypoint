@@ -106,6 +106,7 @@ namespace winrt::WaypointWindows::implementation
             co_return;
         }
         m_pending_package_operations = std::move(operations);
+        UpdateGlobalRecoveryBanner();
         if (m_pending_package_operations.empty())
         {
             PackageRecoveryStatusText().Text(Text(L"PackageRecoveryEmptyStatus"));

@@ -177,6 +177,7 @@ namespace winrt::WaypointWindows::implementation
 
         co_await ui_thread;
         SetAppUpdateBusy(false);
+        RefreshDownloads();
         if (malformed_response)
         {
             AppUpdateStatusText().Text(Text(L"AppUpdateCheckFailedStatus") + L" " + Text(L"AppUpdateMalformedResponseError"));
@@ -371,6 +372,7 @@ namespace winrt::WaypointWindows::implementation
 
         co_await ui_thread;
         SetAppUpdateBusy(false);
+        RefreshDownloads();
         if (malformed_response)
         {
             auto const failure_status = automatic ? L"AppUpdateAutoStageFailedStatus" : L"AppUpdateStageFailedStatus";

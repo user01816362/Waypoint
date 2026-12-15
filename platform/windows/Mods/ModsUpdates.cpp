@@ -564,6 +564,8 @@ namespace winrt::WaypointWindows::implementation
         co_await ui_thread;
         m_profile_mod_update_confirmation_open = false;
         SetProfileModOperationBusy(false);
+        RefreshDownloads();
+        if (cleanup_pending) RefreshPackageRecovery();
         hstring completion_status;
         if (!error_message.empty() || invalid_response || candidate_changed)
         {

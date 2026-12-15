@@ -41,9 +41,14 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::UpdateSettingsSaveControls()
     {
+        auto const enabled = m_core != nullptr && !m_settings_save_in_flight;
         if (SaveSettingsButton())
         {
-            SaveSettingsButton().IsEnabled(m_core != nullptr && !m_settings_save_in_flight);
+            SaveSettingsButton().IsEnabled(enabled);
+        }
+        if (SaveShortcutsButton())
+        {
+            SaveShortcutsButton().IsEnabled(enabled);
         }
     }
 

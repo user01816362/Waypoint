@@ -290,6 +290,7 @@ namespace winrt::WaypointWindows::implementation
 
         SetCatalogPackageOperationBusy(true);
         CatalogPackageOperationStatusText().Text(Text(L"CatalogPackageDownloadingStatus"));
+        RefreshDownloads();
 
         winrt::apartment_context ui_thread;
         hstring error_message;
@@ -375,6 +376,8 @@ namespace winrt::WaypointWindows::implementation
 
         co_await ui_thread;
         SetCatalogPackageOperationBusy(false);
+        RefreshDownloads();
+        RefreshPackageRecovery();
         hstring completion_status;
         if (invalid_response)
         {

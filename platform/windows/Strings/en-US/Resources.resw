@@ -20,7 +20,7 @@
   <data name="GameInstallationsDescriptionControl.Text" xml:space="preserve"><value>Find games through a store or choose a folder containing one or more games.</value></data>
   <data name="DiscoverGamesButton.Content" xml:space="preserve"><value>Discover installed games</value></data>
   <data name="ChooseGameFolderButton.Content" xml:space="preserve"><value>Choose game folder</value></data>
-  <data name="RefreshGameInstallationsButton.Content" xml:space="preserve"><value>Refresh installations</value></data>
+  <data name="RefreshGameInstallationsButton.Content" xml:space="preserve"><value>Refresh</value></data>
   <data name="GameInstallationsProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game installations operation in progress</value></data>
   <data name="GameInstallationsStatusControl.Text" xml:space="preserve"><value>Loading game installations…</value></data>
   <data name="GameInstallationsStatusControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game installations status</value></data>
@@ -192,10 +192,10 @@
   <data name="ProfileFolderSyncUseSharedDescription" xml:space="preserve"><value>Waypoint will replace this profile’s contents with the selected shared copy and publish a resolved revision. This device keeps its own installation scope; installation IDs are not transferred between devices. The local and shared conflict copies remain preserved.</value></data>
   <data name="ProfileModsHeadingControl.Text" xml:space="preserve"><value>Installed mods</value></data>
   <data name="ProfileModsDescriptionControl.Text" xml:space="preserve"><value>Review packages in the active profile and update catalog packages when a verified candidate is available. Package changes stay in Waypoint's private store and profile; game files are not changed.</value></data>
-  <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Import local mod…</value></data>
+  <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Import…</value></data>
   <data name="ImportLocalPackageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Import local mod file (ZIP, DLL, dylib, or SO), or drop a file on this page</value></data>
-  <data name="RefreshProfileModsButton.Content" xml:space="preserve"><value>Refresh profile mods</value></data>
-  <data name="UpdateAllProfileModsButton.Content" xml:space="preserve"><value>Update all available</value></data>
+  <data name="RefreshProfileModsButton.Content" xml:space="preserve"><value>Refresh</value></data>
+  <data name="UpdateAllProfileModsButton.Content" xml:space="preserve"><value>Update All</value></data>
   <data name="UpdateAllProfileModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review and update every profile package with an available candidate</value></data>
   <data name="ProfileModsProgressRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile mod operation in progress</value></data>
   <data name="ProfileModsStatusControl.Text" xml:space="preserve"><value>Loading installed mods…</value></data>
@@ -218,8 +218,8 @@
   <data name="ClearProfileModPinButton.Content" xml:space="preserve"><value>Clear pin</value></data>
   <data name="IgnoreProfileModButton.Content" xml:space="preserve"><value>Ignore version</value></data>
   <data name="ClearProfileModIgnoreButton.Content" xml:space="preserve"><value>Clear ignored version</value></data>
-  <data name="RemoveProfileModButton.Content" xml:space="preserve"><value>Remove from profile</value></data>
-  <data name="ProfileModLoadOrderNoticeControl.Text" xml:space="preserve"><value>Load order is shown for reference. Editing is unavailable because no game adapter has verified load-order enforcement.</value></data>
+  <data name="RemoveProfileModButton.Content" xml:space="preserve"><value>Remove</value></data>
+  <data name="ProfileModLoadOrderNoticeControl.Text" xml:space="preserve"><value>Load order determines which mod wins overlapping file conflicts (later entries win).</value></data>
   <data name="ProfileModLaunchBoundaryControl.Text" xml:space="preserve"><value>Imported packages remain in Waypoint's private store and profile. This does not install game files, enable a payload, or make modded launch available.</value></data>
   <data name="ProfileModsNoActiveProfileStatus" xml:space="preserve"><value>Select an active profile before managing packages.</value></data>
   <data name="ProfileModsLoadingStatus" xml:space="preserve"><value>Loading the active profile's packages…</value></data>
@@ -551,7 +551,7 @@
   <data name="ActivityEvents.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Recent manager activity</value></data>
   <data name="LibraryNavigationItem.Content" xml:space="preserve"><value>Library</value></data>
   <data name="ManageProfilesButton.Content" xml:space="preserve"><value>Manage profiles</value></data>
-  <data name="ProfilesNavigationItem.Content" xml:space="preserve"><value>Profiles</value></data>
+  <data name="ProfilesNavigationItem.Content" xml:space="preserve"><value>Presets</value></data>
   <data name="ModsNavigationItem.Content" xml:space="preserve"><value>Mods</value></data>
   <data name="ConfigurationNavigationItem.Content" xml:space="preserve"><value>Configuration</value></data>
   <data name="ActivityNavigationItem.Content" xml:space="preserve"><value>Activity</value></data>
@@ -565,7 +565,7 @@
   <data name="ModdedLaunchAvailable" xml:space="preserve"><value>A modded launch route is verified.</value></data>
   <data name="AppVersionPrefix" xml:space="preserve"><value>Waypoint version</value></data>
 
-  <data name="ProfilesHeading" xml:space="preserve"><value>Profiles</value></data>
+  <data name="ProfilesHeading" xml:space="preserve"><value>Presets</value></data>
   <data name="ProfilesSummary" xml:space="preserve"><value>Keep mod setups separate by installation and manage scope explicitly.</value></data>
   <data name="ProfilesList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mod profiles</value></data>
   <data name="ProfilesEmptyControl.Text" xml:space="preserve"><value>No profiles yet. Create or import a profile to get started.</value></data>
@@ -576,22 +576,22 @@
   <data name="ProfileTargetGamePrefix" xml:space="preserve"><value>Game</value></data>
   <data name="ProfileInstalledPackageCountLabel" xml:space="preserve"><value>Installed</value></data>
   <data name="ProfileEnabledPackageCountLabel" xml:space="preserve"><value>Enabled</value></data>
-  <data name="CreateProfileButtonControl.Content" xml:space="preserve"><value>Create profile</value></data>
+  <data name="CreateProfileButtonControl.Content" xml:space="preserve"><value>Create preset</value></data>
   <data name="CreateProfileButton" xml:space="preserve"><value>Create profile</value></data>
   <data name="CloneProfileButtonControl.Content" xml:space="preserve"><value>Clone</value></data>
   <data name="CloneProfileButton" xml:space="preserve"><value>Clone</value></data>
   <data name="RenameProfileButtonControl.Content" xml:space="preserve"><value>Rename</value></data>
   <data name="RenameProfileButton" xml:space="preserve"><value>Rename</value></data>
   <data name="DeleteProfileButtonControl.Content" xml:space="preserve"><value>Delete</value></data>
-  <data name="ExportProfileButton.Content" xml:space="preserve"><value>Export</value></data>
+  <data name="ExportProfileButton.Content" xml:space="preserve"><value>Export JSON</value></data>
   <data name="ExportProfileLabel" xml:space="preserve"><value>Export</value></data>
   <data name="DefaultProfileBundleFileName" xml:space="preserve"><value>Waypoint.zip</value></data>
   <data name="RestoreProfileButtonControl.Content" xml:space="preserve"><value>Restore</value></data>
-  <data name="ChangeProfileTargetButton.Content" xml:space="preserve"><value>Change profile scope</value></data>
-  <data name="MoveProfileToUnassignedButton.Content" xml:space="preserve"><value>Move to unassigned</value></data>
+  <data name="ChangeProfileTargetButton.Content" xml:space="preserve"><value>Change scope</value></data>
+  <data name="MoveProfileToUnassignedButton.Content" xml:space="preserve"><value>Unassign</value></data>
   <data name="ProfileAssignToSelectedInstallationButton" xml:space="preserve"><value>Assign to selected installation</value></data>
   <data name="ProfileAssignToSelectedGameButton" xml:space="preserve"><value>Assign to verified game</value></data>
-  <data name="ImportProfileButton.Content" xml:space="preserve"><value>Import</value></data>
+  <data name="ImportProfileButton.Content" xml:space="preserve"><value>Import file…</value></data>
   <data name="ActiveProfileLabel" xml:space="preserve"><value>Active</value></data>
   <data name="InactiveProfileLabel" xml:space="preserve"><value>Inactive</value></data>
   <data name="EnabledModsSuffix" xml:space="preserve"><value>enabled mods</value></data>
@@ -829,13 +829,13 @@
   <data name="NavigationShortcutsDescription.Text" xml:space="preserve"><value>Choose a number for each section. The shortcut uses Control+Alt; duplicate assignments are blocked.</value></data>
   <data name="LibraryShortcutLabel.Text" xml:space="preserve"><value>Library</value></data>
   <data name="LibraryShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Library navigation shortcut</value></data>
-  <data name="ProfilesShortcutLabel.Text" xml:space="preserve"><value>Profiles</value></data>
+  <data name="ProfilesShortcutLabel.Text" xml:space="preserve"><value>Presets</value></data>
   <data name="ProfilesShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profiles navigation shortcut</value></data>
   <data name="ModsShortcutLabel.Text" xml:space="preserve"><value>Mods</value></data>
   <data name="ModsShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mods navigation shortcut</value></data>
   <data name="ConfigurationShortcutLabel.Text" xml:space="preserve"><value>Configuration</value></data>
   <data name="ConfigurationShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Configuration navigation shortcut</value></data>
-  <data name="ActivityShortcutLabel.Text" xml:space="preserve"><value>Activity</value></data>
+  <data name="ActivityShortcutLabel.Text" xml:space="preserve"><value>Diagnostics &amp; Recovery</value></data>
   <data name="ActivityShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Activity navigation shortcut</value></data>
   <data name="SettingsShortcutLabel.Text" xml:space="preserve"><value>Settings</value></data>
   <data name="SettingsShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings navigation shortcut</value></data>
@@ -850,7 +850,7 @@
   <data name="ConfigFieldsControl.Content" xml:space="preserve"><value>Edit fields</value></data>
   <data name="ConfigApplyFields" xml:space="preserve"><value>Apply to draft</value></data>
   <data name="ConfigFieldsError" xml:space="preserve"><value>Use a JSON object with simple fields. Check numbers and field sizes, or edit the JSON directly.</value></data>
-  <data name="ExportBundleButton.Content" xml:space="preserve"><value>Export portable ZIP…</value></data>
+  <data name="ExportBundleButton.Content" xml:space="preserve"><value>Export ZIP…</value></data>
   <data name="ProfileFormats" xml:space="preserve"><value>Profile archive (JSON or ZIP)</value></data>
   <data name="BundleReview" xml:space="preserve"><value>Only import packages from a source you trust.</value></data>
   <data name="BundleChoose" xml:space="preserve"><value>Select local packages to include. Save to a new ZIP file.</value></data>
@@ -907,7 +907,7 @@
   <data name="ProfileModsFilterDisabledOption.Content" xml:space="preserve"><value>Disabled</value></data>
   <data name="ProfileModsSortCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Sort installed packages</value></data>
   <data name="ProfileModsSortNameOption.Content" xml:space="preserve"><value>Name</value></data>
-  <data name="ProfileModsSortEnabledFirstOption.Content" xml:space="preserve"><value>Enabled first</value></data>
+  <data name="ProfileModsSortEnabledFirstOption.Content" xml:space="preserve"><value>Enabled</value></data>
   <data name="ProfileModsSortVersionOption.Content" xml:space="preserve"><value>Version</value></data>
   <data name="ProfileModToggleOn" xml:space="preserve"><value>Enabled</value></data>
   <data name="ProfileModToggleOff" xml:space="preserve"><value>Disabled</value></data>
@@ -954,4 +954,154 @@
   <data name="ManagerError_package_error" xml:space="preserve"><value>Check the package files and available space, then review Activity.</value></data>
   <data name="ManagerError_update_error" xml:space="preserve"><value>Check your connection and update channel, then try again.</value></data>
   <data name="ManagerError_operation_failed" xml:space="preserve"><value>Waypoint could not complete this action. Review Activity for details.</value></data>
+
+  <!-- Fluent 2 Workspace, Navigation, Recovery & Downloads -->
+  <data name="ActiveGameHeaderFallback" xml:space="preserve"><value>Selected Game</value></data>
+  <data name="GlobalRecoveryInfoBar.Title" xml:space="preserve"><value>Package recovery required</value></data>
+  <data name="GlobalRecoveryInfoBar.Message" xml:space="preserve"><value>Interrupted package store operations need your review.</value></data>
+  <data name="GlobalRecoveryBannerMessage" xml:space="preserve"><value>{count} interrupted package store operation(s) require review.</value></data>
+  <data name="OpenRecoveryButton.Content" xml:space="preserve"><value>Review recovery</value></data>
+  <data name="BackToLibraryButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Back to Library</value></data>
+  <data name="BackToLibraryLabel.Text" xml:space="preserve"><value>Library</value></data>
+  <data name="WorkspaceContextButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Switch active game or preset</value></data>
+  <data name="WorkspaceSwitchGameAction" xml:space="preserve"><value>Switch game (Library)</value></data>
+  <data name="WorkspaceManagePresetsAction" xml:space="preserve"><value>Manage presets…</value></data>
+  <data name="HeaderPlayButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Play active game</value></data>
+  <data name="HeaderPlayLabel.Text" xml:space="preserve"><value>Play</value></data>
+  <data name="HeaderDownloadsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Active downloads</value></data>
+  <data name="HeaderDownloadsLabel.Text" xml:space="preserve"><value>Downloads</value></data>
+  <data name="HeaderDownloadsFlyoutTitle.Text" xml:space="preserve"><value>Active downloads</value></data>
+  <data name="HeaderDownloadsEmptyText.Text" xml:space="preserve"><value>No active downloads.</value></data>
+  <data name="SettingsSectionBar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings sections</value></data>
+  <data name="SettingsGeneralItem.Text" xml:space="preserve"><value>General</value></data>
+  <data name="SettingsShortcutsItem.Text" xml:space="preserve"><value>Shortcuts</value></data>
+  <data name="SettingsDiagnosticsItem.Text" xml:space="preserve"><value>Diagnostics &amp; Recovery</value></data>
+  <data name="NavigationShortcutsHeadingControl.Text" xml:space="preserve"><value>Navigation shortcuts</value></data>
+
+  <!-- Library Game Cards & Runtime Inspector -->
+  <data name="GameCardMissingBadge" xml:space="preserve"><value>Missing</value></data>
+  <data name="GameCardModsShortLabel" xml:space="preserve"><value>mods</value></data>
+  <data name="GameCardPlayShortLabel" xml:space="preserve"><value>Play</value></data>
+  <data name="GameCardManageShortLabel" xml:space="preserve"><value>Manage</value></data>
+  <data name="GameCardInspectRuntimeTooltip" xml:space="preserve"><value>Inspect runtime &amp; details</value></data>
+  <data name="GameDetailsOpenFolderAction" xml:space="preserve"><value>Open folder</value></data>
+  <data name="GameDetailsOpenFolderFailedStatus" xml:space="preserve"><value>Could not open the game installation folder.</value></data>
+  <data name="GameRuntimeSectionHeading" xml:space="preserve"><value>Runtime inspection</value></data>
+  <data name="GameDetailsInstallSectionHeading" xml:space="preserve"><value>Installation &amp; compatibility</value></data>
+  <data name="GameDetailsPathLabel" xml:space="preserve"><value>Installation folder</value></data>
+  <data name="GameRuntimeEngineLabel" xml:space="preserve"><value>Engine</value></data>
+  <data name="GameRuntimeRuntimeLabel" xml:space="preserve"><value>Runtime</value></data>
+  <data name="GameRuntimeArchitectureLabel" xml:space="preserve"><value>Architecture</value></data>
+  <data name="GameRuntimeEnvironmentLabel" xml:space="preserve"><value>Environment</value></data>
+  <data name="GameRuntimeLoadersLabel" xml:space="preserve"><value>Detected loaders</value></data>
+  <data name="GameRuntimePrimaryExeLabel" xml:space="preserve"><value>Primary executable</value></data>
+  <data name="GameRuntimeEvidenceLabel" xml:space="preserve"><value>Runtime evidence</value></data>
+  <data name="GameRuntimeUnknownValue" xml:space="preserve"><value>Unknown</value></data>
+  <data name="GameRuntimeNoneDetected" xml:space="preserve"><value>None detected</value></data>
+  <data name="GameRuntimeEnvNative" xml:space="preserve"><value>Native</value></data>
+  <data name="GameRuntimeEnvProton" xml:space="preserve"><value>Steam Proton</value></data>
+  <data name="GameRuntimeEnvRosetta" xml:space="preserve"><value>macOS Rosetta</value></data>
+  <data name="GameRuntimeInspectFailedStatus" xml:space="preserve"><value>Runtime inspection failed:</value></data>
+  <data name="GameRuntimeUnavailableStatus" xml:space="preserve"><value>Runtime inspection is unavailable because the installation folder is missing.</value></data>
+
+  <!-- Mods Overhaul: Health, Cascade, Sort, Load Order, Conflicts, Bulk & Inspector -->
+  <data name="ProfileHealthButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review preset health</value></data>
+  <data name="ProfileHealthCheckingLabel" xml:space="preserve"><value>Checking…</value></data>
+  <data name="ProfileHealthHealthyLabel" xml:space="preserve"><value>Healthy</value></data>
+  <data name="ProfileHealthWarningsCountLabel" xml:space="preserve"><value>{count} warnings</value></data>
+  <data name="ProfileHealthIssuesCountLabel" xml:space="preserve"><value>{count} issues</value></data>
+  <data name="ProfileHealthDialogTitle" xml:space="preserve"><value>Preset health</value></data>
+  <data name="ProfileHealthErrorsLabel" xml:space="preserve"><value>Errors</value></data>
+  <data name="ProfileHealthWarningsLabel" xml:space="preserve"><value>Warnings</value></data>
+  <data name="ProfileHealthConflictsLabel" xml:space="preserve"><value>File conflicts</value></data>
+  <data name="ProfileHealthMissingDepsLabel" xml:space="preserve"><value>Missing dependencies</value></data>
+  <data name="ProfileHealthDisabledDepsLabel" xml:space="preserve"><value>Disabled dependencies</value></data>
+  <data name="ProfileHealthUpdatesLabel" xml:space="preserve"><value>Updates available</value></data>
+  <data name="ProfileHealthNoIssuesStatus" xml:space="preserve"><value>No health issues detected in this preset.</value></data>
+  <data name="ProfileHealthIssuesHeading" xml:space="preserve"><value>Detected issues</value></data>
+  <data name="ProfileHealthEnableDepsAction" xml:space="preserve"><value>Enable Dependencies</value></data>
+  <data name="ProfileHealthDepsEnabledStatus" xml:space="preserve"><value>Enabled {count} dependency package(s).</value></data>
+  <data name="EnableAllProfileModsButton.Content" xml:space="preserve"><value>Enable All</value></data>
+  <data name="DisableAllProfileModsButton.Content" xml:space="preserve"><value>Disable All</value></data>
+  <data name="ProfileModEnableAllCompletedStatus" xml:space="preserve"><value>Enabled {count} mod(s).</value></data>
+  <data name="ProfileModDisableAllCompletedStatus" xml:space="preserve"><value>Disabled {count} mod(s).</value></data>
+  <data name="ProfileModEnableAllSkippedStatus" xml:space="preserve"><value>{count} skipped due to missing dependencies</value></data>
+  <data name="ProfileModsSortLoadOrderOption.Content" xml:space="preserve"><value>Load Order</value></data>
+  <data name="ProfileModsSortUpdatesOption.Content" xml:space="preserve"><value>Updates</value></data>
+  <data name="ProfileModsSortConflictsOption.Content" xml:space="preserve"><value>Conflicts</value></data>
+  <data name="ProfileModsBulkSelectedCount" xml:space="preserve"><value>{count} selected</value></data>
+  <data name="BulkEnableModsButton.Content" xml:space="preserve"><value>Enable</value></data>
+  <data name="BulkDisableModsButton.Content" xml:space="preserve"><value>Disable</value></data>
+  <data name="BulkRemoveModsButton.Content" xml:space="preserve"><value>Remove</value></data>
+  <data name="BulkClearSelectionButton.Content" xml:space="preserve"><value>Clear</value></data>
+  <data name="ProfileModsBulkRemoveConfirmTitle" xml:space="preserve"><value>Remove {count} selected mod(s)?</value></data>
+  <data name="ProfileModsBulkRemoveConfirmDescription" xml:space="preserve"><value>The selected packages will be removed from this preset. Package files stay in Waypoint's private store for revision history.</value></data>
+  <data name="ProfileModsBulkRemovedStatus" xml:space="preserve"><value>Removed {count} mod(s) from the preset.</value></data>
+  <data name="ProfileModSelectCheckboxPrefix" xml:space="preserve"><value>Select</value></data>
+  <data name="ProfileModSourceLocalShort" xml:space="preserve"><value>Local</value></data>
+  <data name="ProfileModSourceCatalogShort" xml:space="preserve"><value>Catalog</value></data>
+  <data name="ProfileModMissingDependencySubtitle" xml:space="preserve"><value>Missing required dependency</value></data>
+  <data name="ProfileModDisabledDependencySubtitle" xml:space="preserve"><value>Required dependency disabled</value></data>
+  <data name="ProfileModConflictsSubtitle" xml:space="preserve"><value>{count} file conflict(s)</value></data>
+  <data name="ProfileModUpdateShortButton" xml:space="preserve"><value>Update</value></data>
+  <data name="ProfileModMenuInspectLabel" xml:space="preserve"><value>Inspect</value></data>
+  <data name="ProfileModMenuMoveUpLabel" xml:space="preserve"><value>Move Up</value></data>
+  <data name="ProfileModMenuMoveDownLabel" xml:space="preserve"><value>Move Down</value></data>
+  <data name="ProfileModMenuEditConfigLabel" xml:space="preserve"><value>Edit Config</value></data>
+  <data name="ProfileModInspectorEmptyControl.Text" xml:space="preserve"><value>Select a mod to inspect provenance, dependencies, file conflicts, and load order.</value></data>
+  <data name="ProfileModLoadOrderShortLabel" xml:space="preserve"><value>Load order</value></data>
+  <data name="InspectorMoveUpButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Move mod earlier in load order</value></data>
+  <data name="InspectorMoveDownButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Move mod later in load order</value></data>
+  <data name="InspectorEditConfigButton.Content" xml:space="preserve"><value>Edit Config</value></data>
+  <data name="ProfileModConflictsHeadingControl.Text" xml:space="preserve"><value>File conflicts</value></data>
+  <data name="ProfileModConflictIdenticalLabel" xml:space="preserve"><value>Identical file content</value></data>
+  <data name="ProfileModConflictWinsLabel" xml:space="preserve"><value>Wins conflict (later in load order)</value></data>
+  <data name="ProfileModConflictOverwrittenByPrefix" xml:space="preserve"><value>Overwritten by</value></data>
+  <data name="ProfileModReorderedStatus" xml:space="preserve"><value>Load order updated.</value></data>
+  <data name="ProfileModMissingDepsDialogTitle" xml:space="preserve"><value>Missing required dependencies</value></data>
+  <data name="ProfileModMissingDepsDialogIntro" xml:space="preserve"><value>Install these required dependencies into the preset before enabling this mod:</value></data>
+  <data name="ProfileModCascadeEnableTitle" xml:space="preserve"><value>Enable required dependencies?</value></data>
+  <data name="ProfileModCascadeEnableIntro" xml:space="preserve"><value>Enabling this mod will also enable its required dependencies:</value></data>
+  <data name="ProfileModCascadeEnableAction" xml:space="preserve"><value>Enable all</value></data>
+  <data name="ProfileModCascadeDisableTitle" xml:space="preserve"><value>Disable dependent mods?</value></data>
+  <data name="ProfileModCascadeDisableIntro" xml:space="preserve"><value>Other enabled mods depend on this package. Disabling it will also disable:</value></data>
+  <data name="ProfileModCascadeDisableAction" xml:space="preserve"><value>Disable all</value></data>
+  <data name="ProfileModToggleCancelledStatus" xml:space="preserve"><value>Mod state change cancelled.</value></data>
+
+  <!-- Typed .cfg/.ini Configuration Editor -->
+  <data name="ConfigFileSelectorCombo.Header" xml:space="preserve"><value>Configuration file</value></data>
+  <data name="ConfigFileSelectorCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Select configuration file</value></data>
+  <data name="ConfigRawTextToggle.Header" xml:space="preserve"><value>Raw text</value></data>
+  <data name="ConfigRawTextToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Toggle raw text configuration editor</value></data>
+  <data name="ConfigRawTextEditor.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Raw configuration file text</value></data>
+  <data name="SaveConfigFileButton.Content" xml:space="preserve"><value>Save</value></data>
+  <data name="ResetConfigFileButton.Content" xml:space="preserve"><value>Reset to Default</value></data>
+  <data name="ReloadConfigFileButton.Content" xml:space="preserve"><value>Reload</value></data>
+  <data name="ConfigurationFileOverrideTag" xml:space="preserve"><value>Override</value></data>
+  <data name="ConfigFileNoEntriesStatus" xml:space="preserve"><value>No structured entries found. Switch to Raw text to edit this file directly.</value></data>
+  <data name="ConfigFieldDefaultPrefix" xml:space="preserve"><value>Default</value></data>
+  <data name="ConfigFieldRangePrefix" xml:space="preserve"><value>Range</value></data>
+  <data name="ConfigBooleanTrueLabel" xml:space="preserve"><value>True</value></data>
+  <data name="ConfigBooleanFalseLabel" xml:space="preserve"><value>False</value></data>
+  <data name="ConfigFileDefaultStatus" xml:space="preserve"><value>Using package default configuration file.</value></data>
+  <data name="ConfigFileOverrideStatus" xml:space="preserve"><value>A preset override is saved for this configuration file.</value></data>
+  <data name="ConfigFileUnsavedStatus" xml:space="preserve"><value>Unsaved changes to this configuration file.</value></data>
+  <data name="ConfigFileSavedStatus" xml:space="preserve"><value>Configuration file override saved.</value></data>
+  <data name="ConfigFileResetConfirmTitle" xml:space="preserve"><value>Reset configuration file to default?</value></data>
+  <data name="ConfigFileResetConfirmDescription" xml:space="preserve"><value>This removes your preset override for this configuration file and restores the package default.</value></data>
+  <data name="ConfigFileResetAction" xml:space="preserve"><value>Reset to Default</value></data>
+  <data name="ConfigFileResetStatus" xml:space="preserve"><value>Configuration file restored to package defaults.</value></data>
+
+  <!-- Presets Share Codes -->
+  <data name="ImportShareCodeButton.Content" xml:space="preserve"><value>Import Share Code…</value></data>
+  <data name="CopyShareCodeButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Copy preset share code</value></data>
+  <data name="CopyShareCodeLabel.Text" xml:space="preserve"><value>Copy Share Code</value></data>
+  <data name="ImportShareCodeTitle" xml:space="preserve"><value>Import Share Code</value></data>
+  <data name="ImportShareCodePreviewAction" xml:space="preserve"><value>Preview</value></data>
+  <data name="ProfileShareCodeInputLabel" xml:space="preserve"><value>Waypoint share code</value></data>
+  <data name="ProfileShareCodeInputPlaceholder" xml:space="preserve"><value>Paste a Waypoint preset share code…</value></data>
+  <data name="ProfileShareCodeRequiredStatus" xml:space="preserve"><value>Paste a share code before continuing.</value></data>
+  <data name="ProfileShareCodeConflictNotice" xml:space="preserve"><value>A preset with this ID already exists. Choose whether to keep both or replace the existing preset.</value></data>
+  <data name="ProfileShareCodeCopiedStatus" xml:space="preserve"><value>Share code copied to clipboard.</value></data>
+  <data name="ProfileShareCodeImportedStatus" xml:space="preserve"><value>Preset imported from share code.</value></data>
 </root>

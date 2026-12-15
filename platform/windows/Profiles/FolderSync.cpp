@@ -45,6 +45,7 @@ namespace winrt::WaypointWindows::implementation
         ProfileFolderSyncProgressRing().Visibility(busy ? Visibility::Visible : Visibility::Collapsed);
         ProfilesList().IsEnabled(!busy);
         CreateProfileButton().IsEnabled(manager_available && !busy);
+        if (ImportShareCodeButton()) ImportShareCodeButton().IsEnabled(manager_available && !busy && !conflict_matches_active);
         ImportProfileButton().IsEnabled(manager_available && !busy && !conflict_matches_active);
         EnableProfileActions(manager_available && !busy && selected_profile.has_value());
         DeleteProfileButton().IsEnabled(manager_available && !busy && selected_profile.has_value()
