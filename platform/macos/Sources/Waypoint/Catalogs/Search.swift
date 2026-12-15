@@ -22,6 +22,7 @@ struct CatalogSearchPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                 TextField(waypointString("catalog.search_placeholder"), text: $query)
                     .disabled(isLoading)
+                    .onSubmit(onSearch)
                     .accessibilityLabel(waypointString("catalog.search_placeholder"))
                 ViewThatFits(in: .horizontal) {
                     searchFilters
@@ -87,6 +88,7 @@ struct CatalogSearchPanel: View {
             }
         }
         .disabled(isLoading || isMutationRunning)
+        .onChange(of: sourceFilterID) { _, _ in onSearch() }
         .accessibilityLabel(waypointString("catalog.source_filter"))
     }
 
@@ -97,6 +99,7 @@ struct CatalogSearchPanel: View {
             Text(waypointString("catalog.filter_available")).tag(CatalogProfileFilter.notInActiveProfile)
         }
         .disabled(isLoading || isMutationRunning)
+        .onChange(of: installedFilter) { _, _ in onSearch() }
         .accessibilityLabel(waypointString("catalog.installed_filter"))
     }
 }

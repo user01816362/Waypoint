@@ -1,13 +1,13 @@
 import Foundation
 
-struct LocalPackageArchiveEntry: Identifiable, Sendable {
+struct LocalPackageArchiveEntry: Identifiable, Equatable, Sendable {
     var id: String { relativePath }
     let relativePath: String
     let uncompressedBytes: UInt64
     let isDirectory: Bool
 }
 
-struct LocalPackageArchiveReview: Sendable {
+struct LocalPackageArchiveReview: Equatable, Sendable {
     let suggestions: [String: String]
     let reviewID: String
     let fileName: String
@@ -17,7 +17,7 @@ struct LocalPackageArchiveReview: Sendable {
     let entries: [LocalPackageArchiveEntry]
 }
 
-struct LocalPackageReview: Identifiable, Sendable {
+struct LocalPackageReview: Identifiable, Equatable, Sendable {
     var id: String { review.reviewID }
     let review: LocalPackageArchiveReview
     let archiveURL: URL
@@ -37,7 +37,7 @@ struct LocalPackageImportResult: Sendable {
     let cleanupPending: Bool
 }
 
-struct ProfileModSource: Sendable {
+struct ProfileModSource: Equatable, Sendable {
     let kind: String
     let catalogID: String?
     let sha256: String?
@@ -102,19 +102,30 @@ struct ProfileModUpdateCandidate: Equatable, Sendable {
     let planSHA256: String?
 }
 
-struct ProfileModSummary: Identifiable, Sendable {
+struct ProfileModSummary: Identifiable, Equatable, Sendable {
     var id: String { packageID }
     let packageID: String
     let version: String
-    let enabled: Bool
+    var enabled: Bool
     let source: ProfileModSource
     let dependencies: [String]
     let pinnedVersion: String?
     let ignoredVersion: String?
     let updateCandidate: ProfileModUpdateCandidate?
-    let loadOrderIndex: UInt64?
+    var loadOrderIndex: UInt64?
     let hasConfigurationOverride: Bool
     let configurationJSON: String
+}
+
+struct ProfileModToggleResult: Equatable, Sendable {
+    let revision: UInt64
+    let enabled: Bool
+    let loadOrder: [String]
+}
+
+enum ProfileModToggleTaskResult: Sendable {
+    case updated(ProfileModToggleResult)
+    case failure(String)
 }
 
 struct ProfileModsSnapshot: Sendable {

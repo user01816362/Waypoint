@@ -6,6 +6,11 @@ extension ShellModel {
         localPackageStatusMessage = waypointString("mods.local_package_review_failed")
     }
 
+    private func releaseLocalPackageFileAccess() {
+        activeLocalPackageFileAccess?.stop()
+        activeLocalPackageFileAccess = nil
+    }
+
     func reviewLocalPackage(at url: URL, for profile: ProfileSummary) {
         guard !localPackageReviewIsRunning,
               !localPackageImportIsRunning,
@@ -15,33 +20,40 @@ extension ShellModel {
             reportLocalPackageError(waypointString("error.manager_unavailable"))
             return
         }
+        releaseLocalPackageFileAccess()
+        let fileAccess = SecurityScopedFileAccess(url: url)
+        guard fileAccess.hasAccess else {
+            fileAccess.stop()
+            reportLocalPackageError(waypointString("error.local_package_file_access"))
+            return
+        }
+        activeLocalPackageFileAccess = fileAccess
         localPackageReview = nil
         localPackageReviewIsRunning = true
         localPackageErrorMessage = nil
         localPackageStatusMessage = waypointString("mods.local_package_reviewing", url.lastPathComponent)
         let profileID = profile.id
         let profileName = profile.name
-        let fileAccessError = waypointString("error.local_package_file_access")
+        let archivePath = url.path
         let expectedRevision = profileModsProfileID == profile.id
             ? (profileModsRevision ?? profile.revision)
             : profile.revision
-        Task {
-            let result = await Task.detached(priority: .utility) {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                guard scoped || FileManager.default.isReadableFile(atPath: url.path) else {
-                    return LocalPackageReviewTaskResult.failure(fileAccessError)
-                }
-                do {
-                    return LocalPackageReviewTaskResult.success(try bridge.reviewLocalPackage(archivePath: url.path))
-                } catch {
-                    return LocalPackageReviewTaskResult.failure(error.localizedDescription)
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                withExtendedLifetime(fileAccess) {
+                    do {
+                        return LocalPackageReviewTaskResult.success(try bridge.reviewLocalPackage(archivePath: archivePath))
+                    } catch {
+                        return LocalPackageReviewTaskResult.failure(error.localizedDescription)
+                    }
                 }
             }.value
+            guard let self else { return }
             self.localPackageReviewIsRunning = false
             switch result {
             case .success(let archiveReview):
                 guard self.profiles.contains(where: { $0.id == profileID }) else {
+                    self.releaseLocalPackageFileAccess()
                     self.discardLocalPackageReviewToken(archiveReview.reviewID)
                     self.reportLocalPackageError(waypointString("mods.local_package_profile_missing"))
                     return
@@ -56,6 +68,7 @@ extension ShellModel {
                 self.localPackageStatusMessage = waypointString("mods.local_package_review_ready", archiveReview.fileName)
                 self.localPackageErrorMessage = nil
             case .failure(let message):
+                self.releaseLocalPackageFileAccess()
                 self.reportLocalPackageError(message)
             }
         }
@@ -80,32 +93,40 @@ extension ShellModel {
             localPackageErrorMessage = waypointString("mods.local_package_id_version_required")
             return
         }
+        if activeLocalPackageFileAccess == nil || activeLocalPackageFileAccess?.url != review.archiveURL {
+            releaseLocalPackageFileAccess()
+            let access = SecurityScopedFileAccess(url: review.archiveURL)
+            guard access.hasAccess else {
+                access.stop()
+                reportLocalPackageError(waypointString("error.local_package_file_access"))
+                return
+            }
+            activeLocalPackageFileAccess = access
+        }
         localPackageImportIsRunning = true
         localPackageErrorMessage = nil
         localPackageStatusMessage = waypointString("mods.local_package_importing", normalizedPackageID)
-        let archiveURL = review.archiveURL
         let reviewID = review.review.reviewID
-        let fileAccessError = waypointString("error.local_package_file_access")
-        Task {
-            let result = await Task.detached(priority: .utility) {
-                let scoped = archiveURL.startAccessingSecurityScopedResource()
-                defer { if scoped { archiveURL.stopAccessingSecurityScopedResource() } }
-                guard scoped || FileManager.default.isReadableFile(atPath: archiveURL.path) else {
-                    return LocalPackageImportTaskResult.failure(fileAccessError)
-                }
-                do {
-                    return LocalPackageImportTaskResult.success(try bridge.importLocalPackage(
-                        reviewID: review.review.reviewID,
-                        profileID: review.profileID,
-                        expectedRevision: review.expectedRevision,
-                        packageID: normalizedPackageID,
-                        version: normalizedVersion
-                    ))
-                } catch {
-                    return LocalPackageImportTaskResult.failure(error.localizedDescription)
+        let fileAccess = activeLocalPackageFileAccess
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                withExtendedLifetime(fileAccess) {
+                    do {
+                        return LocalPackageImportTaskResult.success(try bridge.importLocalPackage(
+                            reviewID: review.review.reviewID,
+                            profileID: review.profileID,
+                            expectedRevision: review.expectedRevision,
+                            packageID: normalizedPackageID,
+                            version: normalizedVersion
+                        ))
+                    } catch {
+                        return LocalPackageImportTaskResult.failure(error.localizedDescription)
+                    }
                 }
             }.value
+            guard let self else { return }
             self.localPackageImportIsRunning = false
+            self.releaseLocalPackageFileAccess()
             switch result {
             case .success(let imported):
                 self.localPackageStatusMessage = waypointString(
@@ -137,6 +158,7 @@ extension ShellModel {
         let tokenID = reviewID ?? currentReview?.review.reviewID
         if let tokenID { discardLocalPackageReviewToken(tokenID) }
         guard currentReview?.review.reviewID == tokenID else { return }
+        releaseLocalPackageFileAccess()
         localPackageReview = nil
         localPackageErrorMessage = nil
         localPackageStatusMessage = waypointString("mods.local_package_review_cancelled")

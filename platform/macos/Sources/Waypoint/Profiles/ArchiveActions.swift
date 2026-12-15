@@ -59,53 +59,67 @@ extension ShellModel {
         } catch { statusMessage = error.localizedDescription }
     }
 
-    func previewImport(_ url: URL) {
+    func previewImport(_ url: URL) async {
         importReview = nil
-        let hasAccess = url.startAccessingSecurityScopedResource()
-        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values.isRegularFile == true,
-                  let fileSize = values.fileSize,
-                  fileSize <= maximumProfileArchiveBytes else {
-                throw CoreBridgeError.requestFailed(waypointString("error.profile_archive_size"))
+        guard let bridge else {
+            statusMessage = waypointString("error.manager_unavailable")
+            return
+        }
+        let sizeError = waypointString("error.profile_archive_size")
+        let invalidError = waypointString("error.invalid_profile_archive")
+        let access = SecurityScopedFileAccess(url: url)
+        defer { access.stop() }
+        let result: Result<ProfileImportReview, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                guard values.isRegularFile == true,
+                      let fileSize = values.fileSize,
+                      fileSize <= maximumProfileArchiveBytes else {
+                    throw CoreBridgeError.requestFailed(sizeError)
+                }
+                let file = try FileHandle(forReadingFrom: url)
+                var archiveData = Data()
+                while archiveData.count <= maximumProfileArchiveBytes {
+                    let remaining = maximumProfileArchiveBytes + 1 - archiveData.count
+                    guard let chunk = try file.read(upToCount: remaining), !chunk.isEmpty else { break }
+                    archiveData.append(chunk)
+                }
+                try file.close()
+                guard archiveData.count <= maximumProfileArchiveBytes else {
+                    throw CoreBridgeError.requestFailed(sizeError)
+                }
+                guard let archiveJSON = String(data: archiveData, encoding: .utf8) else {
+                    throw CoreBridgeError.requestFailed(invalidError)
+                }
+                guard let payload = try bridge.request([
+                    "type": "preview-profile-import",
+                    "archive_json": archiveJSON,
+                ]) as? [String: Any],
+                let id = payload["profile_id"] as? String,
+                let name = payload["name"] as? String,
+                let sourceTarget = ProfileTarget(jsonValue: payload["source_target"]),
+                let target = ProfileTarget(jsonValue: payload["target"]) else {
+                    throw CoreBridgeError.invalidResponse
+                }
+                return .success(ProfileImportReview(
+                    id: id,
+                    name: name,
+                    existingRevision: CoreBridge.nonnegativeUInt64(payload["existing_revision"]),
+                    sourceTarget: sourceTarget,
+                    sourceTargetDisplayName: payload["source_target_display_name"] as? String,
+                    target: target,
+                    targetDisplayName: payload["target_display_name"] as? String,
+                    scopeChanged: payload["scope_changed"] as? Bool ?? false,
+                    archiveJSON: archiveJSON
+                ))
+            } catch {
+                return .failure(error)
             }
-            let file = try FileHandle(forReadingFrom: url)
-            var archiveData = Data()
-            while archiveData.count <= maximumProfileArchiveBytes {
-                let remaining = maximumProfileArchiveBytes + 1 - archiveData.count
-                guard let chunk = try file.read(upToCount: remaining), !chunk.isEmpty else { break }
-                archiveData.append(chunk)
-            }
-            try file.close()
-            guard archiveData.count <= maximumProfileArchiveBytes else {
-                throw CoreBridgeError.requestFailed(waypointString("error.profile_archive_size"))
-            }
-            guard let archiveJSON = String(data: archiveData, encoding: .utf8) else {
-                throw CoreBridgeError.requestFailed(waypointString("error.invalid_profile_archive"))
-            }
-            guard let result = try bridge?.request([
-                "type": "preview-profile-import",
-                "archive_json": archiveJSON,
-            ]) as? [String: Any],
-            let id = result["profile_id"] as? String,
-            let name = result["name"] as? String,
-            let sourceTarget = ProfileTarget(jsonValue: result["source_target"]),
-            let target = ProfileTarget(jsonValue: result["target"]) else {
-                throw CoreBridgeError.invalidResponse
-            }
-            importReview = ProfileImportReview(
-                id: id,
-                name: name,
-                existingRevision: result["existing_revision"] as? UInt64,
-                sourceTarget: sourceTarget,
-                sourceTargetDisplayName: result["source_target_display_name"] as? String,
-                target: target,
-                targetDisplayName: result["target_display_name"] as? String,
-                scopeChanged: result["scope_changed"] as? Bool ?? false,
-                archiveJSON: archiveJSON
-            )
-        } catch {
+        }.value
+        switch result {
+        case .success(let review):
+            importReview = review
+        case .failure(let error):
             statusMessage = error.localizedDescription
         }
     }
@@ -122,7 +136,7 @@ extension ShellModel {
             do {
                 _ = try await archiveRequest(command, url: url)
                 importReview = nil
-                refresh()
+                await refreshAsync()
                 statusMessage = waypointString("status.profile_import_completed")
                 return true
             } catch {
@@ -130,67 +144,95 @@ extension ShellModel {
                 return false
             }
         }
+        guard !archiveBusy else { return false }
+        archiveBusy = true
+        defer { archiveBusy = false }
         command["archive_json"] = review.archiveJSON
         command["target"] = review.target.requestValue
         command["type"] = "commit-profile-import"
-        let committed = perform(command, success: waypointString("status.profile_import_completed"))
+        let committed = await performAsync(command, success: waypointString("status.profile_import_completed"))
         if committed {
             importReview = nil
         }
         return committed
     }
 
-    func refreshImportReview(_ review: ProfileImportReview) -> ProfileImportReview? {
-        guard review.bundleURL == nil else { return nil }
-        do {
-            guard let result = try bridge?.request([
-                "type": "preview-profile-import",
-                "archive_json": review.archiveJSON,
-            ]) as? [String: Any],
-            let id = result["profile_id"] as? String,
-            let name = result["name"] as? String,
-            let sourceTarget = ProfileTarget(jsonValue: result["source_target"]),
-            let target = ProfileTarget(jsonValue: result["target"]) else {
-                throw CoreBridgeError.invalidResponse
+    func refreshImportReview(_ review: ProfileImportReview) async -> ProfileImportReview? {
+        guard review.bundleURL == nil, let bridge else { return nil }
+        let archiveJSON = review.archiveJSON
+        let result: Result<ProfileImportReview, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                guard let payload = try bridge.request([
+                    "type": "preview-profile-import",
+                    "archive_json": archiveJSON,
+                ]) as? [String: Any],
+                let id = payload["profile_id"] as? String,
+                let name = payload["name"] as? String,
+                let sourceTarget = ProfileTarget(jsonValue: payload["source_target"]),
+                let target = ProfileTarget(jsonValue: payload["target"]) else {
+                    throw CoreBridgeError.invalidResponse
+                }
+                return .success(ProfileImportReview(
+                    id: id,
+                    name: name,
+                    existingRevision: CoreBridge.nonnegativeUInt64(payload["existing_revision"]),
+                    sourceTarget: sourceTarget,
+                    sourceTargetDisplayName: payload["source_target_display_name"] as? String,
+                    target: target,
+                    targetDisplayName: payload["target_display_name"] as? String,
+                    scopeChanged: payload["scope_changed"] as? Bool ?? false,
+                    archiveJSON: archiveJSON
+                ))
+            } catch {
+                return .failure(error)
             }
-            let refreshed = ProfileImportReview(
-                id: id,
-                name: name,
-                existingRevision: result["existing_revision"] as? UInt64,
-                sourceTarget: sourceTarget,
-                sourceTargetDisplayName: result["source_target_display_name"] as? String,
-                target: target,
-                targetDisplayName: result["target_display_name"] as? String,
-                scopeChanged: result["scope_changed"] as? Bool ?? false,
-                archiveJSON: review.archiveJSON
-            )
+        }.value
+        switch result {
+        case .success(let refreshed):
             importReview = refreshed
             statusMessage = waypointString("status.profile_import_review_updated")
             return refreshed
-        } catch {
+        case .failure(let error):
             statusMessage = error.localizedDescription
             return nil
         }
     }
 
     func loadHistory(for profile: ProfileSummary) {
-        do {
-            let result = try bridge?.request([
-                "type": "list-profile-history",
-                "profile_id": profile.id,
-            ]) as? [[String: Any]] ?? []
-            historyReview = result.compactMap { row in
-                guard let revision = row["revision"] as? UInt64 else { return nil }
-                return ProfileHistoryRecord(revision: revision, deleted: row["deleted"] as? Bool ?? false)
+        guard let bridge else { return }
+        let profileID = profile.id
+        Task { [weak self] in
+            let result: Result<[ProfileHistoryRecord], Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    let rows = try bridge.request([
+                        "type": "list-profile-history",
+                        "profile_id": profileID,
+                    ]) as? [[String: Any]] ?? []
+                    let records = rows.compactMap { row -> ProfileHistoryRecord? in
+                        guard let revision = CoreBridge.nonnegativeUInt64(row["revision"]) else { return nil }
+                        return ProfileHistoryRecord(revision: revision, deleted: row["deleted"] as? Bool ?? false)
+                    }
+                    return .success(records)
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            guard let self else { return }
+            switch result {
+            case .success(let records):
+                self.historyReview = records
+            case .failure(let error):
+                self.statusMessage = error.localizedDescription
             }
-        } catch {
-            statusMessage = error.localizedDescription
         }
     }
 
     @discardableResult
-    func restoreProfile(_ profile: ProfileSummary, revision: UInt64) -> Bool {
-        perform([
+    func restoreProfile(_ profile: ProfileSummary, revision: UInt64) async -> Bool {
+        guard !archiveBusy else { return false }
+        archiveBusy = true
+        defer { archiveBusy = false }
+        return await performAsync([
             "type": "restore-profile",
             "profile_id": profile.id,
             "source_revision": revision,

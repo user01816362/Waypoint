@@ -17,7 +17,7 @@ struct WaypointMacApp: App {
     var body: some Scene {
         Window("Waypoint", id: "main") {
             ContentView(model: model, selection: $selection)
-                .preferredColorScheme(model.appearance.colorScheme)
+                .modifier(AppearanceSyncModifier(model: model))
         }
         .defaultSize(width: 1080, height: 720)
         .commands {
@@ -30,6 +30,20 @@ struct WaypointMacApp: App {
                 .disabled(model.configurationDraftIsDirty)
             }
         }
+    }
+}
+
+private struct AppearanceSyncModifier: ViewModifier {
+    let model: ShellModel
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                model.appearance.applyToApplication()
+            }
+            .onChange(of: model.appearance) { _, newValue in
+                newValue.applyToApplication()
+            }
     }
 }
 

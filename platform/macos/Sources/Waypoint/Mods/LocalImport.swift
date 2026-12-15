@@ -1,54 +1,5 @@
 import SwiftUI
 
-struct LocalPackageImportPanel: View {
-    @Bindable var model: ShellModel
-    let onImport: () -> Void
-
-    var body: some View {
-        GroupBox(waypointString("mods.local_package_heading")) {
-            VStack(alignment: .leading, spacing: 12) {
-                Button(action: onImport) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.down").font(.title2)
-                        Text(waypointString("mods.local_package_import")).font(.headline)
-                        Text(waypointString("mods.local_package_description"))
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(18)
-                    .contentShape(Rectangle())
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
-                            .allowsHitTesting(false)
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(model.profileUpdatePreviewIsRunning || model.profileUpdateIsRunning
-                    || model.localPackageReviewIsRunning || model.localPackageImportIsRunning)
-                if model.localPackageReviewIsRunning || model.localPackageImportIsRunning {
-                    ProgressView(model.localPackageStatusMessage)
-                        .accessibilityLabel(model.localPackageStatusMessage)
-                } else if !model.localPackageStatusMessage.isEmpty {
-                    Label(model.localPackageStatusMessage, systemImage: "info.circle")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let error = model.localPackageErrorMessage {
-                    Label(
-                        waypointString("catalog.error_with_message", waypointString("catalog.error_status"), error),
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
 struct LocalPackageReviewSheet: View {
     @Bindable var model: ShellModel
     let reviewID: String
@@ -188,10 +139,7 @@ struct LocalPackageReviewSheet: View {
             .disabled(model.localPackageImportIsRunning)
             Button(waypointString("action.cancel"), role: .cancel) {}
         } message: {
-            Text(waypointString(
-                "mods.local_package_confirm_message",
-                model.localPackageReview?.profileName ?? ""
-            ))
+            Text(waypointString("mods.local_package_confirm_message"))
         }
         .interactiveDismissDisabled(model.localPackageImportIsRunning)
     }

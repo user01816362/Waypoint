@@ -2,54 +2,84 @@ import Foundation
 
 extension ShellModel {
     func refreshDownloads(cancel id: UInt64? = nil) {
-        guard let bridge else { return }
-        do {
-            var command: [String: Any] = ["type": "list-downloads"]
-            if let id { command = ["type": "cancel-download", "id": id] }
-            guard let result = try bridge.request(command) as? [String: Any],
-                  let rows = result["downloads"] as? [[String: Any]] else { return }
-            downloads = rows.compactMap { row in
-                guard let id = row["id"] as? UInt64,
-                      let completed = row["completed_bytes"] as? Int64,
-                      let total = row["total_bytes"] as? Int64,
-                      let cancelling = row["cancel_requested"] as? Bool else { return nil }
-                return Download(id: id, manager: row["kind"] as? String == "manager",
-                                completed: completed, total: total, cancelling: cancelling)
-            }
-        } catch { statusMessage = error.localizedDescription }
+        Task { [weak self] in
+            await self?.refreshDownloadsAsync(cancel: id)
+        }
     }
 
-    func clearRecentActivity() {
-        do {
-            _ = try bridge?.request(["type": "clear-recent-activity"])
-            recentActivity.removeAll()
-        } catch {
+    func refreshDownloadsAsync(cancel id: UInt64? = nil) async {
+        guard let bridge else { return }
+        let result: Result<[Download]?, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                let command: [String: Any]
+                if let id {
+                    command = ["type": "cancel-download", "id": id]
+                } else {
+                    command = ["type": "list-downloads"]
+                }
+                guard let payload = try bridge.request(command) as? [String: Any] else {
+                    return .success(nil)
+                }
+                return .success(ShellModel.parseDownloads(from: payload))
+            } catch {
+                return .failure(error)
+            }
+        }.value
+        switch result {
+        case .success(let parsed):
+            if let parsed {
+                downloads = parsed
+            }
+        case .failure(let error):
             statusMessage = error.localizedDescription
         }
     }
 
+    func clearRecentActivity() {
+        guard let bridge else { return }
+        Task { [weak self] in
+            let errorMessage: String? = await Task.detached(priority: .userInitiated) {
+                do {
+                    _ = try bridge.request(["type": "clear-recent-activity"])
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }.value
+            guard let self else { return }
+            if let errorMessage {
+                self.statusMessage = errorMessage
+            } else {
+                self.recentActivity.removeAll()
+            }
+        }
+    }
+
     func refreshActivity() {
-        do {
-            guard let rows = try bridge?.request([
-                "type": "list-recent-activity",
-                "limit": 100,
-            ]) as? [[String: Any]] else {
-                throw CoreBridgeError.invalidResponse
+        Task { [weak self] in
+            await self?.refreshActivityAsync()
+        }
+    }
+
+    func refreshActivityAsync() async {
+        guard let bridge else { return }
+        let result: Result<[ActivityEntry], Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                guard let rows = try bridge.request([
+                    "type": "list-recent-activity",
+                    "limit": 100,
+                ]) as? [[String: Any]] else {
+                    throw CoreBridgeError.invalidResponse
+                }
+                return .success(ShellModel.parseActivityEntries(from: rows))
+            } catch {
+                return .failure(error)
             }
-            recentActivity = rows.enumerated().compactMap { index, row in
-                guard let timestamp = (row["timestamp_unix_millis"] as? NSNumber)?.uint64Value,
-                      let code = row["code"] as? String,
-                      let component = row["component"] as? String,
-                      let level = row["level"] as? String else { return nil }
-                return ActivityEntry(
-                    id: "\(timestamp)-\(index)",
-                    timestampUnixMillis: timestamp,
-                    code: code,
-                    component: component,
-                    level: level
-                )
-            }
-        } catch {
+        }.value
+        switch result {
+        case .success(let entries):
+            recentActivity = entries
+        case .failure(let error):
             statusMessage = error.localizedDescription
         }
     }
@@ -95,7 +125,7 @@ extension ShellModel {
 
     func reviewPackageRecovery(
         _ operation: PackageRecoveryOperation,
-        completion: @escaping (PackageRecoveryOperation?) -> Void
+        completion: @escaping @MainActor (PackageRecoveryOperation?) -> Void
     ) {
         guard let bridge else {
             packageRecoveryErrorMessage = waypointString("error.manager_unavailable")

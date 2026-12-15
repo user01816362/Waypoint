@@ -1,12 +1,15 @@
 import SwiftUI
 
+private struct PendingScopeChange {
+    let profile: ProfileSummary
+    let target: ProfileTarget
+}
+
 struct ProfilesScreen: View {
     @Bindable var model: ShellModel
     @State private var searchQuery = ""
     @State private var bundleProfile: ProfileSummary?
-    @State private var profilePendingScopeChange: ProfileSummary?
-    @State private var targetPendingScopeChange: ProfileTarget?
-    @State private var showScopeChangeConfirmation = false
+    @State private var pendingScopeChange: PendingScopeChange?
     let onCreate: () -> Void
     let onImport: () -> Void
     let onEdit: (ProfileSummary, ProfileEditMode) -> Void
@@ -21,22 +24,19 @@ struct ProfilesScreen: View {
         return model.profiles.filter { $0.name.localizedStandardContains(query) }
     }
 
-    var body: some View {
-        Group { profilesContent }
-            .sheet(item: $bundleProfile) { profile in
-                BundleExportView(model: model, profile: profile)
-            }
+    private var isImportBusy: Bool {
+        model.profileUpdatePreviewIsRunning || model.profileUpdateIsRunning
     }
 
-    private var profilesContent: some View {
+    var body: some View {
         PageScaffold(title: waypointString("navigation.profiles"), subtitle: waypointString("profile.subtitle")) {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
                         .buttonStyle(.glassProminent)
                     Button(waypointString("action.import"), systemImage: "square.and.arrow.down", action: onImport)
-                        .disabled(model.profileUpdatePreviewIsRunning || model.profileUpdateIsRunning)
-                        .help(waypointString("profile.import_update_busy_help"))
+                        .disabled(isImportBusy)
+                        .help(waypointString(isImportBusy ? "profile.import_update_busy_help" : "profile.import_help"))
                     Spacer()
                     Button(waypointString("action.refresh"), systemImage: "arrow.clockwise") { model.refresh() }
                         .help(waypointString("profile.refresh_help"))
@@ -48,7 +48,7 @@ struct ProfilesScreen: View {
                     Spacer()
                     Menu {
                         Button(waypointString("action.import"), systemImage: "square.and.arrow.down", action: onImport)
-                            .disabled(model.profileUpdatePreviewIsRunning || model.profileUpdateIsRunning)
+                            .disabled(isImportBusy)
                         Button(waypointString("action.refresh"), systemImage: "arrow.clockwise") { model.refresh() }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -78,27 +78,11 @@ struct ProfilesScreen: View {
                     }
                 } else {
                     LazyVStack(spacing: 10) {
-                    ForEach(filteredProfiles) { profile in
-                        HStack(spacing: 12) {
-                            if profile.isActive {
-                                ProfileSelectionLabel(
-                                    profile: profile,
-                                    scopeLabel: model.profileScopeLabel(
-                                        profile.target,
-                                        displayName: profile.targetDisplayName
-                                    )
-                                )
-                                    .accessibilityElement(children: .combine)
-                                    .accessibilityLabel(waypointString(
-                                        "profile.active_named_in_scope",
-                                        profile.name,
-                                        model.profileScopeLabel(profile.target, displayName: profile.targetDisplayName)
-                                    ))
-                                    .accessibilityHint(waypointString("profile.active_hint"))
-                            } else {
-                                Button {
-                                    model.selectProfile(profile)
-                                } label: {
+                        ForEach(filteredProfiles) { profile in
+                            let actionsBusy = model.profileUpdatePreviewIsRunning
+                                || (model.profileUpdateIsRunning && model.profileUpdateProfileID == profile.id)
+                            HStack(spacing: 12) {
+                                if profile.isActive {
                                     ProfileSelectionLabel(
                                         profile: profile,
                                         scopeLabel: model.profileScopeLabel(
@@ -106,74 +90,110 @@ struct ProfilesScreen: View {
                                             displayName: profile.targetDisplayName
                                         )
                                     )
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityLabel(waypointString(
+                                        "profile.active_named_in_scope",
+                                        profile.name,
+                                        model.profileScopeLabel(profile.target, displayName: profile.targetDisplayName)
+                                    ))
+                                    .accessibilityHint(waypointString("profile.active_hint"))
+                                } else {
+                                    Button {
+                                        model.selectProfile(profile)
+                                    } label: {
+                                        ProfileSelectionLabel(
+                                            profile: profile,
+                                            scopeLabel: model.profileScopeLabel(
+                                                profile.target,
+                                                displayName: profile.targetDisplayName
+                                            )
+                                        )
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(waypointString(
+                                        "profile.use_named_in_scope",
+                                        profile.name,
+                                        model.profileScopeLabel(profile.target, displayName: profile.targetDisplayName)
+                                    ))
+                                    .accessibilityHint(waypointString("profile.select_hint"))
+                                }
+
+                                Menu {
+                                    if profile.target != model.selectedProfileTarget {
+                                        Button(
+                                            waypointString(
+                                                "profile.move_to_scope",
+                                                model.profileScopeLabel(model.selectedProfileTarget)
+                                            ),
+                                            systemImage: "arrowshape.turn.up.right"
+                                        ) {
+                                            pendingScopeChange = PendingScopeChange(
+                                                profile: profile,
+                                                target: model.selectedProfileTarget
+                                            )
+                                        }
+                                        Divider()
+                                    }
+                                    if profile.target != .unassigned,
+                                       model.selectedProfileTarget != .unassigned {
+                                        Button(
+                                            waypointString("profile.move_to_unassigned"),
+                                            systemImage: "tray"
+                                        ) {
+                                            pendingScopeChange = PendingScopeChange(
+                                                profile: profile,
+                                                target: .unassigned
+                                            )
+                                        }
+                                        Divider()
+                                    }
+                                    Button(waypointString("action.duplicate")) { onEdit(profile, .duplicate) }
+                                    Button(waypointString("action.rename")) { onEdit(profile, .rename) }
+                                    Button(waypointString("action.history")) { onHistory(profile) }
+                                    Button(waypointString("action.export")) { onExport(profile) }
+                                    Button(waypointString("bundle.export")) { bundleProfile = profile }
+                                    Button(waypointString("profile.sync_choose_folder"), systemImage: "arrow.triangle.2.circlepath") { onSync(profile) }
+                                        .disabled(model.profileFolderSyncIsRunning)
+                                    Divider()
+                                    Button(waypointString("action.delete"), role: .destructive) { onDelete(profile) }
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .font(.body.weight(.semibold))
+                                        .frame(width: 36, height: 36)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(waypointString(
-                                    "profile.use_named_in_scope",
-                                    profile.name,
-                                    model.profileScopeLabel(profile.target, displayName: profile.targetDisplayName)
-                                ))
-                                .accessibilityHint(waypointString("profile.select_hint"))
+                                .menuStyle(.button)
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(waypointString("profile.actions_for", profile.name))
+                                .disabled(actionsBusy)
+                                .help(actionsBusy
+                                    ? waypointString("profile.actions_update_busy_help")
+                                    : waypointString("profile.actions_for", profile.name))
                             }
-
-                            Menu {
-                                if profile.target != model.selectedProfileTarget {
-                                    Button(
-                                        waypointString(
-                                            "profile.move_to_scope",
-                                            model.profileScopeLabel(model.selectedProfileTarget)
-                                        ),
-                                        systemImage: "arrowshape.turn.up.right"
-                                    ) {
-                                        profilePendingScopeChange = profile
-                                        targetPendingScopeChange = model.selectedProfileTarget
-                                        showScopeChangeConfirmation = true
+                            .padding(14)
+                            .background {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .fill(.background.secondary)
+                                    if profile.isActive {
+                                        RoundedRectangle(cornerRadius: 14)
+                                            .fill(Color.accentColor.opacity(0.08))
                                     }
-                                    Divider()
                                 }
-                                if profile.target != .unassigned,
-                                   model.selectedProfileTarget != .unassigned {
-                                    Button(
-                                        waypointString("profile.move_to_unassigned"),
-                                        systemImage: "tray"
-                                    ) {
-                                        profilePendingScopeChange = profile
-                                        targetPendingScopeChange = .unassigned
-                                        showScopeChangeConfirmation = true
-                                    }
-                                    Divider()
-                                }
-                                Button(waypointString("action.duplicate")) { onEdit(profile, .duplicate) }
-                                Button(waypointString("action.rename")) { onEdit(profile, .rename) }
-                                Button(waypointString("action.history")) { onHistory(profile) }
-                                Button(waypointString("action.export")) { onExport(profile) }
-                                Button(waypointString("bundle.export")) { bundleProfile = profile }
-                                Button(waypointString("profile.sync_choose_folder"), systemImage: "arrow.triangle.2.circlepath") { onSync(profile) }
-                                    .disabled(model.profileFolderSyncIsRunning)
-                                Divider()
-                                Button(waypointString("action.delete"), role: .destructive) { onDelete(profile) }
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .font(.body.weight(.semibold))
-                                    .frame(width: 36, height: 36)
-                                    .contentShape(Rectangle())
                             }
-                            .menuStyle(.borderlessButton)
-                            .accessibilityLabel(waypointString("profile.actions_for", profile.name))
-                            .disabled(model.profileUpdatePreviewIsRunning
-                                || (model.profileUpdateIsRunning && model.profileUpdateProfileID == profile.id))
-                            .help(waypointString("profile.actions_update_busy_help"))
-                        }
-                        .padding(12)
-                        .background {
-                            if profile.isActive {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(Color.accentColor.opacity(0.10))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(
+                                        profile.isActive
+                                            ? AnyShapeStyle(Color.accentColor)
+                                            : AnyShapeStyle(SeparatorShapeStyle.separator.opacity(0.45)),
+                                        lineWidth: profile.isActive ? 1.5 : 1
+                                    )
+                                    .allowsHitTesting(false)
                             }
                         }
                     }
-                }
                 }
             }
 
@@ -205,30 +225,24 @@ struct ProfilesScreen: View {
                     .textSelection(.enabled)
             }
         }
+        .sheet(item: $bundleProfile) { profile in
+            BundleExportView(model: model, profile: profile)
+        }
         .confirmationDialog(
-            waypointString("profile.scope_change_title", profilePendingScopeChange?.name ?? ""),
-            isPresented: $showScopeChangeConfirmation,
+            waypointString("profile.scope_change_title", pendingScopeChange?.profile.name ?? ""),
+            item: $pendingScopeChange,
             titleVisibility: .visible
-        ) {
+        ) { change in
             Button(waypointString("profile.scope_change_confirm")) {
-                guard let profile = profilePendingScopeChange,
-                      let target = targetPendingScopeChange else { return }
-                model.setProfileTarget(profile, target: target)
-                profilePendingScopeChange = nil
-                targetPendingScopeChange = nil
+                model.setProfileTarget(change.profile, target: change.target)
             }
-            Button(waypointString("action.cancel"), role: .cancel) {
-                profilePendingScopeChange = nil
-                targetPendingScopeChange = nil
-            }
-        } message: {
-            if let target = targetPendingScopeChange {
-                Text(waypointString(
-                    "profile.scope_change_message",
-                    model.profileScopeLabel(target),
-                    profilePendingScopeChange?.name ?? ""
-                ))
-            }
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: { change in
+            Text(waypointString(
+                "profile.scope_change_message",
+                model.profileScopeLabel(change.target),
+                change.profile.name
+            ))
         }
     }
 }

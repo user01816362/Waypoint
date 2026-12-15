@@ -8,6 +8,7 @@ extension ShellModel {
               !profileModsIsLoading,
               profileModsErrorMessage == nil,
               !profileModMutationIsRunning,
+              pendingModToggleIDs.isEmpty,
               !profileUpdatePreviewIsRunning,
               !profileUpdateIsRunning,
               !catalogPackageDownloadIsRunning,

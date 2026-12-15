@@ -31,13 +31,13 @@ enum ProfileTarget: Equatable, Sendable {
     }
 }
 
-struct ProfileSummary: Identifiable, Equatable {
+struct ProfileSummary: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let target: ProfileTarget
     let targetDisplayName: String?
-    let revision: UInt64
+    var revision: UInt64
     let installedCount: Int
-    let enabledCount: Int
+    var enabledCount: Int
     let isActive: Bool
 }

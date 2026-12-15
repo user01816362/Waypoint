@@ -1,6 +1,6 @@
 import Foundation
 
-struct ActivityEntry: Identifiable {
+struct ActivityEntry: Identifiable, Equatable, Sendable {
     let id: String
     let timestampUnixMillis: UInt64
     let code: String
@@ -69,7 +69,7 @@ struct ActivityEntry: Identifiable {
     }
 }
 
-struct PackageRecoveryOperation: Identifiable, Sendable {
+struct PackageRecoveryOperation: Identifiable, Equatable, Sendable {
     let id: String
     let kind: String
     let packageID: String?

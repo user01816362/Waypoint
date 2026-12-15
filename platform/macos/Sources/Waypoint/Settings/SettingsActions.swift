@@ -1,8 +1,60 @@
 import Foundation
 
 extension ShellModel {
+    func applyAndSaveAppearance() {
+        appearanceGeneration &+= 1
+        appearance.applyToApplication()
+        startAppearanceSaveWorkerIfNeeded()
+    }
+
+    private func startAppearanceSaveWorkerIfNeeded() {
+        guard !appearanceSaveWorkerRunning,
+              !settingsSaveInFlight,
+              appearance != savedAppearance,
+              let bridge else {
+            return
+        }
+        appearanceSaveWorkerRunning = true
+        appearanceSaveWorkerTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.appearanceSaveWorkerRunning = false
+                self.appearanceSaveWorkerTask = nil
+            }
+            while self.appearance != self.savedAppearance && !self.settingsSaveInFlight {
+                let target = self.appearance
+                let errorMessage: String? = await Task.detached(priority: .userInitiated) {
+                    do {
+                        guard var persisted = try bridge.request(["type": "get-settings"]) as? [String: Any] else {
+                            throw CoreBridgeError.invalidResponse
+                        }
+                        persisted["appearance"] = target.rawValue
+                        _ = try bridge.request(["type": "save-settings", "settings": persisted])
+                        return nil
+                    } catch {
+                        return error.localizedDescription
+                    }
+                }.value
+                if let errorMessage {
+                    self.statusMessage = errorMessage
+                    break
+                }
+                self.savedAppearance = target
+            }
+        }
+    }
+
+    func saveSettings() {
+        Task { [weak self] in
+            _ = await self?.saveSettingsAsync()
+        }
+    }
+
     @discardableResult
-    func saveSettings() -> Bool {
+    func saveSettingsAsync() async -> Bool {
+        while let activeTask = settingsSaveTask {
+            _ = await activeTask.value
+        }
         if let conflict = shortcutConflict {
             statusMessage = waypointString(
                 "settings.shortcut_conflict",
@@ -11,20 +63,56 @@ extension ShellModel {
             )
             return false
         }
-        let settings: [String: Any] = [
-            "schema_version": 2,
-            "appearance": appearance.rawValue,
-            "locale": locale,
-            "update_channel": updateChannel,
-            "check_for_updates_on_start": checkForUpdates,
-            "download_updates_automatically": downloadUpdates,
-            "shortcuts": shortcuts.mapValues { ["key": $0.key, "modifiers": $0.modifiers] },
-        ]
-        let saved = perform(["type": "save-settings", "settings": settings], success: waypointString("status.settings_saved"))
-        if saved {
-            savedDownloadUpdates = downloadUpdates
+        settingsSaveInFlight = true
+        let task = Task<Bool, Never> { @MainActor in
+            defer {
+                self.settingsSaveInFlight = false
+                self.settingsSaveTask = nil
+                self.startAppearanceSaveWorkerIfNeeded()
+            }
+            if let worker = self.appearanceSaveWorkerTask {
+                await worker.value
+            }
+            if let conflict = self.shortcutConflict {
+                self.statusMessage = waypointString(
+                    "settings.shortcut_conflict",
+                    navigationShortcutTitle(conflict.first),
+                    navigationShortcutTitle(conflict.second)
+                )
+                return false
+            }
+            let selectedAppearance = self.appearance
+            let selectedUpdateChannel = self.updateChannel
+            let selectedLocale = self.locale
+            let selectedCheckForUpdates = self.checkForUpdates
+            let selectedDownloadUpdates = selectedCheckForUpdates && self.downloadUpdates
+            let selectedShortcuts = self.shortcuts
+            let settings: [String: Any] = [
+                "schema_version": 2,
+                "appearance": selectedAppearance.rawValue,
+                "locale": selectedLocale,
+                "update_channel": selectedUpdateChannel,
+                "check_for_updates_on_start": selectedCheckForUpdates,
+                "download_updates_automatically": selectedDownloadUpdates,
+                "shortcuts": selectedShortcuts.mapValues { ["key": $0.key, "modifiers": $0.modifiers] },
+            ]
+            let saved = await self.performAsync(
+                ["type": "save-settings", "settings": settings],
+                success: waypointString("status.settings_saved")
+            )
+            if saved {
+                self.savedAppearance = selectedAppearance
+                self.savedUpdateChannel = selectedUpdateChannel
+                self.savedLocale = selectedLocale
+                self.savedCheckForUpdates = selectedCheckForUpdates
+                self.savedDownloadUpdates = selectedDownloadUpdates
+                self.savedShortcuts = selectedShortcuts
+                self.appearance.applyToApplication()
+            }
+            return saved
         }
-        return saved
+        settingsSaveTask = task
+        return await task.value
     }
 
     var shortcutConflict: (first: String, second: String)? {
@@ -52,7 +140,7 @@ extension ShellModel {
         ["super"]
     }
 
-    static func shortcutPreferences(from value: Any?) -> [String: ShortcutPreference] {
+    nonisolated static func shortcutPreferences(from value: Any?) -> [String: ShortcutPreference] {
         guard let raw = value as? [String: [String: Any]] else { return [:] }
         return raw.compactMapValues { item in
             guard let key = item["key"] as? String,
@@ -121,11 +209,6 @@ extension ShellModel {
 
     func checkAppUpdate(saveCurrentSettings: Bool, allowAutomaticStaging: Bool) {
         guard !appUpdateCheckInProgress, !appUpdateStageInProgress else { return }
-        if saveCurrentSettings && !saveSettings() {
-            appUpdateStatusMessage = waypointString("settings.update_settings_save_failed")
-            appUpdateErrorMessage = statusMessage
-            return
-        }
         guard let bridge else {
             appUpdateStatusMessage = waypointString("settings.update_check_failed")
             appUpdateErrorMessage = waypointString("error.manager_unavailable")
@@ -137,6 +220,15 @@ extension ShellModel {
         appUpdateFoundByManualCheck = false
         appUpdateStatusMessage = waypointString("settings.update_checking")
         Task {
+            if saveCurrentSettings {
+                let saved = await self.saveSettingsAsync()
+                if !saved {
+                    self.appUpdateCheckInProgress = false
+                    self.appUpdateStatusMessage = waypointString("settings.update_settings_save_failed")
+                    self.appUpdateErrorMessage = self.statusMessage
+                    return
+                }
+            }
             let result = await Task.detached(priority: .utility) {
                 do {
                     return AppUpdateTaskResult.checked(try bridge.checkAppUpdate())

@@ -41,18 +41,31 @@ extension ShellModel {
         ], success: waypointString("status.profile_deleted"))
     }
 
-    func exportProfile(_ profile: ProfileSummary) -> Data? {
-        do {
-            guard let result = try bridge?.request([
-                "type": "export-profile",
-                "profile_id": profile.id,
-            ]) as? [String: Any],
-            let archiveJSON = result["archive_json"] as? String else {
-                throw CoreBridgeError.invalidResponse
+    func exportProfileAsync(_ profile: ProfileSummary) async -> Data? {
+        guard let bridge else {
+            statusMessage = waypointString("error.manager_unavailable")
+            return nil
+        }
+        let profileID = profile.id
+        let result: Result<Data, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                guard let payload = try bridge.request([
+                    "type": "export-profile",
+                    "profile_id": profileID,
+                ]) as? [String: Any],
+                let archiveJSON = payload["archive_json"] as? String else {
+                    throw CoreBridgeError.invalidResponse
+                }
+                return .success(Data(archiveJSON.utf8))
+            } catch {
+                return .failure(error)
             }
+        }.value
+        switch result {
+        case .success(let data):
             statusMessage = waypointString("status.profile_export_ready")
-            return Data(archiveJSON.utf8)
-        } catch {
+            return data
+        case .failure(let error):
             statusMessage = error.localizedDescription
             return nil
         }

@@ -1,6 +1,57 @@
 import AppKit
 import SwiftUI
 
+struct ConfigFieldItem: Identifiable, Equatable, Sendable {
+    let path: String
+    let kind: String
+    var value: String
+
+    var id: String { path }
+
+    var boolValue: Bool {
+        get { value == "true" }
+        set { value = newValue ? "true" : "false" }
+    }
+}
+
+extension ShellModel {
+    func loadConfigFields(draft: String) async throws -> [ConfigFieldItem] {
+        guard let bridge else { throw CoreBridgeError.unavailable }
+        return try await Task.detached(priority: .userInitiated) {
+            guard let result = try bridge.request([
+                "type": "config-fields",
+                "config_json": draft,
+            ]) as? [String: Any],
+            let rows = result["fields"] as? [[String: String]] else {
+                throw CoreBridgeError.invalidResponse
+            }
+            return rows.compactMap { row in
+                guard let path = row["name"],
+                      let kind = row["kind"],
+                      let value = row["value"] else {
+                    return nil
+                }
+                return ConfigFieldItem(path: path, kind: kind, value: value)
+            }
+        }.value
+    }
+
+    func applyConfigFields(draft: String, values: [String]) async throws -> String {
+        guard let bridge else { throw CoreBridgeError.unavailable }
+        return try await Task.detached(priority: .userInitiated) {
+            guard let result = try bridge.request([
+                "type": "config-fields",
+                "config_json": draft,
+                "values": values,
+            ]) as? [String: Any],
+            let updated = result["config_json"] as? String else {
+                throw CoreBridgeError.invalidResponse
+            }
+            return updated
+        }.value
+    }
+}
+
 struct ProfileConfigurationEditor: View {
     let profileID: String
     let profileName: String
@@ -8,66 +59,23 @@ struct ProfileConfigurationEditor: View {
     let mod: ProfileModSummary
     @Bindable var model: ShellModel
     @Environment(\.dismiss) private var dismiss
-    @State private var draft: String
-    @State private var baselineJSON: String
-    @State private var baselineRevision: UInt64
-    @State private var hasOverride: Bool
+
+    @State private var draft = ""
+    @State private var baselineJSON = ""
+    @State private var baselineRevision: UInt64 = 0
+    @State private var hasOverride = false
+    @State private var hasLoadedDraft = false
     @State private var validationMessage: String?
     @State private var showDiscardConfirmation = false
     @State private var showResetConfirmation = false
     @State private var showReloadConfirmation = false
     @State private var isSaving = false
-    @State private var hasRecoveredLocalDraft: Bool
-    @State private var fields: [[String: String]] = []
+    @State private var hasRecoveredLocalDraft = false
+    @State private var fields: [ConfigFieldItem] = []
     @State private var fieldError = false
     @State private var editingFields = false
-
-    private func replaceDraft(_ value: String) {
-        draft = value
-        model.configurationDraftIsDirty = value != baselineJSON
-        ConfigurationDraftRecovery.updateDraft(value, metadata: localDraftMetadata)
-        hasRecoveredLocalDraft = false
-        validationMessage = nil
-    }
-
-    private var fieldEditor: some View {
-        VStack {
-            Form {
-                ForEach(fields.indices, id: \.self) { index in
-                    let field = fields[index]
-                    let name = field["name"] ?? ""
-                    if field["kind"] == "boolean" {
-                        Toggle(name, isOn: Binding(
-                            get: { fields[index]["value"] == "true" },
-                            set: { fields[index]["value"] = $0 ? "true" : "false" }
-                        ))
-                    } else {
-                        TextField(name, text: Binding(
-                            get: { fields[index]["value"] ?? "" },
-                            set: { fields[index]["value"] = $0 }
-                        ))
-                    }
-                }
-            }.formStyle(.grouped)
-            if fieldError { Text(waypointString("configuration.fields_error")) }
-            HStack {
-                Button(waypointString("action.cancel")) { editingFields = false }
-                Button(waypointString("configuration.apply_fields")) {
-                    let values = fields.map { $0["value"] ?? "" }
-                    guard let response = try? model.editFields(draft, values: values),
-                          let result = response["config_json"] as? String else {
-                        fieldError = true
-                        return
-                    }
-                    replaceDraft(result)
-                    editingFields = false
-                }
-            }
-        }
-        .padding()
-        .frame(minWidth: 440, minHeight: 360)
-        .interactiveDismissDisabled()
-    }
+    @State private var isLoadingFields = false
+    @State private var draftSaveTask: Task<Void, Never>?
 
     init(profileID: String, profileName: String, revision: UInt64, mod: ProfileModSummary, model: ShellModel) {
         self.profileID = profileID
@@ -75,25 +83,87 @@ struct ProfileConfigurationEditor: View {
         self.revision = revision
         self.mod = mod
         self.model = model
-        let recovered = ConfigurationDraftRecovery.load(profileID: profileID, packageID: mod.packageID)
-        let metadata = recovered?.0 ?? PersistedConfigurationDraftMetadata(
-            schemaVersion: 1,
-            profileID: profileID,
-            packageID: mod.packageID,
-            baselineRevision: revision,
-            baselineJSON: mod.configurationJSON,
-            hasOverride: mod.hasConfigurationOverride
-        )
-        self.draft = recovered?.1 ?? mod.configurationJSON
-        self.baselineJSON = metadata.baselineJSON
-        self.baselineRevision = metadata.baselineRevision
-        self.hasOverride = metadata.hasOverride
-        self._hasRecoveredLocalDraft = State(initialValue: recovered != nil)
     }
 
-    private var isDirty: Bool { draft != baselineJSON }
+    private func replaceDraft(_ value: String) {
+        guard hasLoadedDraft else { return }
+        draft = value
+        model.configurationDraftIsDirty = value != baselineJSON
+        hasRecoveredLocalDraft = false
+        validationMessage = nil
+        scheduleDraftSave(value)
+    }
+
+    private func scheduleDraftSave(_ value: String) {
+        draftSaveTask?.cancel()
+        let metadata = localDraftMetadata
+        draftSaveTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            await ConfigurationDraftRecovery.updateDraft(value, metadata: metadata)
+        }
+    }
+
+    private func clearPersistedDraftAsync() {
+        let previousTask = draftSaveTask
+        previousTask?.cancel()
+        draftSaveTask = nil
+        let pid = profileID
+        let pkgID = mod.packageID
+        Task {
+            await previousTask?.value
+            await ConfigurationDraftRecovery.clear(profileID: pid, packageID: pkgID)
+        }
+    }
+
+    private var fieldEditor: some View {
+        VStack {
+            Form {
+                ForEach($fields) { $field in
+                    if field.kind == "boolean" {
+                        Toggle(field.path, isOn: $field.boolValue)
+                    } else {
+                        TextField(field.path, text: $field.value)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(!hasLoadedDraft || isLoadingFields || isSaving)
+            if fieldError {
+                Text(waypointString("configuration.fields_error"))
+                    .foregroundStyle(.red)
+            }
+            HStack {
+                Button(waypointString("action.cancel")) { editingFields = false }
+                Spacer()
+                Button(waypointString("configuration.apply_fields")) {
+                    let currentDraft = draft
+                    let values = fields.map(\.value)
+                    isLoadingFields = true
+                    Task {
+                        defer { isLoadingFields = false }
+                        do {
+                            let updated = try await model.applyConfigFields(draft: currentDraft, values: values)
+                            replaceDraft(updated)
+                            editingFields = false
+                        } catch {
+                            fieldError = true
+                        }
+                    }
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(!hasLoadedDraft || isLoadingFields || isSaving)
+            }
+        }
+        .padding()
+        .frame(minWidth: 440, minHeight: 360)
+        .interactiveDismissDisabled()
+    }
+
+    private var isDirty: Bool { hasLoadedDraft && draft != baselineJSON }
     private var isRevisionCurrent: Bool {
-        model.profileModsProfileID == profileID
+        hasLoadedDraft
+            && model.profileModsProfileID == profileID
             && model.profileModsRevision == baselineRevision
             && !model.profileModsIsLoading
     }
@@ -114,7 +184,7 @@ struct ProfileConfigurationEditor: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(waypointString("configuration.editor_title", mod.packageID))
                     .font(.title2.weight(.semibold))
-                Text(waypointString("configuration.editor_subtitle", profileName, String(baselineRevision)))
+                Text(waypointString("configuration.editor_subtitle", profileName, String(hasLoadedDraft ? baselineRevision : revision)))
                     .foregroundStyle(.secondary)
             }
 
@@ -127,7 +197,7 @@ struct ProfileConfigurationEditor: View {
                 .fixedSize(horizontal: false, vertical: true)
             } else if model.profileModsIsLoading {
                 ProgressView(waypointString("configuration.refreshing_profile"))
-            } else if !isRevisionCurrent {
+            } else if hasLoadedDraft && !isRevisionCurrent {
                 Label(waypointString("configuration.profile_revision_changed"), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
@@ -153,25 +223,31 @@ struct ProfileConfigurationEditor: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Button(waypointString("configuration.edit_fields")) {
-                guard let response = try? model.editFields(draft),
-                      let rows = response["fields"] as? [[String: String]] else {
-                    validationMessage = waypointString("configuration.fields_error")
-                    return
+                let currentDraft = draft
+                isLoadingFields = true
+                Task {
+                    defer { isLoadingFields = false }
+                    do {
+                        let loadedFields = try await model.loadConfigFields(draft: currentDraft)
+                        fields = loadedFields
+                        fieldError = false
+                        editingFields = true
+                    } catch {
+                        validationMessage = waypointString("configuration.fields_error")
+                    }
                 }
-                fields = rows
-                fieldError = false
-                editingFields = true
             }
-            .disabled(isSaving || !isRevisionCurrent)
+            .disabled(isSaving || isLoadingFields || !isRevisionCurrent)
             .sheet(isPresented: $editingFields) { fieldEditor }
 
             TextEditor(text: Binding(get: { draft }, set: replaceDraft))
-                .font(.system(.body, design: .monospaced))
+                .font(.body.monospaced())
+                .disabled(!hasLoadedDraft || isSaving)
                 .accessibilityLabel(waypointString("configuration.json_editor_accessibility", mod.packageID))
                 .frame(minHeight: 260)
                 .overlay {
                     RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(.quaternary, lineWidth: 1)
+                        .strokeBorder(.separator.opacity(0.6), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
 
@@ -181,7 +257,7 @@ struct ProfileConfigurationEditor: View {
             } else if draft.utf8.count > 1_048_576 {
                 Label(waypointString("configuration.too_large"), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
-            } else if !hasValidJSON {
+            } else if hasLoadedDraft && !hasValidJSON {
                 Label(waypointString("configuration.invalid_json"), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             }
@@ -212,18 +288,53 @@ struct ProfileConfigurationEditor: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .interactiveDismissDisabled(isDirty || isSaving)
-        .onAppear { model.configurationDraftIsDirty = isDirty }
-        .onChange(of: isDirty) { _, isDirty in
-            model.configurationDraftIsDirty = isDirty
+        .task(id: "\(profileID):\(mod.packageID)") {
+            hasLoadedDraft = false
+            baselineJSON = mod.configurationJSON
+            baselineRevision = revision
+            hasOverride = mod.hasConfigurationOverride
+            draft = mod.configurationJSON
+            let pid = profileID
+            let pkgID = mod.packageID
+            let recovered = await ConfigurationDraftRecovery.load(profileID: pid, packageID: pkgID)
+            guard !Task.isCancelled else { return }
+            if let (metadata, recoveredDraft) = recovered {
+                baselineJSON = metadata.baselineJSON
+                baselineRevision = metadata.baselineRevision
+                hasOverride = metadata.hasOverride
+                draft = recoveredDraft
+                hasRecoveredLocalDraft = true
+            } else {
+                hasRecoveredLocalDraft = false
+            }
+            hasLoadedDraft = true
+            model.configurationDraftIsDirty = draft != baselineJSON
         }
-        .onDisappear { model.configurationDraftIsDirty = false }
+        .onChange(of: isDirty) { _, dirty in
+            model.configurationDraftIsDirty = dirty
+        }
+        .onDisappear {
+            let previousTask = draftSaveTask
+            previousTask?.cancel()
+            draftSaveTask = nil
+            if isDirty {
+                let currentDraft = draft
+                let metadata = localDraftMetadata
+                Task {
+                    await previousTask?.value
+                    await ConfigurationDraftRecovery.updateDraft(currentDraft, metadata: metadata)
+                }
+            }
+            model.configurationDraftIsDirty = false
+        }
         .confirmationDialog(
             waypointString("configuration.discard_title"),
             isPresented: $showDiscardConfirmation,
             titleVisibility: .visible
         ) {
             Button(waypointString("configuration.discard_changes"), role: .destructive) {
-                ConfigurationDraftRecovery.clear(profileID: profileID, packageID: mod.packageID)
+                draft = baselineJSON
+                clearPersistedDraftAsync()
                 dismiss()
             }
             Button(waypointString("action.cancel"), role: .cancel) {}
@@ -271,7 +382,7 @@ struct ProfileConfigurationEditor: View {
         baselineRevision = revision
         hasOverride = latest.hasConfigurationOverride
         hasRecoveredLocalDraft = false
-        ConfigurationDraftRecovery.clear(profileID: profileID, packageID: mod.packageID)
+        clearPersistedDraftAsync()
         validationMessage = nil
     }
 
@@ -290,7 +401,8 @@ struct ProfileConfigurationEditor: View {
         ) { saved in
             isSaving = false
             if saved {
-                ConfigurationDraftRecovery.clear(profileID: profileID, packageID: mod.packageID)
+                draft = baselineJSON
+                clearPersistedDraftAsync()
                 model.configurationDraftIsDirty = false
                 dismiss()
             } else {

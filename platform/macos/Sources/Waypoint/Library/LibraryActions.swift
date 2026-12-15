@@ -1,25 +1,34 @@
 import Foundation
 
 extension ShellModel {
-    func refreshGameInstallations() {
+    func loadGameInstallationsIfNeeded() {
+        guard !didLoadGameInstallations else { return }
+        refreshGameInstallations()
+    }
+
+    func refreshGameInstallations(silent: Bool = false) {
         guard !gameInstallationsIsLoading, !gameLibraryIsOperating else { return }
         guard let bridge else {
-            gameInstallations = []
             gameLibraryErrorMessage = waypointString("error.manager_unavailable")
             return
         }
         gameInstallationsIsLoading = true
-        gameLibraryErrorMessage = nil
-        Task {
-            let result = await Task.detached(priority: .utility) {
+        if !silent {
+            gameLibraryErrorMessage = nil
+        }
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
                 do {
-                    return GameLibraryTaskResult.loaded(try bridge.listGameInstallations())
+                    let installations = try bridge.listGameInstallations()
+                    let metadata = ShellModel.metadataMap(for: installations)
+                    return GameLibraryTaskResult.loaded(installations, metadata)
                 } catch {
                     return GameLibraryTaskResult.failure(error.localizedDescription)
                 }
             }.value
+            guard let self else { return }
             self.gameInstallationsIsLoading = false
-            self.finishGameLibraryTask(result)
+            self.finishGameLibraryTask(result, silent: silent)
         }
     }
 
@@ -37,14 +46,17 @@ extension ShellModel {
         gameLibraryIsOperating = true
         gameLibraryStatusMessage = waypointString("library.discovering")
         gameLibraryErrorMessage = nil
-        Task {
-            let result = await Task.detached(priority: .utility) {
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
                 do {
-                    return GameLibraryTaskResult.discovered(try bridge.discoverGames())
+                    let discovery = try bridge.discoverGames()
+                    let metadata = ShellModel.metadataMap(for: discovery.installations)
+                    return GameLibraryTaskResult.discovered(discovery, metadata)
                 } catch {
                     return GameLibraryTaskResult.failure(error.localizedDescription)
                 }
             }.value
+            guard let self else { return }
             self.gameLibraryIsOperating = false
             self.finishGameLibraryTask(result)
         }
@@ -60,19 +72,21 @@ extension ShellModel {
         gameLibraryIsOperating = true
         gameLibraryStatusMessage = waypointString("library.adding_installation")
         gameLibraryErrorMessage = nil
-        Task {
-            let result = await Task.detached(priority: .utility) {
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
                 do {
                     let installation = try bridge.addGameInstallation(path: folderAccess.url.path)
                     let installations = try bridge.listGameInstallations()
                     guard installations.contains(where: { $0.id == installation.id }) else {
                         throw CoreBridgeError.invalidResponse
                     }
-                    return GameLibraryTaskResult.added(installations)
+                    let metadata = ShellModel.metadataMap(for: installations)
+                    return GameLibraryTaskResult.added(installations, metadata)
                 } catch {
                     return GameLibraryTaskResult.failure(error.localizedDescription)
                 }
             }.value
+            guard let self else { return }
             self.gameLibraryIsOperating = false
             self.finishGameLibraryTask(result)
         }

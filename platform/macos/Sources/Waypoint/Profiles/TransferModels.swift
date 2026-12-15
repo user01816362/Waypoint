@@ -1,6 +1,6 @@
 import Foundation
 
-struct ProfileImportReview: Identifiable {
+struct ProfileImportReview: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let existingRevision: UInt64?
@@ -15,7 +15,7 @@ struct ProfileImportReview: Identifiable {
     var bundleContents: String?
 }
 
-struct ProfileHistoryRecord: Identifiable {
+struct ProfileHistoryRecord: Identifiable, Equatable, Sendable {
     var id: UInt64 { revision }
     let revision: UInt64
     let deleted: Bool
@@ -49,7 +49,7 @@ final class ProfileSyncFolderAccess: @unchecked Sendable {
     }
 }
 
-struct ProfileFolderSyncReview: Identifiable, Sendable {
+struct ProfileFolderSyncReview: Identifiable, Equatable, Sendable {
     let id = UUID()
     let profileID: String
     let profileName: String
@@ -58,6 +58,17 @@ struct ProfileFolderSyncReview: Identifiable, Sendable {
     let localCopyPath: String
     let sharedCopyPath: String?
     let folderAccess: ProfileSyncFolderAccess
+
+    static func == (lhs: ProfileFolderSyncReview, rhs: ProfileFolderSyncReview) -> Bool {
+        lhs.id == rhs.id
+            && lhs.profileID == rhs.profileID
+            && lhs.profileName == rhs.profileName
+            && lhs.folderPath == rhs.folderPath
+            && lhs.sharedRevision == rhs.sharedRevision
+            && lhs.localCopyPath == rhs.localCopyPath
+            && lhs.sharedCopyPath == rhs.sharedCopyPath
+            && lhs.folderAccess === rhs.folderAccess
+    }
 }
 
 enum ProfileFolderSyncTaskResult: Sendable {

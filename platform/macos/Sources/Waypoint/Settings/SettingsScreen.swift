@@ -32,7 +32,7 @@ func updateIntegrityLabel(_ status: String) -> String {
 
 struct SettingsScreen: View {
     @Bindable var model: ShellModel
-    @State private var showStageConfirmation = false
+    @State private var updatePendingStage: AvailableAppUpdate?
 
     var body: some View {
         PageScaffold(title: waypointString("navigation.settings"), subtitle: waypointString("settings.subtitle")) {
@@ -42,6 +42,9 @@ struct SettingsScreen: View {
                         ForEach(AppearancePreference.allCases) { preference in
                             Text(appearanceLabel(preference)).tag(preference)
                         }
+                    }
+                    .onChange(of: model.appearance) { _, _ in
+                        model.applyAndSaveAppearance()
                     }
                 }
                 Section(waypointString("settings.app_updates")) {
@@ -81,17 +84,15 @@ struct SettingsScreen: View {
                                 .foregroundStyle(.secondary)
                             Picker(
                                 action.title,
-                                selection: Binding(
-                                    get: { model.shortcuts[action.id]?.key ?? "" },
-                                    set: { model.setNavigationShortcut(action.id, key: $0) }
-                                )
+                                selection: $model[navigationShortcutKey: action.id]
                             ) {
                                 Text(waypointString("settings.shortcuts.none")).tag("")
                                 ForEach(1...9, id: \.self) { number in
                                     Text(String(number)).tag(String(number))
                                 }
                             }
-                            .frame(width: 92)
+                            .labelsHidden()
+                            .fixedSize()
                         }
                     }
                     if let conflict = model.shortcutConflict {
@@ -143,7 +144,7 @@ struct SettingsScreen: View {
                         AppUpdateDetailsView(update: update)
                         if !model.automaticUpdateStagingEnabled || model.appUpdateFoundByManualCheck {
                             Button(waypointString("settings.stage_update"), systemImage: "square.and.arrow.down") {
-                                showStageConfirmation = true
+                                updatePendingStage = update
                             }
                             .buttonStyle(.glassProminent)
                             .disabled(
@@ -184,20 +185,17 @@ struct SettingsScreen: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .preferredColorScheme(model.appearance.colorScheme)
         .confirmationDialog(
-            waypointString("settings.stage_confirmation_title", model.availableAppUpdate?.tag ?? ""),
-            isPresented: $showStageConfirmation,
+            waypointString("settings.stage_confirmation_title", updatePendingStage?.tag ?? ""),
+            item: $updatePendingStage,
             titleVisibility: .visible
-        ) {
+        ) { update in
             Button(waypointString("settings.stage_update_confirm"), systemImage: "square.and.arrow.down") {
-                if let update = model.availableAppUpdate {
-                    model.stageAppUpdate(update)
-                }
+                model.stageAppUpdate(update)
             }
             .disabled(model.appUpdateCheckInProgress || model.appUpdateStageInProgress)
             Button(waypointString("action.cancel"), role: .cancel) {}
-        } message: {
+        } message: { _ in
             Text(waypointString("settings.stage_confirmation_message"))
         }
     }

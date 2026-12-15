@@ -27,12 +27,12 @@ struct CatalogFilterOption: Identifiable, Equatable, Sendable {
     let name: String
 }
 
-struct CatalogDependency: Sendable {
+struct CatalogDependency: Equatable, Sendable {
     let packageID: String
     let versionRequirement: String
 }
 
-struct CatalogTarget: Sendable {
+struct CatalogTarget: Equatable, Sendable {
     let gameID: String
     let gameBuilds: [String]
     let runtimes: [String]
@@ -40,7 +40,7 @@ struct CatalogTarget: Sendable {
     let architecture: String
 }
 
-struct CatalogArtifact: Sendable {
+struct CatalogArtifact: Equatable, Sendable {
     let filename: String
     let downloadURL: String
     let sizeBytes: UInt64
@@ -49,7 +49,7 @@ struct CatalogArtifact: Sendable {
     let architecture: String
 }
 
-struct CatalogRelease: Identifiable, Sendable {
+struct CatalogRelease: Identifiable, Equatable, Sendable {
     var id: String { version }
     let version: String
     let releaseNotes: String
@@ -70,7 +70,7 @@ struct CatalogRelease: Identifiable, Sendable {
     }
 }
 
-struct CatalogResolutionPreview: Sendable {
+struct CatalogResolutionPreview: Equatable, Sendable {
     let status: String
     let errorCode: String?
     let packageID: String?
@@ -83,7 +83,7 @@ struct ShortcutPreference: Equatable, Sendable {
     let modifiers: [String]
 }
 
-struct CatalogPackage: Identifiable, Sendable {
+struct CatalogPackage: Identifiable, Equatable, Sendable {
     var id: String { packageID }
     let packageID: String
     let name: String
@@ -93,7 +93,7 @@ struct CatalogPackage: Identifiable, Sendable {
     let releases: [CatalogRelease]
 }
 
-struct CatalogSearchPackage: Identifiable, Sendable {
+struct CatalogSearchPackage: Identifiable, Equatable, Sendable {
     var id: String { packageID }
     let packageID: String
     let name: String
@@ -101,7 +101,7 @@ struct CatalogSearchPackage: Identifiable, Sendable {
     let description: String
 }
 
-struct CatalogSearchHit: Identifiable, Sendable {
+struct CatalogSearchHit: Identifiable, Equatable, Sendable {
     var id: String { "\(catalogID)/\(package.packageID)" }
     let catalogID: String
     let catalogName: String
@@ -110,12 +110,12 @@ struct CatalogSearchHit: Identifiable, Sendable {
     let package: CatalogSearchPackage
 }
 
-struct CatalogSearchPage: Sendable {
+struct CatalogSearchPage: Equatable, Sendable {
     let results: [CatalogSearchHit]
     let truncated: Bool
 }
 
-struct CatalogPackageDetail: Identifiable, Sendable {
+struct CatalogPackageDetail: Identifiable, Equatable, Sendable {
     var id: String { "\(catalogID)/\(package.packageID)" }
     let catalogID: String
     let catalogName: String

@@ -117,12 +117,11 @@ struct ContentView: View {
     @State private var profileName = ""
     @State private var profileEditMode: ProfileEditMode = .rename
     @State private var showProfileEdit = false
-    @State private var showDeleteConfirmation = false
-    @State private var showImportReview = false
+    @State private var isExportingProfile = false
 
     var body: some View {
         NavigationSplitView {
-            List(DesktopSection.allCases.filter { $0 != .profiles }, id: \.self, selection: $selection) { section in
+            List(DesktopSection.allCases, selection: $selection) { section in
                 NavigationLink(value: section) {
                     Label(section.title, systemImage: section.symbol)
                 }
@@ -153,17 +152,6 @@ struct ContentView: View {
                     )
                 case .mods:
                     ModsScreen(model: model, onImportLocalPackage: beginLocalPackageImport)
-                        .dropDestination(for: URL.self, isEnabled: !model.localPackageReviewIsRunning && !model.localPackageImportIsRunning) { urls, _ in
-                            guard urls.count == 1, let url = urls.first, url.isFileURL else {
-                                model.reportLocalPackageError(waypointString("mods.drop_one"))
-                                return
-                            }
-                            guard let profile = model.activeProfile else {
-                                model.reportLocalPackageError(waypointString("mods.local_package_profile_required"))
-                                return
-                            }
-                            model.reviewLocalPackage(at: url, for: profile)
-                        }
                 case .configuration:
                     ConfigurationScreen(model: model)
                 case .activity:
@@ -177,17 +165,30 @@ struct ContentView: View {
                 }
             }
             .toolbar {
+                if !model.downloads.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        ActiveDownloadsToolbarButton(
+                            downloads: model.downloads,
+                            onCancel: { model.refreshDownloads(cancel: $0) }
+                        )
+                    }
+                    .visibilityPriority(.high)
+                }
                 ToolbarItem(placement: .primaryAction) {
-                    ActiveProfileToolbar(
+                    ActiveWorkspaceToolbar(
+                        activeGameName: model.selectedInstallation?.displayName,
                         profiles: model.profiles.filter { $0.target == model.selectedProfileTarget },
                         onSelect: model.selectProfile,
                         onCreate: beginProfileCreation,
-                        onManage: { selection = .profiles }
+                        onManage: { selection = .profiles },
+                        onOpenLibrary: { selection = .library }
                     )
                 }
+                .visibilityPriority(.high)
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .modifier(DownloadsPollingModifier(model: model))
         .alert(profileEditMode.title, isPresented: $showProfileEdit) {
             TextField(waypointString("profile.name_placeholder"), text: $profileName)
                 .accessibilityLabel(waypointString("profile.name_placeholder"))
@@ -207,16 +208,14 @@ struct ContentView: View {
         }
         .confirmationDialog(
             waypointString("profile.delete_confirmation_title", profileToDelete?.name ?? waypointString("profile.generic_name")),
-            isPresented: $showDeleteConfirmation,
+            item: $profileToDelete,
             titleVisibility: .visible
-        ) {
+        ) { profile in
             Button(waypointString("profile.delete"), role: .destructive) {
-                if let profileToDelete {
-                    model.deleteProfile(profileToDelete)
-                }
+                model.deleteProfile(profile)
             }
             Button(waypointString("action.cancel"), role: .cancel) {}
-        } message: {
+        } message: { _ in
             Text(waypointString("profile.delete_confirmation_message"))
         }
         .fileImporter(isPresented: $showProfileImporter, allowedContentTypes: profilePickerPurpose.contentTypes) { result in
@@ -228,9 +227,8 @@ struct ContentView: View {
                         if url.pathExtension.lowercased() == "zip" {
                             await model.previewBundle(url)
                         } else {
-                            model.previewImport(url)
+                            await model.previewImport(url)
                         }
-                        showImportReview = model.importReview != nil
                     }
                 case .sync(let profile):
                     model.syncProfileFolder(profile, folderURL: url)
@@ -266,11 +264,9 @@ struct ContentView: View {
             ProfileFolderSyncReviewView(review: review, model: model)
                 .frame(minWidth: 520, minHeight: 420)
         }
-        .sheet(isPresented: $showImportReview) {
-            if let review = model.importReview {
-                ProfileImportReviewView(review: review, model: model)
-                    .frame(minWidth: 440, minHeight: 320)
-            }
+        .sheet(item: $model.importReview) { review in
+            ProfileImportReviewView(review: review, model: model)
+                .frame(minWidth: 440, minHeight: 320)
         }
         .sheet(item: $profileHistory) { profile in
             ProfileHistoryView(profile: profile, model: model)
@@ -300,7 +296,6 @@ struct ContentView: View {
         }
     }
 
-
     private func beginProfileCreation() {
         profileToEdit = nil
         profileName = ""
@@ -314,7 +309,6 @@ struct ContentView: View {
 
     private func confirmDelete(_ profile: ProfileSummary) {
         profileToDelete = profile
-        showDeleteConfirmation = true
     }
 
     private func saveDiagnosticPreview() {
@@ -347,49 +341,125 @@ struct ContentView: View {
     }
 
     private func export(_ profile: ProfileSummary) {
-        guard let data = model.exportProfile(profile),
-              let text = String(data: data, encoding: .utf8) else { return }
-        profileDocument = TextExportDocument(text: text)
-        exportName = ExportFileName.profilePrefix + profile.name.replacingOccurrences(of: " ", with: "-") + ExportFileName.jsonExtension
-        showProfileExporter = true
+        guard !isExportingProfile else { return }
+        isExportingProfile = true
+        Task {
+            defer { isExportingProfile = false }
+            guard let data = await model.exportProfileAsync(profile),
+                  let text = String(data: data, encoding: .utf8) else { return }
+            profileDocument = TextExportDocument(text: text)
+            exportName = ExportFileName.profilePrefix + profile.name.replacingOccurrences(of: " ", with: "-") + ExportFileName.jsonExtension
+            showProfileExporter = true
+        }
     }
 }
 
-private struct ActiveProfileToolbar: View {
-    let profiles: [ProfileSummary]
-    let onSelect: (ProfileSummary) -> Void
-    var onCreate: (() -> Void)?
-    var onManage: (() -> Void)?
+private struct DownloadsPollingModifier: ViewModifier {
+    let model: ShellModel
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: model.shouldPollDownloads) {
+                guard model.shouldPollDownloads else { return }
+                while !Task.isCancelled && model.shouldPollDownloads {
+                    await model.refreshDownloadsAsync()
+                    try? await Task.sleep(for: .milliseconds(600))
+                }
+            }
+    }
+}
+
+private struct ActiveDownloadsToolbarButton: View {
+    let downloads: [ShellModel.Download]
+    let onCancel: (UInt64) -> Void
+    @State private var showingPopover = false
 
     var body: some View {
-        if !profiles.isEmpty || onManage != nil {
-            Menu {
-                ForEach(profiles) { profile in
-                    Button {
-                        onSelect(profile)
-                    } label: {
-                        if profile.isActive {
-                            Label(profile.name, systemImage: "checkmark")
-                        } else {
-                            Text(profile.name)
-                        }
+        Button {
+            showingPopover.toggle()
+        } label: {
+            Label(
+                downloads.count.formatted(),
+                systemImage: "arrow.down.circle"
+            )
+        }
+        .help(waypointString("toolbar.downloads_help"))
+        .accessibilityLabel(waypointString("toolbar.downloads"))
+        .popover(isPresented: $showingPopover, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(waypointString("toolbar.downloads_heading"))
+                    .font(.headline)
+                if downloads.isEmpty {
+                    Text(waypointString("toolbar.no_downloads"))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(downloads) { download in
+                        DownloadProgressRow(
+                            download: download,
+                            onCancel: { onCancel(download.id) }
+                        )
                     }
                 }
-                if !profiles.isEmpty && onManage != nil { Divider() }
-                if let onCreate {
-                    Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
-                }
-                if let onManage {
-                    Button(waypointString("library.manage_profiles"), systemImage: "person.2", action: onManage)
-                }
-            } label: {
-                Label(
-                    profiles.first(where: \.isActive)?.name ?? waypointString("toolbar.select_profile"),
-                    systemImage: "person.crop.square"
-                )
             }
-            .help(waypointString("toolbar.profile_help"))
-            .buttonStyle(.glass)
+            .padding(16)
+            .frame(minWidth: 320, maxWidth: 420)
+        }
+    }
+}
+
+private struct ActiveWorkspaceToolbar: View {
+    let activeGameName: String?
+    let profiles: [ProfileSummary]
+    let onSelect: (ProfileSummary) -> Void
+    let onCreate: () -> Void
+    let onManage: () -> Void
+    let onOpenLibrary: () -> Void
+
+    private var workspaceTitle: String {
+        let gameLabel = activeGameName ?? waypointString("toolbar.no_game_selected")
+        let profileLabel = profiles.first(where: \.isActive)?.name ?? waypointString("toolbar.select_profile")
+        return "\(gameLabel) · \(profileLabel)"
+    }
+
+    var body: some View {
+        Menu {
+            if let activeGameName {
+                Section(activeGameName) {
+                    profileMenuItems
+                }
+            } else {
+                profileMenuItems
+            }
+            Divider()
+            Button(waypointString("profile.create"), systemImage: "plus", action: onCreate)
+            Button(waypointString("library.manage_profiles"), systemImage: "person.2", action: onManage)
+            Button(waypointString("navigation.library"), systemImage: "square.grid.2x2", action: onOpenLibrary)
+        } label: {
+            Label(
+                workspaceTitle,
+                systemImage: activeGameName != nil ? "gamecontroller" : "person.crop.square"
+            )
+            .lineLimit(1)
+        }
+        .help(waypointString("toolbar.profile_help"))
+    }
+
+    @ViewBuilder
+    private var profileMenuItems: some View {
+        if profiles.isEmpty {
+            Text(waypointString("toolbar.no_profiles"))
+        } else {
+            ForEach(profiles) { profile in
+                Button {
+                    onSelect(profile)
+                } label: {
+                    if profile.isActive {
+                        Label(profile.name, systemImage: "checkmark")
+                    } else {
+                        Text(profile.name)
+                    }
+                }
+            }
         }
     }
 }

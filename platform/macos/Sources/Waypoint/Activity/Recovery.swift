@@ -4,13 +4,6 @@ struct PackageRecoverySection: View {
     @Bindable var model: ShellModel
     @State private var selectedOperation: PackageRecoveryOperation?
 
-    private var showingConfirmation: Binding<Bool> {
-        Binding(
-            get: { selectedOperation != nil },
-            set: { if !$0 { selectedOperation = nil } }
-        )
-    }
-
     var body: some View {
         GroupBox(waypointString("recovery.heading")) {
             VStack(alignment: .leading, spacing: 12) {
@@ -68,40 +61,33 @@ struct PackageRecoverySection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .confirmationDialog(
-            confirmationTitle,
-            isPresented: showingConfirmation,
+            confirmationTitle(for: selectedOperation),
+            item: $selectedOperation,
             titleVisibility: .visible
-        ) {
-            if let operation = selectedOperation {
-                if operation.kind == "interrupted-uninstall", operation.canRestore {
-                    Button(waypointString("recovery.restore_action"), role: .destructive) {
-                        model.resolvePackageRecovery(operation, restore: true)
-                        selectedOperation = nil
-                    }
-                } else if operation.kind == "incomplete-staging" {
-                    Button(waypointString("recovery.discard_action"), role: .destructive) {
-                        model.resolvePackageRecovery(operation, restore: false)
-                        selectedOperation = nil
-                    }
+        ) { operation in
+            if operation.kind == "interrupted-uninstall", operation.canRestore {
+                Button(waypointString("recovery.restore_action"), role: .destructive) {
+                    model.resolvePackageRecovery(operation, restore: true)
+                }
+            } else if operation.kind == "incomplete-staging" {
+                Button(waypointString("recovery.discard_action"), role: .destructive) {
+                    model.resolvePackageRecovery(operation, restore: false)
                 }
             }
-            Button(waypointString("action.cancel"), role: .cancel) {
-                selectedOperation = nil
-            }
-        } message: {
-            Text(confirmationMessage)
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: { operation in
+            Text(confirmationMessage(for: operation))
         }
     }
 
-    private var confirmationTitle: String {
-        guard let operation = selectedOperation else { return waypointString("recovery.heading") }
+    private func confirmationTitle(for operation: PackageRecoveryOperation?) -> String {
+        guard let operation else { return waypointString("recovery.heading") }
         return operation.kind == "interrupted-uninstall"
             ? waypointString("recovery.confirm_restore_title")
             : waypointString("recovery.confirm_discard_title")
     }
 
-    private var confirmationMessage: String {
-        guard let operation = selectedOperation else { return waypointString("recovery.no_selection") }
+    private func confirmationMessage(for operation: PackageRecoveryOperation) -> String {
         let fileSummary = operation.affectedFiles.prefix(20).joined(separator: "\n")
         let shownCount = min(operation.affectedFiles.count, 20)
         let remaining = operation.totalFileCount - shownCount
@@ -166,6 +152,11 @@ private struct PackageRecoveryRow: View {
             .contentShape(Rectangle())
         }
         .padding(12)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(.separator.opacity(0.45), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 }

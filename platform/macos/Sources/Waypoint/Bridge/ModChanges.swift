@@ -1,6 +1,35 @@
 import Foundation
 
 extension CoreBridge {
+    func setProfileModEnabled(
+        profileID: String,
+        packageID: String,
+        enabled: Bool,
+        expectedRevision: UInt64
+    ) throws -> ProfileModToggleResult {
+        let result = try request([
+            "type": "set-profile-mod-enabled",
+            "profile_id": profileID,
+            "package_id": packageID,
+            "enabled": enabled,
+            "expected_revision": expectedRevision,
+        ])
+        guard let payload = result as? [String: Any],
+              payload["profile_id"] as? String == profileID,
+              payload["package_id"] as? String == packageID,
+              let revision = Self.nonnegativeUInt64(payload["revision"]),
+              let resultingEnabled = payload["enabled"] as? Bool,
+              resultingEnabled == enabled,
+              let loadOrder = payload["load_order"] as? [String] else {
+            throw CoreBridgeError.invalidResponse
+        }
+        return ProfileModToggleResult(
+            revision: revision,
+            enabled: resultingEnabled,
+            loadOrder: loadOrder
+        )
+    }
+
     func mutateProfileMod(_ command: ProfileModMutationCommand) throws -> ProfileModRemovalResult? {
         let requestValue: [String: Any]
         let removingProfileID: String?

@@ -32,7 +32,26 @@ struct NavigationTests {
         }
     }
 
-    @Observable final class Selection {
+    @Test func appearancePreferenceMapsToExpectedNSAppearance() {
+        #expect(AppearancePreference.system.nsAppearance == nil)
+        #expect(AppearancePreference.light.nsAppearance?.name == .aqua)
+        #expect(AppearancePreference.dark.nsAppearance?.name == .darkAqua)
+    }
+
+    @Test func importScopeRemappedLocalizationFormatsBothArguments() {
+        let formatted = waypointString("profile.import_scope_remapped", "A", "B")
+        #expect(!formatted.contains("%@"))
+        #expect(formatted.contains("A"))
+        #expect(formatted.contains("B"))
+    }
+
+    @Test func desktopSectionsIncludeProfiles() {
+        #expect(DesktopSection.allCases.contains(.profiles))
+    }
+
+    @MainActor
+    @Observable
+    final class Selection {
         var current: DesktopSection? = .library
     }
 }

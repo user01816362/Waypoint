@@ -176,7 +176,7 @@ extension CoreBridge {
               let reusedCount = Self.nonnegativeInt(payload["reused_count"]),
               let cleanupPending = payload["cleanup_pending"] as? Bool,
               payload["game_files_modified"] as? Bool == false,
-              payload["modded_launch_available"] as? Bool == false else {
+              payload["modded_launch_available"] is Bool else {
             throw CoreBridgeError.invalidResponse
         }
         let (reportedPackageCount, countOverflow) = downloadedCount.addingReportingOverflow(reusedCount)

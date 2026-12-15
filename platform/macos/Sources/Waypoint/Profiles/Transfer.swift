@@ -44,7 +44,9 @@ struct BundleExportView: View {
         .disabled(model.archiveBusy)
         .interactiveDismissDisabled(model.archiveBusy)
         .task {
-            guard let data = model.exportProfile(profile),
+            let data = await model.exportProfileAsync(profile)
+            guard !Task.isCancelled else { return }
+            guard let data,
                   let archive = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let record = archive["profile"] as? [String: Any],
                   let mods = record["mods"] as? [String: [String: Any]] else {
@@ -64,15 +66,16 @@ struct ProfileImportReviewView: View {
     @State private var showReplaceConfirmation = false
 
     init(review: ProfileImportReview, model: ShellModel) {
-        _review = State(initialValue: review)
         self.model = model
+        self.review = review
     }
 
     private func commit(_ resolution: [String: Any]) {
+        guard !model.archiveBusy else { return }
         Task {
             if await model.commitImport(review, resolution: resolution) {
                 dismiss()
-            } else if let refreshed = model.refreshImportReview(review) {
+            } else if let refreshed = await model.refreshImportReview(review) {
                 review = refreshed
             }
         }
@@ -112,13 +115,18 @@ struct ProfileImportReviewView: View {
                 .font(.headline)
             ScrollView([.vertical, .horizontal]) {
                 Text(review.archiveJSON)
-                    .font(.system(.caption, design: .monospaced))
+                    .font(.caption.monospaced())
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
             }
             .frame(minHeight: 140, maxHeight: 280)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(.separator.opacity(0.45), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
             .accessibilityLabel(waypointString("profile.archive_contents_accessibility"))
             if review.existingRevision != nil {
                 HStack {

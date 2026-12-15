@@ -1,5 +1,58 @@
+import AppKit
 import Foundation
 import Observation
+
+struct PendingModToggleRequest: Sendable {
+    let profileID: String
+    let packageID: String
+    let desiredEnabled: Bool
+    let previousEnabled: Bool
+}
+
+final class SecurityScopedFileAccess: @unchecked Sendable {
+    let url: URL
+    private let lock = NSLock()
+    private var isAccessing: Bool
+
+    init(url: URL) {
+        self.url = url
+        isAccessing = url.startAccessingSecurityScopedResource()
+    }
+
+    var hasAccess: Bool {
+        let accessing = lock.withLock { isAccessing }
+        return accessing || FileManager.default.isReadableFile(atPath: url.path)
+    }
+
+    func stop() {
+        let shouldStop = lock.withLock { () -> Bool in
+            guard isAccessing else { return false }
+            isAccessing = false
+            return true
+        }
+        if shouldStop {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    deinit {
+        stop()
+    }
+}
+
+private struct ShellRefreshSnapshot: Sendable {
+    let runtimeVerifiedCellCount: Int?
+    let moddedLaunchAvailable: Bool?
+    let profiles: [ProfileSummary]?
+    let appearance: AppearancePreference?
+    let updateChannel: String?
+    let locale: String?
+    let checkForUpdates: Bool?
+    let downloadUpdates: Bool?
+    let shortcuts: [String: ShortcutPreference]?
+    let didLoadSettings: Bool
+    let recentActivity: [ActivityEntry]?
+}
 
 @MainActor
 @Observable
@@ -7,7 +60,7 @@ final class ShellModel {
     var runningBundles: Set<String> = []
     var openingBundles: Set<String> = []
 
-    struct Download: Identifiable {
+    struct Download: Identifiable, Equatable, Sendable {
         let id: UInt64
         let manager: Bool
         let completed: Int64
@@ -20,21 +73,25 @@ final class ShellModel {
     var archiveBusy = false
 
     let bridge: CoreBridge?
-    func editFields(_ draft: String, values: [String]? = nil) throws -> [String: Any] {
-        guard let bridge else { throw CoreBridgeError.unavailable }
-        var command: [String: Any] = ["type": "config-fields", "config_json": draft]
-        if let values { command["values"] = values }
-        guard let result = try bridge.request(command) as? [String: Any] else {
-            throw CoreBridgeError.invalidResponse
-        }
-        return result
-    }
 
-    private var didLoadSavedSettings = false
+    var didLoadSavedSettings = false
     var savedDownloadUpdates = false
+    var savedAppearance: AppearancePreference = .system
+    var savedUpdateChannel = "stable"
+    var savedLocale = "system"
+    var savedCheckForUpdates = true
+    var savedShortcuts: [String: ShortcutPreference] = [:]
+    var appearanceGeneration: UInt64 = 0
+    var appearanceSaveWorkerRunning = false
+    var appearanceSaveWorkerTask: Task<Void, Never>?
+    var settingsSaveInFlight = false
+    var settingsSaveTask: Task<Bool, Never>?
 
     var profiles: [ProfileSummary] = []
     var gameInstallations: [GameInstallation] = []
+    var installationMetadata: [String: CachedInstallationMetadata] = [:]
+    var installationIcons: [String: NSImage] = [:]
+    var didLoadGameInstallations = false
     var gameInstallationsIsLoading = false
     var gameLibraryIsOperating = false
     var gameLibraryStatusMessage = ""
@@ -62,6 +119,10 @@ final class ShellModel {
     var profileModsRevision: UInt64?
     var profileModsIsLoading = false
     var profileModMutationIsRunning = false
+    var pendingModToggleIDs: Set<String> = []
+    var modToggleQueue: [PendingModToggleRequest] = []
+    var modToggleWorkerTask: Task<Void, Never>?
+    var needsProfileModsReloadAfterToggles = false
     var profileUpdatePreviewIsRunning = false
     var profileUpdateIsRunning = false
     var profileModUpdateReview: ProfileModUpdateReview?
@@ -74,6 +135,7 @@ final class ShellModel {
     var profileModsErrorMessage: String?
     var profileModsOperationErrorMessage: String?
     var localPackageReview: LocalPackageReview?
+    var activeLocalPackageFileAccess: SecurityScopedFileAccess?
     var localPackageReviewIsRunning = false
     var localPackageImportIsRunning = false
     var localPackageStatusMessage = ""
@@ -115,15 +177,57 @@ final class ShellModel {
     var profileModsLoadRequestID: UUID?
     var profileModsLoadProfileID: String?
 
+    var selectedInstallation: GameInstallation? {
+        gameInstallations.first { $0.isSelected && $0.present }
+    }
+
     var activeProfile: ProfileSummary? {
         let target = selectedProfileTarget
         return profiles.first { $0.isActive && $0.target == target }
     }
 
     var selectedProfileTarget: ProfileTarget {
-        guard let installation = gameInstallations.first(where: \.isSelected),
-              installation.present else { return .unassigned }
+        guard let installation = selectedInstallation else { return .unassigned }
         return profileTarget(for: installation)
+    }
+
+    var shouldPollDownloads: Bool {
+        appUpdateStageInProgress
+            || catalogPackageDownloadIsRunning
+            || profileUpdateIsRunning
+            || !downloads.isEmpty
+    }
+
+    subscript(navigationShortcutKey action: String) -> String {
+        get { shortcuts[action]?.key ?? "" }
+        set { setNavigationShortcut(action, key: newValue) }
+    }
+
+    func standardizedPath(for path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.path
+    }
+
+    func installationIcon(for installation: GameInstallation) -> NSImage? {
+        installationIcons[installation.id]
+    }
+
+    func cachedMetadata(for installation: GameInstallation) -> CachedInstallationMetadata? {
+        installationMetadata[installation.id]
+    }
+
+    func refreshInstallationIcons(for installations: [GameInstallation]) {
+        let currentIDs = Set(installations.map(\.id))
+        var nextIcons = installationIcons.filter { currentIDs.contains($0.key) }
+        for installation in installations {
+            let path = installation.path
+            let existing = nextIcons[installation.id]
+            let previousPath = installationMetadata[installation.id]?.standardizedPath
+            let newPath = standardizedPath(for: path)
+            if existing == nil || previousPath != newPath {
+                nextIcons[installation.id] = NSWorkspace.shared.icon(forFile: path)
+            }
+        }
+        installationIcons = nextIcons
     }
 
     func profileTarget(for installation: GameInstallation) -> ProfileTarget {
@@ -161,6 +265,7 @@ final class ShellModel {
               !profileModsIsLoading,
               profileModsErrorMessage == nil,
               !profileModMutationIsRunning,
+              pendingModToggleIDs.isEmpty,
               !profileUpdatePreviewIsRunning,
               !profileUpdateIsRunning,
               profileModUpdateReview == nil,
@@ -185,9 +290,13 @@ final class ShellModel {
     init(checkAtStartup: Bool = true) {
         do {
             bridge = try CoreBridge()
-            refresh()
-            if checkAtStartup && didLoadSavedSettings && checkForUpdates {
-                checkAppUpdate(saveCurrentSettings: false, allowAutomaticStaging: true)
+            Task { [weak self] in
+                guard let self else { return }
+                self.refreshGameInstallations(silent: true)
+                await self.refreshAsync(loadProfileMods: true)
+                if checkAtStartup && self.didLoadSavedSettings && self.checkForUpdates {
+                    self.checkAppUpdate(saveCurrentSettings: false, allowAutomaticStaging: true)
+                }
             }
         } catch {
             bridge = nil
@@ -196,57 +305,228 @@ final class ShellModel {
     }
 
     func openMods() {
-        do {
-            try loadProfiles(openMods: true, loadMods: true)
-        } catch {
+        Task { [weak self] in
+            await self?.openModsAsync()
+        }
+    }
+
+    func openModsAsync() async {
+        guard let bridge else {
+            reportLocalPackageError(waypointString("error.manager_unavailable"))
+            return
+        }
+        let result: Result<[ProfileSummary]?, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                if let rows = try bridge.request(["type": "open-mods"]) as? [[String: Any]] {
+                    return .success(Self.parseProfiles(from: rows))
+                }
+                return .success(nil)
+            } catch {
+                return .failure(error)
+            }
+        }.value
+        switch result {
+        case .success(let loadedProfiles):
+            if let loadedProfiles {
+                profiles = loadedProfiles
+                loadProfileModsIfNeeded()
+            }
+        case .failure(let error):
             reportLocalPackageError(error.localizedDescription)
         }
     }
 
-    private func loadProfiles(openMods: Bool, loadMods shouldLoadProfileMods: Bool) throws {
-        if let rows = try bridge?.request(["type": openMods ? "open-mods" : "list-profiles"]) as? [[String: Any]] {
-            profiles = rows.compactMap { row in
-                guard let id = row["id"] as? String,
-                      let name = row["name"] as? String,
-                      let target = ProfileTarget(jsonValue: row["target"]) else { return nil }
-                return ProfileSummary(
-                    id: id,
-                    name: name,
-                    target: target,
-                    targetDisplayName: row["target_display_name"] as? String,
-                    revision: row["revision"] as? UInt64 ?? 0,
-                    installedCount: row["installed_package_count"] as? Int ?? 0,
-                    enabledCount: row["enabled_package_count"] as? Int ?? 0,
-                    isActive: row["is_active"] as? Bool ?? false
-                )
-            }
-            if shouldLoadProfileMods {
-                loadProfileModsIfNeeded()
-            }
+    func refresh(loadProfileMods shouldLoadProfileMods: Bool = true) {
+        Task { [weak self] in
+            await self?.refreshAsync(loadProfileMods: shouldLoadProfileMods)
         }
     }
 
-    func refresh(loadProfileMods shouldLoadProfileMods: Bool = true) {
-        do {
-            if let overview = try bridge?.request(["type": "get-overview"]) as? [String: Any] {
-                runtimeVerifiedCellCount = overview["runtime_verified_cells"] as? Int ?? 0
-                moddedLaunchAvailable = overview["modded_launch_available"] as? Bool ?? false
+    func refreshAsync(loadProfileMods shouldLoadProfileMods: Bool = true) async {
+        guard let bridge else { return }
+        let capturedAppearanceGeneration = appearanceGeneration
+        let result: Result<ShellRefreshSnapshot, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                var verifiedCount: Int?
+                var moddedAvailable: Bool?
+                if let overview = try bridge.request(["type": "get-overview"]) as? [String: Any] {
+                    verifiedCount = overview["runtime_verified_cells"] as? Int ?? 0
+                    moddedAvailable = overview["modded_launch_available"] as? Bool ?? false
+                }
+                let parsedProfiles: [ProfileSummary]?
+                if let rows = try bridge.request(["type": "list-profiles"]) as? [[String: Any]] {
+                    parsedProfiles = Self.parseProfiles(from: rows)
+                } else {
+                    parsedProfiles = nil
+                }
+                var loadedAppearance: AppearancePreference?
+                var loadedChannel: String?
+                var loadedLocale: String?
+                var loadedCheck: Bool?
+                var loadedDownload: Bool?
+                var loadedShortcuts: [String: ShortcutPreference]?
+                var didLoad = false
+                if let settings = try bridge.request(["type": "get-settings"]) as? [String: Any] {
+                    loadedAppearance = AppearancePreference(rawValue: settings["appearance"] as? String ?? "system") ?? .system
+                    loadedChannel = settings["update_channel"] as? String ?? "stable"
+                    loadedLocale = settings["locale"] as? String ?? "system"
+                    let check = settings["check_for_updates_on_start"] as? Bool ?? true
+                    loadedCheck = check
+                    loadedDownload = check && (settings["download_updates_automatically"] as? Bool ?? false)
+                    loadedShortcuts = Self.shortcutPreferences(from: settings["shortcuts"])
+                    didLoad = true
+                }
+                let parsedActivity: [ActivityEntry]?
+                if let activityRows = try bridge.request([
+                    "type": "list-recent-activity",
+                    "limit": 100,
+                ]) as? [[String: Any]] {
+                    parsedActivity = Self.parseActivityEntries(from: activityRows)
+                } else {
+                    parsedActivity = nil
+                }
+                return .success(ShellRefreshSnapshot(
+                    runtimeVerifiedCellCount: verifiedCount,
+                    moddedLaunchAvailable: moddedAvailable,
+                    profiles: parsedProfiles,
+                    appearance: loadedAppearance,
+                    updateChannel: loadedChannel,
+                    locale: loadedLocale,
+                    checkForUpdates: loadedCheck,
+                    downloadUpdates: loadedDownload,
+                    shortcuts: loadedShortcuts,
+                    didLoadSettings: didLoad,
+                    recentActivity: parsedActivity
+                ))
+            } catch {
+                return .failure(error)
             }
-            try loadProfiles(openMods: false, loadMods: shouldLoadProfileMods)
-            if let settings = try bridge?.request(["type": "get-settings"]) as? [String: Any] {
-                appearance = AppearancePreference(rawValue: settings["appearance"] as? String ?? "system") ?? .system
-                updateChannel = settings["update_channel"] as? String ?? "stable"
-                locale = settings["locale"] as? String ?? "system"
-                checkForUpdates = settings["check_for_updates_on_start"] as? Bool ?? true
-                downloadUpdates = checkForUpdates && (settings["download_updates_automatically"] as? Bool ?? false)
-                savedDownloadUpdates = downloadUpdates
-                shortcuts = Self.shortcutPreferences(from: settings["shortcuts"])
+        }.value
+
+        switch result {
+        case .success(let snapshot):
+            if let verifiedCount = snapshot.runtimeVerifiedCellCount {
+                runtimeVerifiedCellCount = verifiedCount
+            }
+            if let moddedAvailable = snapshot.moddedLaunchAvailable {
+                moddedLaunchAvailable = moddedAvailable
+            }
+            if let loadedProfiles = snapshot.profiles {
+                profiles = loadedProfiles
+                if shouldLoadProfileMods {
+                    loadProfileModsIfNeeded()
+                }
+            }
+            if snapshot.didLoadSettings {
+                if appearanceGeneration == capturedAppearanceGeneration,
+                   !appearanceSaveWorkerRunning,
+                   !settingsSaveInFlight,
+                   let loadedAppearance = snapshot.appearance {
+                    savedAppearance = loadedAppearance
+                    appearance = loadedAppearance
+                    loadedAppearance.applyToApplication()
+                }
+                if !settingsSaveInFlight {
+                    if let loadedChannel = snapshot.updateChannel {
+                        if updateChannel == savedUpdateChannel {
+                            updateChannel = loadedChannel
+                        }
+                        savedUpdateChannel = loadedChannel
+                    }
+                    if let loadedLocale = snapshot.locale {
+                        if locale == savedLocale {
+                            locale = loadedLocale
+                        }
+                        savedLocale = loadedLocale
+                    }
+                    if let loadedCheck = snapshot.checkForUpdates {
+                        if checkForUpdates == savedCheckForUpdates {
+                            checkForUpdates = loadedCheck
+                        }
+                        savedCheckForUpdates = loadedCheck
+                    }
+                    if let loadedDownload = snapshot.downloadUpdates {
+                        if downloadUpdates == savedDownloadUpdates {
+                            downloadUpdates = checkForUpdates && loadedDownload
+                        }
+                        savedDownloadUpdates = loadedDownload
+                    }
+                    if let loadedShortcuts = snapshot.shortcuts {
+                        if shortcuts == savedShortcuts {
+                            shortcuts = loadedShortcuts
+                        }
+                        savedShortcuts = loadedShortcuts
+                    }
+                }
                 didLoadSavedSettings = true
             }
-            refreshActivity()
-        } catch {
+            if let parsedActivity = snapshot.recentActivity {
+                recentActivity = parsedActivity
+            }
+        case .failure(let error):
             statusMessage = error.localizedDescription
         }
     }
 
+    nonisolated static func parseProfiles(from rows: [[String: Any]]) -> [ProfileSummary] {
+        rows.compactMap { row in
+            guard let id = row["id"] as? String,
+                  let name = row["name"] as? String,
+                  let target = ProfileTarget(jsonValue: row["target"]) else { return nil }
+            return ProfileSummary(
+                id: id,
+                name: name,
+                target: target,
+                targetDisplayName: row["target_display_name"] as? String,
+                revision: CoreBridge.nonnegativeUInt64(row["revision"]) ?? 0,
+                installedCount: CoreBridge.nonnegativeInt(row["installed_package_count"]) ?? 0,
+                enabledCount: CoreBridge.nonnegativeInt(row["enabled_package_count"]) ?? 0,
+                isActive: row["is_active"] as? Bool ?? false
+            )
+        }
+    }
+
+    nonisolated static func parseActivityEntries(from rows: [[String: Any]]) -> [ActivityEntry] {
+        var counts: [String: Int] = [:]
+        var chronological: [ActivityEntry] = []
+        chronological.reserveCapacity(rows.count)
+        for row in rows.reversed() {
+            guard let timestamp = CoreBridge.nonnegativeUInt64(row["timestamp_unix_millis"]),
+                  let code = row["code"] as? String,
+                  let component = row["component"] as? String,
+                  let level = row["level"] as? String else { continue }
+            let baseKey = "\(timestamp)-\(component)-\(code)-\(level)"
+            let occurrence = counts[baseKey, default: 0]
+            counts[baseKey] = occurrence + 1
+            chronological.append(ActivityEntry(
+                id: "\(baseKey)-\(occurrence)",
+                timestampUnixMillis: timestamp,
+                code: code,
+                component: component,
+                level: level
+            ))
+        }
+        return chronological.reversed()
+    }
+
+    nonisolated static func parseDownloads(from result: [String: Any]) -> [Download]? {
+        guard let rows = result["downloads"] as? [[String: Any]] else { return nil }
+        return rows.compactMap { row in
+            guard let id = CoreBridge.nonnegativeUInt64(row["id"]),
+                  let completed = CoreBridge.numericValue(row["completed_bytes"])?.int64Value,
+                  let total = CoreBridge.numericValue(row["total_bytes"])?.int64Value,
+                  let cancelling = row["cancel_requested"] as? Bool else { return nil }
+            return Download(
+                id: id,
+                manager: row["kind"] as? String == "manager",
+                completed: completed,
+                total: total,
+                cancelling: cancelling
+            )
+        }
+    }
+
+    nonisolated static func metadataMap(for installations: [GameInstallation]) -> [String: CachedInstallationMetadata] {
+        Dictionary(uniqueKeysWithValues: installations.map { ($0.id, CachedInstallationMetadata.load(for: $0)) })
+    }
 }

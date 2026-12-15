@@ -11,24 +11,48 @@ extension ShellModel {
 
     func openLocalGame(_ installation: GameInstallation) {
         let url = URL(fileURLWithPath: installation.path).standardizedFileURL
+        let normalizedPath = url.path
         updateRunningGames()
+        let canLaunch = cachedMetadata(for: installation)?.canLaunchLocalApp
+            ?? (url.pathExtension.lowercased() == "app" && Bundle(url: url)?.executableURL != nil)
         guard installation.present, installation.source == "manual",
-              url.pathExtension.lowercased() == "app", Bundle(url: url)?.executableURL != nil,
-              !runningBundles.contains(url.path), openingBundles.insert(url.path).inserted else { return }
+              canLaunch,
+              !runningBundles.contains(normalizedPath), openingBundles.insert(normalizedPath).inserted else { return }
         gameLibraryErrorMessage = nil
-        Task {
-            defer { openingBundles.remove(url.path) }
+        Task { [weak self] in
+            defer { self?.openingBundles.remove(normalizedPath) }
             do {
                 let app = try await NSWorkspace.shared.openApplication(at: url, configuration: .init())
-                updateRunningGames()
-                if !app.isTerminated, app.bundleURL?.standardizedFileURL.path == url.path {
-                    runningBundles.insert(url.path)
+                guard let self else { return }
+                self.updateRunningGames()
+                if !app.isTerminated, app.bundleURL?.standardizedFileURL.path == normalizedPath {
+                    self.runningBundles.insert(normalizedPath)
                 }
-            } catch { reportGameLibraryError(error.localizedDescription) }
+            } catch {
+                self?.reportGameLibraryError(error.localizedDescription)
+            }
         }
     }
 
-    func selectGameInstallation(_ installation: GameInstallation, then completion: @escaping () -> Void) {
+    func selectAndLaunchStandardGame(_ installation: GameInstallation) {
+        guard installation.present, installation.standardLaunchAvailable else { return }
+        if installation.isSelected {
+            launchStandardGame(installation)
+            return
+        }
+        let targetID = installation.id
+        selectGameInstallation(installation) { [weak self] in
+            guard let self,
+                  let selected = self.gameInstallations.first(where: {
+                      $0.id == targetID && $0.isSelected && $0.present
+                  }) else {
+                return
+            }
+            self.launchStandardGame(selected)
+        }
+    }
+
+    func selectGameInstallation(_ installation: GameInstallation, then completion: @escaping @MainActor () -> Void) {
         if installation.isSelected {
             completion()
             return
@@ -44,18 +68,21 @@ extension ShellModel {
         gameLibraryStatusMessage = waypointString("library.selecting_installation", installation.displayName)
         gameLibraryErrorMessage = nil
         let installationID = installation.id
-        Task {
-            let result = await Task.detached(priority: .utility) {
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
                 do {
                     try bridge.selectGameInstallation(id: installationID)
-                    return GameLibraryTaskResult.selected(try bridge.listGameInstallations())
+                    let rows = try bridge.listGameInstallations()
+                    let metadata = ShellModel.metadataMap(for: rows)
+                    return GameLibraryTaskResult.selected(rows, metadata)
                 } catch {
                     return GameLibraryTaskResult.failure(error.localizedDescription)
                 }
             }.value
+            guard let self else { return }
             self.gameLibraryIsOperating = false
             self.finishGameLibraryTask(result)
-            if case .selected(let rows) = result,
+            if case .selected(let rows, _) = result,
                rows.contains(where: { $0.id == installationID && $0.isSelected && $0.present }) {
                 completion()
             }
@@ -72,15 +99,18 @@ extension ShellModel {
         gameLibraryStatusMessage = waypointString("library.removing_installation", installation.displayName)
         gameLibraryErrorMessage = nil
         let installationID = installation.id
-        Task {
-            let result = await Task.detached(priority: .utility) {
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
                 do {
                     try bridge.removeGameInstallation(id: installationID)
-                    return GameLibraryTaskResult.removed(try bridge.listGameInstallations())
+                    let rows = try bridge.listGameInstallations()
+                    let metadata = ShellModel.metadataMap(for: rows)
+                    return GameLibraryTaskResult.removed(rows, metadata)
                 } catch {
                     return GameLibraryTaskResult.failure(error.localizedDescription)
                 }
             }.value
+            guard let self else { return }
             self.gameLibraryIsOperating = false
             self.finishGameLibraryTask(result)
         }
@@ -100,8 +130,8 @@ extension ShellModel {
         gameLibraryStatusMessage = waypointString("library.standard_launch_handoff_in_progress")
         gameLibraryErrorMessage = nil
         let installationID = installation.id
-        Task {
-            let routeResult = await Task.detached(priority: .utility) {
+        Task { [weak self] in
+            let routeResult = await Task.detached(priority: .userInitiated) {
                 do {
                     return StandardLaunchTaskResult.route(
                         try bridge.standardLaunchRoute(installationID: installationID)
@@ -110,6 +140,7 @@ extension ShellModel {
                     return StandardLaunchTaskResult.failure(error.localizedDescription)
                 }
             }.value
+            guard let self else { return }
 
             guard case .route(let route) = routeResult else {
                 if case .failure(let message) = routeResult {
@@ -149,15 +180,23 @@ extension ShellModel {
         }
     }
 
-    func finishGameLibraryTask(_ result: GameLibraryTaskResult) {
+    func finishGameLibraryTask(_ result: GameLibraryTaskResult, silent: Bool = false) {
         let previousProfileTarget = selectedProfileTarget
         switch result {
-        case .loaded(let installations):
+        case .loaded(let installations, let metadata):
+            refreshInstallationIcons(for: installations)
+            installationMetadata = metadata
             gameInstallations = installations
-            gameLibraryStatusMessage = waypointString("library.installations_loaded", String(installations.count))
-            gameLibraryErrorMessage = nil
-        case .discovered(let discovery):
+            didLoadGameInstallations = true
+            if !silent {
+                gameLibraryStatusMessage = waypointString("library.installations_loaded", String(installations.count))
+                gameLibraryErrorMessage = nil
+            }
+        case .discovered(let discovery, let metadata):
+            refreshInstallationIcons(for: discovery.installations)
+            installationMetadata = metadata
             gameInstallations = discovery.installations
+            didLoadGameInstallations = true
             let summary = waypointString(
                 "library.discovery_finished",
                 String(discovery.discoveredCount),
@@ -167,20 +206,28 @@ extension ShellModel {
                 ? summary
                 : waypointString("library.discovery_warnings", summary, String(discovery.providerWarningCount))
             gameLibraryErrorMessage = nil
-        case .added(let installations):
+        case .added(let installations, let metadata):
+            refreshInstallationIcons(for: installations)
+            installationMetadata = metadata
             gameInstallations = installations
+            didLoadGameInstallations = true
             gameLibraryStatusMessage = waypointString("library.installations_loaded", String(installations.count))
             gameLibraryErrorMessage = nil
-        case .selected(let installations):
+        case .selected(let installations, let metadata):
+            refreshInstallationIcons(for: installations)
+            installationMetadata = metadata
             gameInstallations = installations
+            didLoadGameInstallations = true
             gameLibraryStatusMessage = waypointString("library.installation_selected")
             gameLibraryErrorMessage = nil
-        case .removed(let installations):
+        case .removed(let installations, let metadata):
+            refreshInstallationIcons(for: installations)
+            installationMetadata = metadata
             gameInstallations = installations
+            didLoadGameInstallations = true
             gameLibraryStatusMessage = waypointString("library.installation_removed")
             gameLibraryErrorMessage = nil
         case .failure(let message):
-            gameInstallations = []
             gameLibraryStatusMessage = ""
             gameLibraryErrorMessage = message
         }

@@ -10,6 +10,11 @@ extension ShellModel {
             profileModsProfileID = nil
             profileModsRevision = nil
             profileModsErrorMessage = nil
+            needsProfileModsReloadAfterToggles = false
+            return
+        }
+        if !pendingModToggleIDs.isEmpty {
+            needsProfileModsReloadAfterToggles = true
             return
         }
         if !force,
@@ -21,6 +26,7 @@ extension ShellModel {
         if !force, profileModsIsLoading, profileModsLoadProfileID == profile.id {
             return
         }
+        needsProfileModsReloadAfterToggles = false
         loadProfileMods(profile, preserveOperationError: preserveOperationError)
     }
 
@@ -51,6 +57,10 @@ extension ShellModel {
             }.value
             guard self.profileModsLoadRequestID == requestID else { return }
             self.profileModsIsLoading = false
+            if !self.pendingModToggleIDs.isEmpty {
+                self.needsProfileModsReloadAfterToggles = true
+                return
+            }
             switch result {
             case .success(let snapshot):
                 guard self.activeProfile?.id == profileID else {

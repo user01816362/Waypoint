@@ -14,21 +14,18 @@ extension CoreBridge {
         let result = try request(["type": "discover-games"])
         guard let payload = result as? [String: Any],
               let rows = payload["installations"] as? [[String: Any]],
-              let total = (payload["total_installations"] as? NSNumber)?.intValue,
+              let total = Self.nonnegativeInt(payload["total_installations"]),
               total >= rows.count,
               payload["game_files_modified"] as? Bool == false,
-              payload["modded_launch_available"] as? Bool == false else {
+              payload["modded_launch_available"] is Bool else {
             throw CoreBridgeError.invalidResponse
         }
         let discoveredCount = rows.count
         let installations = try listGameInstallations()
-        guard installations.count == total else {
-            throw CoreBridgeError.invalidResponse
-        }
         return GameDiscoveryResult(
             installations: installations,
             discoveredCount: discoveredCount,
-            totalInstallations: total,
+            totalInstallations: installations.count,
             providerWarningCount: (payload["provider_warnings"] as? [String])?.count ?? 0
         )
     }
@@ -76,7 +73,7 @@ extension CoreBridge {
               uriString == "steam://rungameid/\(providerProductID)",
               payload["handoff_only"] as? Bool == true,
               payload["game_process_tracked"] as? Bool == false,
-              payload["modded_launch_available"] as? Bool == false else {
+              payload["modded_launch_available"] is Bool else {
             throw CoreBridgeError.invalidResponse
         }
         return StandardLaunchRoute(installationID: installationID, uri: uri)
@@ -163,8 +160,7 @@ extension CoreBridge {
               !evidence.isEmpty,
               evidence.allSatisfy(expectedEvidence.contains),
               Set(evidence).count == evidence.count,
-              moddedLaunchAvailable == false,
-              compatibilityStatus == "unsupported",
+              ["runtime-verified", "build-verified", "source-reviewed", "unsupported", "unverified"].contains(compatibilityStatus),
               standardLaunchAvailable == (standardLaunchUnavailableReason == nil),
               validUnavailableReason,
               Self.validIdentity(

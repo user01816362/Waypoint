@@ -1,7 +1,7 @@
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
-import Combine
 
 struct LibraryScreen: View {
     @Bindable var model: ShellModel
@@ -20,6 +20,7 @@ private struct GameInstallationsSection: View {
 
     @State private var query = ""
     @State private var isChoosingGameFolder = false
+    @State private var installationPendingRemoval: GameInstallation?
 
     private var results: [GameInstallation] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -28,8 +29,6 @@ private struct GameInstallationsSection: View {
             $0.displayName.localizedStandardContains(term) || $0.path.localizedStandardContains(term)
         }
     }
-    @State private var installationPendingRemoval: GameInstallation?
-    @State private var isShowingRemoveConfirmation = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -48,11 +47,13 @@ private struct GameInstallationsSection: View {
                         refreshButton
                     } label: {
                         Label(waypointString("library.actions"), systemImage: "ellipsis.circle")
-                    }.labelStyle(.iconOnly).fixedSize()
+                    }
+                    .labelStyle(.iconOnly)
+                    .fixedSize()
                 }
             }
 
-            if model.gameInstallationsIsLoading {
+            if model.gameInstallationsIsLoading && model.gameInstallations.isEmpty {
                 ProgressView(waypointString("library.loading_installations"))
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if model.gameInstallations.isEmpty {
@@ -62,23 +63,27 @@ private struct GameInstallationsSection: View {
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
                     ForEach(results) { installation in
-                        GameInstallationRow(
+                        let target = model.profileTarget(for: installation)
+                        let activeProfile = model.profiles.first { $0.isActive && $0.target == target }
+                        let metadata = model.cachedMetadata(for: installation)
+                        let normalizedPath = metadata?.standardizedPath ?? model.standardizedPath(for: installation.path)
+                        GameInstallationCard(
                             installation: installation,
+                            icon: model.installationIcon(for: installation),
+                            localVersion: metadata?.localVersion,
+                            canLaunchLocalApp: metadata?.canLaunchLocalApp ?? false,
                             isBusy: model.gameLibraryIsOperating,
-                            profiles: model.profiles.filter { $0.target == model.profileTarget(for: installation) },
-                            isRunning: model.runningBundles.contains(installation.path),
-                            opening: model.openingBundles.contains(installation.path),
+                            activeProfileName: activeProfile?.name,
+                            enabledModCount: activeProfile?.enabledCount ?? 0,
+                            installedModCount: activeProfile?.installedCount ?? 0,
+                            isRunning: model.runningBundles.contains(normalizedPath),
+                            opening: model.openingBundles.contains(normalizedPath),
                             onSelect: { model.selectGameInstallation(installation) {} },
-                            onLaunchStandard: { model.launchStandardGame(installation) },
-                            onManageMods: { model.selectGameInstallation(installation, then: onManageMods) },
+                            onLaunchStandard: { model.selectAndLaunchStandardGame(installation) },
+                            onManageMods: { model.selectGameInstallation(installation) { onManageMods() } },
                             onLaunchLocal: { model.openLocalGame(installation) },
-                            onRemove: {
-                                installationPendingRemoval = installation
-                                isShowingRemoveConfirmation = true
-                            }
+                            onRemove: { installationPendingRemoval = installation }
                         )
-                        .padding(16)
-                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
                     }
                 }
                 .accessibilityLabel(waypointString("library.installations_accessibility"))
@@ -112,7 +117,7 @@ private struct GameInstallationsSection: View {
             model.updateRunningGames()
         }
         .task {
-            model.refreshGameInstallations()
+            model.loadGameInstallationsIfNeeded()
         }
         .fileImporter(
             isPresented: $isChoosingGameFolder,
@@ -131,19 +136,14 @@ private struct GameInstallationsSection: View {
         }
         .confirmationDialog(
             waypointString("library.remove_confirmation_title", installationPendingRemoval?.displayName ?? ""),
-            isPresented: $isShowingRemoveConfirmation,
+            item: $installationPendingRemoval,
             titleVisibility: .visible
-        ) {
+        ) { installation in
             Button(waypointString("library.remove_from_library"), role: .destructive) {
-                if let installationPendingRemoval {
-                    model.removeGameInstallation(installationPendingRemoval)
-                }
-                installationPendingRemoval = nil
+                model.removeGameInstallation(installation)
             }
-            Button(waypointString("action.cancel"), role: .cancel) {
-                installationPendingRemoval = nil
-            }
-        } message: {
+            Button(waypointString("action.cancel"), role: .cancel) {}
+        } message: { _ in
             Text(waypointString("library.remove_confirmation_message"))
         }
     }
@@ -176,7 +176,6 @@ private struct GameInstallationsSection: View {
 }
 
 private struct EmptyGameLibrary: View {
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(waypointString("library.empty_title"), systemImage: "gamecontroller")
@@ -190,10 +189,15 @@ private struct EmptyGameLibrary: View {
     }
 }
 
-private struct GameInstallationRow: View {
+private struct GameInstallationCard: View {
     let installation: GameInstallation
+    let icon: NSImage?
+    let localVersion: String?
+    let canLaunchLocalApp: Bool
     let isBusy: Bool
-    let profiles: [ProfileSummary]
+    let activeProfileName: String?
+    let enabledModCount: Int
+    let installedModCount: Int
     let isRunning: Bool
     let opening: Bool
     let onSelect: () -> Void
@@ -202,157 +206,294 @@ private struct GameInstallationRow: View {
     let onLaunchLocal: () -> Void
     let onRemove: () -> Void
 
+    @State private var showingDetails = false
+
     private var location: URL { URL(fileURLWithPath: installation.path) }
+
+    private var hasPlayAction: Bool {
+        canLaunchLocalApp || installation.standardLaunchAvailable
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: installation.path))
-                    .resizable().scaledToFit().frame(width: 48, height: 48)
-                    .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 12) {
+                GameIconView(icon: icon)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(installation.displayName).font(.headline).lineLimit(2)
-                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(installation.displayName)
+                            .font(.headline)
+                            .lineLimit(2)
+                        if installation.isSelected {
+                            Text(waypointString("library.active_badge"))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background {
+                                    Capsule().fill(Color.accentColor.opacity(0.16))
+                                }
+                        }
+                    }
+                    Text(summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     if !installation.present {
                         Label(waypointString("library.installation_missing"), systemImage: "exclamationmark.triangle")
                             .font(.caption)
+                            .foregroundStyle(.orange)
                     }
                 }
-                Spacer()
-                Menu {
-                    if !installation.isSelected { selectionButton }
-                    Button(waypointString("library.reveal"), systemImage: "folder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([location])
-                    }.disabled(!installation.present)
-                    Divider()
-                    removeButton
-                } label: {
-                    Label(waypointString("library.actions"), systemImage: "ellipsis.circle")
-                }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Button {
+                        showingDetails.toggle()
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help(waypointString("library.details_help"))
+                    .accessibilityLabel(waypointString("library.details"))
+                    .popover(isPresented: $showingDetails, arrowEdge: .trailing) {
+                        InstallationDetailsPopover(
+                            installation: installation,
+                            localVersion: localVersion,
+                            location: location
+                        )
+                    }
+
+                    Menu {
+                        Button(waypointString("library.details"), systemImage: "info.circle") {
+                            showingDetails = true
+                        }
+                        Button(waypointString("library.reveal"), systemImage: "folder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([location])
+                        }
+                        .disabled(!installation.present)
+                        if !installation.isSelected {
+                            Button(waypointString("library.use_installation"), systemImage: "arrow.right.circle") {
+                                onSelect()
+                            }
+                            .disabled(isBusy || !installation.present)
+                        }
+                        Divider()
+                        Button(waypointString("library.remove_from_library"), systemImage: "trash", role: .destructive, action: onRemove)
+                            .disabled(isBusy)
+                    } label: {
+                        Label(waypointString("library.actions"), systemImage: "ellipsis.circle")
+                    }
+                    .labelStyle(.iconOnly)
+                    .menuStyle(.button)
+                    .buttonStyle(.borderless)
+                    .fixedSize()
+                }
             }
-            if let active = profiles.first(where: \.isActive) {
-                Text(waypointString("library.enabled_count", String(active.enabledCount), String(active.installedCount)))
-                    .font(.caption).foregroundStyle(.secondary)
+
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.square")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let activeProfileName {
+                    Text(waypointString(
+                        "library.active_profile_summary",
+                        activeProfileName,
+                        String(enabledModCount),
+                        String(installedModCount)
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                } else {
+                    Text(waypointString("library.no_active_profile"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background {
+                Capsule().fill(.separator.opacity(0.18))
+            }
+
+            Spacer(minLength: 0)
+
             ViewThatFits(in: .horizontal) {
-                HStack { cardActions }
-                VStack(alignment: .leading) { cardActions }
-            }
-            DisclosureGroup(waypointString("library.details")) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(installation.path).textSelection(.enabled)
-                    installationFacts
-                    Text(waypointString("library.identity_evidence", evidenceSummary))
-                }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) { cardActions }
+                VStack(alignment: .leading, spacing: 8) { cardActions }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var localApp: Bundle? {
-        guard installation.present, installation.source == "manual",
-              location.pathExtension.lowercased() == "app" else { return nil }
-        return Bundle(url: location)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(.background.secondary)
+                if installation.isSelected {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(Color.accentColor.opacity(0.08))
+                }
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(
+                    installation.isSelected
+                        ? AnyShapeStyle(Color.accentColor)
+                        : AnyShapeStyle(SeparatorShapeStyle.separator.opacity(0.45)),
+                    lineWidth: installation.isSelected ? 1.5 : 1
+                )
+                .allowsHitTesting(false)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture {
+            if installation.present && !installation.isSelected && !isBusy {
+                onSelect()
+            }
+        }
     }
 
     private var summary: String {
-        var parts = [waypointString(sourceLocalizationKey)]
+        var parts = [waypointString(sourceLocalizationKey(for: installation.source))]
         if let build = installation.providerBuildID, !build.isEmpty {
             let key = installation.source == "steam" ? "library.build_id" : "library.version"
             parts.append(waypointString(key, build))
-        } else if let version = localApp?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                  !version.isEmpty, version.utf8.count <= 256,
-                  version.rangeOfCharacter(from: .controlCharacters) == nil {
-            parts.append(waypointString("library.version", version))
+        } else if let localVersion, !localVersion.isEmpty {
+            parts.append(waypointString("library.version", localVersion))
         }
-        if installation.isSelected { parts.append(waypointString("library.selected_installation")) }
         return parts.joined(separator: " · ")
     }
 
-    @ViewBuilder private var cardActions: some View {
-        if localApp?.executableURL != nil {
+    @ViewBuilder
+    private var cardActions: some View {
+        if canLaunchLocalApp {
             if isRunning {
                 Label(waypointString("library.running"), systemImage: "play.circle.fill")
                     .foregroundStyle(.green)
             } else {
-                Button(waypointString(opening ? "library.starting" : "library.play"),
-                       systemImage: "play.fill", action: onLaunchLocal)
-                    .buttonStyle(.glassProminent).disabled(isBusy || opening)
+                Button(
+                    waypointString(opening ? "library.starting" : "library.play"),
+                    systemImage: "play.fill",
+                    action: onLaunchLocal
+                )
+                .buttonStyle(.glassProminent)
+                .disabled(isBusy || opening)
             }
-        } else if installation.isSelected && installation.standardLaunchAvailable {
+        } else if installation.standardLaunchAvailable {
             Button(waypointString("library.play_steam"), systemImage: "play.fill", action: onLaunchStandard)
-                .buttonStyle(.glassProminent).disabled(isBusy)
+                .buttonStyle(.glassProminent)
+                .disabled(isBusy || !installation.present)
                 .accessibilityHint(waypointString("library.standard_launch_hint"))
         }
-        Button(waypointString("library.manage_mods"), systemImage: "shippingbox", action: onManageMods)
-            .disabled(isBusy || !installation.present)
+
+        if hasPlayAction {
+            Button(waypointString("library.manage_mods"), systemImage: "shippingbox", action: onManageMods)
+                .buttonStyle(.glass)
+                .disabled(isBusy || !installation.present)
+        } else {
+            Button(waypointString("library.manage_mods"), systemImage: "shippingbox", action: onManageMods)
+                .buttonStyle(.glassProminent)
+                .disabled(isBusy || !installation.present)
+        }
     }
+}
 
-    @ViewBuilder
-    private var installationFacts: some View {
-        Label(
-            waypointString(installation.present ? "library.installation_present" : "library.installation_missing"),
-            systemImage: installation.present ? "checkmark.circle" : "exclamationmark.circle"
-        )
-        .foregroundStyle(.secondary)
+private struct GameIconView: View {
+    let icon: NSImage?
 
-
-        if let productID = installation.providerProductID {
-            Label(waypointString("library.provider_product_id", productID), systemImage: "number")
+    var body: some View {
+        if let icon {
+            Image(nsImage: icon)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 44, height: 44)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "gamecontroller")
+                .font(.title2)
                 .foregroundStyle(.secondary)
-        }
-
-        Label(waypointString(identityStatusLocalizationKey), systemImage: "info.circle")
-            .foregroundStyle(.secondary)
-
-        Label(waypointString(compatibilityLocalizationKey), systemImage: "shield.lefthalf.filled")
-            .foregroundStyle(.secondary)
-    }
-
-    private var selectionButton: some View {
-        Button(
-            waypointString(installation.isSelected ? "library.selected_installation" : "library.use_installation"),
-            systemImage: installation.isSelected ? "checkmark" : "arrow.right.circle"
-        ) {
-            onSelect()
-        }
-        .buttonStyle(.glass)
-        .disabled(isBusy || installation.isSelected || !installation.present)
-        .accessibilityHint(waypointString("library.use_installation_hint", installation.displayName))
-        .help(waypointString(installation.present ? "library.use_installation_hint_plain" : "library.installation_missing_select_help"))
-    }
-
-    private var removeButton: some View {
-        Button(waypointString("library.remove_from_library"), systemImage: "trash", role: .destructive, action: onRemove)
-            .disabled(isBusy)
-            .accessibilityHint(waypointString("library.remove_from_library_hint"))
-    }
-
-    private var sourceLocalizationKey: String {
-        switch installation.source {
-        case "steam": "library.source_steam"
-        case "heroic-epic": "library.source_heroic_epic"
-        case "heroic-gog": "library.source_heroic_gog"
-        case "epic-launcher": "library.source_epic_launcher"
-        case "manual": "library.source_manual"
-        default: "library.source_provider"
+                .frame(width: 44, height: 44)
+                .accessibilityHidden(true)
         }
     }
+}
 
-    private var compatibilityLocalizationKey: String {
-        switch installation.compatibilityStatus {
-        case "runtime-verified": "library.compatibility_runtime_verified"
-        case "unsupported": "library.compatibility_unsupported"
-        default: "library.compatibility_unverified"
-        }
-    }
+private struct InstallationDetailsPopover: View {
+    let installation: GameInstallation
+    let localVersion: String?
+    let location: URL
 
-    private var identityStatusLocalizationKey: String {
-        switch installation.identityStatus {
-        case "provider-reported": "library.identity_provider_reported"
-        case "game-validated": "library.identity_game_validated"
-        default: "library.identity_unidentified"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(installation.displayName)
+                    .font(.headline)
+                Spacer(minLength: 8)
+                if installation.present {
+                    Button(waypointString("library.reveal"), systemImage: "folder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([location])
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                LabeledContent(waypointString("library.path_label")) {
+                    Text(installation.path)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                LabeledContent(
+                    waypointString("library.source_label"),
+                    value: waypointString(sourceLocalizationKey(for: installation.source))
+                )
+
+                if let productID = installation.providerProductID {
+                    LabeledContent(
+                        waypointString("library.evidence_provider_product_id"),
+                        value: productID
+                    )
+                }
+
+                if let build = installation.providerBuildID, !build.isEmpty {
+                    let key = installation.source == "steam" ? "library.build_id" : "library.version"
+                    LabeledContent(waypointString("mods.local_package_version"), value: waypointString(key, build))
+                } else if let localVersion, !localVersion.isEmpty {
+                    LabeledContent(waypointString("mods.local_package_version"), value: localVersion)
+                }
+
+                LabeledContent(
+                    waypointString("library.identity_label"),
+                    value: waypointString(identityStatusLocalizationKey(for: installation.identityStatus))
+                )
+
+                LabeledContent(
+                    waypointString("library.compatibility_label"),
+                    value: waypointString(compatibilityLocalizationKey(for: installation.compatibilityStatus))
+                )
+
+                Label(
+                    waypointString(installation.present ? "library.installation_present" : "library.installation_missing"),
+                    systemImage: installation.present ? "checkmark.circle" : "exclamationmark.circle"
+                )
+                .font(.caption)
+                .foregroundStyle(installation.present ? Color.secondary : Color.orange)
+
+                Text(waypointString("library.identity_evidence", evidenceSummary))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout)
         }
+        .padding(16)
+        .frame(width: 380)
     }
 
     private var evidenceSummary: String {
@@ -368,5 +509,32 @@ private struct GameInstallationRow: View {
             return waypointString(key)
         }
         .formatted(.list(type: .and))
+    }
+}
+
+private func sourceLocalizationKey(for source: String) -> String {
+    switch source {
+    case "steam": "library.source_steam"
+    case "heroic-epic": "library.source_heroic_epic"
+    case "heroic-gog": "library.source_heroic_gog"
+    case "epic-launcher": "library.source_epic_launcher"
+    case "manual": "library.source_manual"
+    default: "library.source_provider"
+    }
+}
+
+private func compatibilityLocalizationKey(for status: String) -> String {
+    switch status {
+    case "runtime-verified": "library.compatibility_runtime_verified"
+    case "unsupported": "library.compatibility_unsupported"
+    default: "library.compatibility_unverified"
+    }
+}
+
+private func identityStatusLocalizationKey(for status: String) -> String {
+    switch status {
+    case "provider-reported": "library.identity_provider_reported"
+    case "game-validated": "library.identity_game_validated"
+    default: "library.identity_unidentified"
     }
 }

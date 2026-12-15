@@ -207,7 +207,7 @@
 "profile.copy_name" = "%1$@ Copy";
 "profile.import_review_title" = "Review Profile Import";
 "profile.import_destination_scope" = "Import destination scope";
-"profile.import_scope_remapped" = "Archive scope %@ will be reassigned to %@ on this device.";
+"profile.import_scope_remapped" = "Archive scope %1$@ will be reassigned to %2$@ on this device.";
 "profile.archive_contents" = "Validated archive contents · Read-only";
 "profile.archive_contents_accessibility" = "Read-only profile archive JSON, including mod versions, enabled state, load order, configuration, and assets.";
 "profile.id" = "Profile ID";
@@ -795,3 +795,38 @@
 "manager.error.package_error" = "Check the package files and available space, then review Activity.";
 "manager.error.update_error" = "Check your connection and update channel, then try again.";
 "manager.error.operation_failed" = "Waypoint could not complete this action. Review Activity for details.";
+
+/* Workspace chrome, library cards, and mod management controls. */
+"toolbar.no_game_selected" = "No Game Selected";
+"toolbar.downloads" = "Downloads";
+"toolbar.downloads_help" = "View active downloads and cancel in-progress transfers.";
+"toolbar.downloads_heading" = "Active Downloads";
+"toolbar.no_downloads" = "No active downloads";
+"library.active_badge" = "Active";
+"library.no_active_profile" = "No active profile";
+"library.active_profile_summary" = "%1$@ · %2$@ of %3$@ enabled";
+"library.details_help" = "Show installation details.";
+"library.path_label" = "Location";
+"library.source_label" = "Source";
+"library.identity_label" = "Identity";
+"library.compatibility_label" = "Compatibility";
+"mods.import_button" = "Import Mod…";
+"mods.drop_overlay_title" = "Drop Mod File to Import";
+"mods.context_no_game" = "No Game Selected";
+"mods.context_counts" = "%1$@ enabled / %2$@ total";
+"mods.filter_label" = "Filter";
+"mods.filter_all" = "All";
+"mods.filter_enabled" = "Enabled";
+"mods.filter_disabled" = "Disabled";
+"mods.sort_label" = "Sort";
+"mods.sort_name" = "Name";
+"mods.sort_enabled_first" = "Enabled First";
+"mods.sort_version" = "Version";
+"mods.enable_all" = "Enable All";
+"mods.disable_all" = "Disable All";
+"mods.source_badge_local" = "Local";
+"mods.source_badge_catalog" = "Catalog";
+"mods.details_heading" = "Mod Details";
+"mods.details_help" = "Show mod details.";
+"mods.toggle_accessibility" = "%1$@ (%2$@)";
+"profile.import_help" = "Import a profile archive or portable ZIP bundle.";

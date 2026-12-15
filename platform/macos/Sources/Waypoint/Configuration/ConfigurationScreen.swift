@@ -46,10 +46,13 @@ struct ConfigurationScreen: View {
                             LazyVStack(spacing: 10) {
                                 ForEach(model.profileMods) { mod in
                                     ConfigurationModRow(
-                                        mod: mod,
+                                        packageID: mod.packageID,
+                                        version: mod.version,
+                                        hasConfigurationOverride: mod.hasConfigurationOverride,
                                         isWorking: model.profileModMutationIsRunning
                                             || model.profileUpdatePreviewIsRunning
-                                            || model.profileUpdateIsRunning,
+                                            || model.profileUpdateIsRunning
+                                            || !model.pendingModToggleIDs.isEmpty,
                                         onEdit: {
                                             guard model.profileModsProfileID == profile.id,
                                                   let revision = model.profileModsRevision else {
@@ -89,6 +92,9 @@ struct ConfigurationScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .task {
+            model.openMods()
+        }
         .sheet(item: $selectedConfiguration) { selection in
             ProfileConfigurationEditor(
                 profileID: selection.profileID,
@@ -103,7 +109,9 @@ struct ConfigurationScreen: View {
 }
 
 private struct ConfigurationModRow: View {
-    let mod: ProfileModSummary
+    let packageID: String
+    let version: String
+    let hasConfigurationOverride: Bool
     let isWorking: Bool
     let onEdit: () -> Void
 
@@ -128,15 +136,15 @@ private struct ConfigurationModRow: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(mod.packageID).font(.headline)
-            Text(waypointString("mods.package_version", mod.version))
+            Text(packageID).font(.headline)
+            Text(waypointString("mods.package_version", version))
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Label(
-                waypointString(mod.hasConfigurationOverride
+                waypointString(hasConfigurationOverride
                     ? "configuration.override_saved"
                     : "configuration.using_mod_defaults"),
-                systemImage: mod.hasConfigurationOverride ? "doc.badge.gearshape" : "doc.text"
+                systemImage: hasConfigurationOverride ? "doc.badge.gearshape" : "doc.text"
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -144,7 +152,7 @@ private struct ConfigurationModRow: View {
     }
 }
 
-struct PersistedConfigurationDraftMetadata: Codable {
+struct PersistedConfigurationDraftMetadata: Codable, Equatable, Sendable {
     let schemaVersion: Int
     let profileID: String
     let packageID: String
@@ -153,13 +161,16 @@ struct PersistedConfigurationDraftMetadata: Codable {
     let hasOverride: Bool
 }
 
-enum ConfigurationDraftRecovery {
-    private static var defaults: UserDefaults { .standard }
-    private static let keyPrefix = "com.waypoint.manager.configuration-draft.v1"
-    private static let maximumDraftBytes = 1_048_576
-    private static let maximumMetadataBytes = maximumDraftBytes * 6 + 4_096
+actor ConfigurationDraftStore {
+    static let shared = ConfigurationDraftStore()
 
-    static func load(profileID: String, packageID: String) -> (PersistedConfigurationDraftMetadata, String)? {
+    private let keyPrefix = "com.waypoint.manager.configuration-draft.v1"
+    private let maximumDraftBytes = 1_048_576
+    private let maximumMetadataBytes = 1_048_576 * 6 + 4_096
+
+    private var defaults: UserDefaults { .standard }
+
+    func load(profileID: String, packageID: String) -> (PersistedConfigurationDraftMetadata, String)? {
         let keys = keys(profileID: profileID, packageID: packageID)
         guard let metadataData = defaults.data(forKey: keys.metadata),
               metadataData.count <= maximumMetadataBytes,
@@ -176,7 +187,7 @@ enum ConfigurationDraftRecovery {
         return (metadata, draft)
     }
 
-    static func updateDraft(_ draft: String, metadata: PersistedConfigurationDraftMetadata) {
+    func updateDraft(_ draft: String, metadata: PersistedConfigurationDraftMetadata) {
         let keys = keys(profileID: metadata.profileID, packageID: metadata.packageID)
         guard draft != metadata.baselineJSON, draft.utf8.count <= maximumDraftBytes else {
             defaults.removeObject(forKey: keys.draft)
@@ -190,17 +201,31 @@ enum ConfigurationDraftRecovery {
         defaults.set(draft, forKey: keys.draft)
     }
 
-    static func clear(profileID: String, packageID: String) {
+    func clear(profileID: String, packageID: String) {
         let keys = keys(profileID: profileID, packageID: packageID)
         defaults.removeObject(forKey: keys.metadata)
         defaults.removeObject(forKey: keys.draft)
         defaults.removeObject(forKey: keys.prepared)
     }
 
-    private static func keys(profileID: String, packageID: String) -> (metadata: String, draft: String, prepared: String) {
+    private func keys(profileID: String, packageID: String) -> (metadata: String, draft: String, prepared: String) {
         let profileToken = Data(profileID.utf8).base64EncodedString()
         let packageToken = Data(packageID.utf8).base64EncodedString()
         let identity = "\(keyPrefix).\(profileToken).\(packageToken)"
         return ("\(identity).metadata", "\(identity).text", "\(identity).prepared")
+    }
+}
+
+enum ConfigurationDraftRecovery {
+    static func load(profileID: String, packageID: String) async -> (PersistedConfigurationDraftMetadata, String)? {
+        await ConfigurationDraftStore.shared.load(profileID: profileID, packageID: packageID)
+    }
+
+    static func updateDraft(_ draft: String, metadata: PersistedConfigurationDraftMetadata) async {
+        await ConfigurationDraftStore.shared.updateDraft(draft, metadata: metadata)
+    }
+
+    static func clear(profileID: String, packageID: String) async {
+        await ConfigurationDraftStore.shared.clear(profileID: profileID, packageID: packageID)
     }
 }

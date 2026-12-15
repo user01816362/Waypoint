@@ -1,6 +1,6 @@
 import Foundation
 
-struct AppUpdateAsset: Sendable {
+struct AppUpdateAsset: Equatable, Sendable {
     let name: String
     let downloadURL: String
     let sizeBytes: UInt64
@@ -8,7 +8,7 @@ struct AppUpdateAsset: Sendable {
     let signatureStatus: String
 }
 
-struct AvailableAppUpdate: Identifiable, Sendable {
+struct AvailableAppUpdate: Identifiable, Equatable, Sendable {
     var id: String { tag }
     let tag: String
     let version: String?
@@ -19,7 +19,7 @@ struct AvailableAppUpdate: Identifiable, Sendable {
     let asset: AppUpdateAsset
 }
 
-struct StagedAppUpdate: Sendable {
+struct StagedAppUpdate: Equatable, Sendable {
     let tag: String
     let path: String
     let sizeBytes: UInt64
