@@ -104,7 +104,14 @@ struct SnapshotRelease {
 
 impl SnapshotRelease {
     fn supports_target(&self, target: Option<(TargetOperatingSystem, TargetArchitecture)>) -> bool {
-        target.is_none_or(|pair| self.artifact_targets.contains(&pair))
+        target.is_none_or(|(operating_system, architecture)| {
+            self.artifact_targets
+                .iter()
+                .any(|(artifact_os, artifact_arch)| {
+                    artifact_os.matches_os(operating_system)
+                        && artifact_arch.matches_arch(architecture)
+                })
+        })
     }
 }
 
@@ -526,7 +533,7 @@ mod tests {
                 filename: format!("{version}.zip"),
                 download_url: "https://packages.example.invalid/mod.zip".to_owned(),
                 size_bytes: 1,
-                sha256: "a".repeat(64),
+                sha256: Some("a".repeat(64)),
                 operating_system: TargetOperatingSystem::Linux,
                 architecture: TargetArchitecture::X86_64,
             }],
@@ -540,6 +547,12 @@ mod tests {
             author: "Waypoint tests".to_owned(),
             description: "Resolver fixture".to_owned(),
             readme_url: None,
+            categories: Vec::new(),
+            is_deprecated: false,
+            downloads: None,
+            rating_score: None,
+            icon_url: None,
+            package_url: None,
             releases,
         }
     }
@@ -547,6 +560,7 @@ mod tests {
     fn index(catalog_id: &str, packages: Vec<PackageListing>) -> CatalogIndex {
         CatalogIndex {
             schema_version: crate::CATALOG_SCHEMA_VERSION,
+            format: crate::CatalogFormat::WaypointV1,
             catalog_id: CatalogId::new(catalog_id).expect("valid catalog ID"),
             generated_at_unix_seconds: 1,
             packages,
@@ -743,5 +757,45 @@ mod tests {
 
         assert_eq!(plan.packages[0].package_id, package_id("library"));
         assert_eq!(plan.packages[0].version.as_str(), "1.5.0");
+    }
+
+    #[test]
+    fn target_aware_resolution_accepts_any_wildcard_artifacts() {
+        let mut universal_dep = release("1.0.0", Vec::new(), Vec::new());
+        universal_dep.artifacts[0].operating_system = TargetOperatingSystem::Any;
+        universal_dep.artifacts[0].architecture = TargetArchitecture::Any;
+
+        let mut root_release = release(
+            "1.0.0",
+            vec![PackageDependency {
+                package_id: package_id("library"),
+                version_requirement: ">=1.0.0".to_owned(),
+            }],
+            Vec::new(),
+        );
+        root_release.artifacts[0].operating_system = TargetOperatingSystem::Any;
+        root_release.artifacts[0].architecture = TargetArchitecture::Any;
+
+        let catalog = index(
+            "main",
+            vec![
+                listing("library", vec![universal_dep]),
+                listing("root-mod", vec![root_release]),
+            ],
+        );
+        let snapshot = ResolutionSnapshot::from_catalogs(&[&catalog]).expect("valid snapshot");
+        let plan = snapshot
+            .resolve_package_for_target(
+                &catalog.catalog_id,
+                &package_id("root-mod"),
+                &Version::new("1.0.0").expect("valid version"),
+                TargetOperatingSystem::MacOs,
+                TargetArchitecture::Aarch64,
+            )
+            .expect("resolve Any artifacts for macOS aarch64");
+
+        assert_eq!(plan.packages.len(), 2);
+        assert_eq!(plan.packages[0].package_id, package_id("library"));
+        assert_eq!(plan.packages[1].package_id, package_id("root-mod"));
     }
 }

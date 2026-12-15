@@ -29,9 +29,13 @@ impl CatalogStore {
                 if source.id != official.id {
                     return Err("unrecognized included catalog".to_owned());
                 }
-                if source.name != official.name || source.index_url != official.index_url {
+                if source.name != official.name
+                    || source.index_url != official.index_url
+                    || source.format != official.format
+                {
                     migrate_official = true;
-                    official_url_changed = source.index_url != official.index_url;
+                    official_url_changed = source.index_url != official.index_url
+                        || source.format != official.format;
                 }
             }
             // Preserve existing custom sources, including a colliding ID.
@@ -114,14 +118,56 @@ impl CatalogStore {
         Ok(json!({"catalogs": catalogs}))
     }
 
+    pub(crate) fn list_presets(&self) -> Value {
+        let existing_ids: BTreeSet<&str> = self
+            .manager
+            .sources()
+            .map(|source| source.id.as_str())
+            .collect();
+        let existing_urls: BTreeSet<String> = self
+            .manager
+            .sources()
+            .map(|source| source.index_url.trim_end_matches('/').to_ascii_lowercase())
+            .collect();
+        let presets = waypoint_catalogs::curated_thunderstore_presets()
+            .iter()
+            .map(|preset| {
+                let normalized_url = preset.index_url.trim_end_matches('/').to_ascii_lowercase();
+                let already_added =
+                    existing_ids.contains(preset.id) || existing_urls.contains(&normalized_url);
+                json!({
+                    "id": preset.id,
+                    "name": preset.name,
+                    "community_slug": preset.community_slug,
+                    "game_id": preset.game_id,
+                    "index_url": preset.index_url,
+                    "catalog_format": preset.catalog_format,
+                    "already_added": already_added
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({"presets": presets})
+    }
+
+    #[cfg(test)]
     pub(crate) fn add_custom_source(
         &mut self,
         source: CatalogSource,
         now_unix_seconds: u64,
     ) -> Result<Value, String> {
+        let format = Some(source.format);
+        self.add_custom_source_with_format(source, format, now_unix_seconds)
+    }
+
+    pub(crate) fn add_custom_source_with_format(
+        &mut self,
+        source: CatalogSource,
+        format: Option<CatalogFormat>,
+        now_unix_seconds: u64,
+    ) -> Result<Value, String> {
         let id = source.id.clone();
         self.manager
-            .add_custom_source(source)
+            .add_custom_source_with_format(source, format)
             .map_err(|error| error.to_string())?;
         if let Err(error) = self.persist_sources() {
             let _ = self.manager.remove_custom_source(&id);
@@ -331,6 +377,7 @@ impl CatalogStore {
             "name": source.name,
             "index_url": source.index_url,
             "origin": source.origin,
+            "format": source.format,
             "enabled": source.enabled,
             "cached_package_count": cached_package_count,
             "fetched_at_unix_seconds": fetched_at_unix_seconds,

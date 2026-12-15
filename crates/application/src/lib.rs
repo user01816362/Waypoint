@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use waypoint_compatibility::{SupportDecision, UnsupportedReason};
-use waypoint_domain::{PackageId, ProfileId};
+use waypoint_domain::{PackageId, ProfileId, valid_installation_id};
 
 pub const ONBOARDING_SCHEMA_VERSION: u32 = 2;
 pub const OPERATION_SCHEMA_VERSION: u32 = 1;
@@ -190,15 +190,6 @@ impl Default for OnboardingRecord {
             setup_reviewed: false,
         }
     }
-}
-
-fn valid_installation_id(value: &str) -> bool {
-    value.strip_prefix("install-").is_some_and(|suffix| {
-        suffix.len() == 24
-            && suffix
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

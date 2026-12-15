@@ -75,3 +75,53 @@ pub(super) fn validate_https_url(value: &str) -> Result<Url, CatalogError> {
     }
     Ok(url)
 }
+
+pub(super) fn validate_optional_metadata(package: &PackageListing) -> Result<(), CatalogError> {
+    if package.categories.len() > 64 {
+        return Err(CatalogError::InvalidIndex("too many package categories"));
+    }
+    for category in &package.categories {
+        validate_text(category, 64, "package category")?;
+    }
+    if let Some(icon_url) = &package.icon_url {
+        validate_https_url(icon_url)?;
+    }
+    if let Some(package_url) = &package.package_url {
+        validate_https_url(package_url)?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_artifact(
+    artifact: &DownloadArtifact,
+    format: CatalogFormat,
+) -> Result<(), CatalogError> {
+    validate_filename(&artifact.filename)?;
+    let url = validate_https_url(&artifact.download_url)?;
+    if artifact.size_bytes == 0 || artifact.size_bytes > MAX_CATALOG_ARTIFACT_BYTES {
+        return Err(CatalogError::InvalidIndex(
+            "artifact size must be positive and within the download limit",
+        ));
+    }
+    match format {
+        CatalogFormat::WaypointV1 => {
+            let Some(digest) = artifact.sha256.as_deref() else {
+                return Err(CatalogError::InvalidIndex(
+                    "waypoint catalog artifacts require a SHA-256 digest",
+                ));
+            };
+            validate_sha256(digest)?;
+        }
+        CatalogFormat::ThunderstoreV1 => {
+            if let Some(digest) = artifact.sha256.as_deref() {
+                validate_sha256(digest)?;
+            }
+            if !is_allowed_host(&url, THUNDERSTORE_REDIRECT_HOSTS) {
+                return Err(CatalogError::InvalidIndex(
+                    "Thunderstore artifact URL must use an approved Thunderstore host",
+                ));
+            }
+        }
+    }
+    Ok(())
+}

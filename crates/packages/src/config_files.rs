@@ -1,7 +1,13 @@
+use std::collections::VecDeque;
+
 use super::*;
-use waypoint_domain::{MAX_MOD_CONFIG_BYTES, fs_atomic};
+use waypoint_domain::MAX_MOD_CONFIG_BYTES;
 
 const MAX_PACKAGE_CONFIG_FILES: usize = 64;
+const MAX_CONFIG_SCAN_DEPTH: usize = 3;
+const MAX_CONFIG_SCAN_ENTRIES: usize = 4_096;
+
+pub const ALLOWED_INSTALLATION_CONFIG_DIRS: &[&str] = &["BepInEx/config", "UserData", "config"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -254,7 +260,7 @@ impl PackageStore {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
                 Err(error) => return Err(error.into()),
             };
-            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            if !fs_atomic::is_non_symlink_directory(&metadata) {
                 return Err(PackageError::InvalidStorePath);
             }
         }
@@ -290,6 +296,201 @@ impl PackageStore {
         }
         Ok(parsed_files)
     }
+}
+
+/// Discover and parse `.cfg` and `.ini` files under the specified subdirectories
+/// of a game installation without following symbolic links or reparse points.
+///
+/// Missing subdirectories, non-UTF-8 files, and files exceeding 1 MiB are
+/// skipped gracefully.
+pub fn list_directory_config_files(
+    installation_root: &Path,
+    subdirs: &[&str],
+    limit: usize,
+) -> Result<Vec<ParsedConfigFile>, PackageError> {
+    let root_meta = fs::symlink_metadata(installation_root)?;
+    if !fs_atomic::is_non_symlink_directory(&root_meta) {
+        return Err(PackageError::InvalidStorePath);
+    }
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut seen_paths = BTreeSet::new();
+    let mut discovered = Vec::new();
+    let mut visited_entries = 0_usize;
+
+    for subdir in subdirs {
+        let normalized_subdir = validate_archive_path(subdir, true)?;
+        let Some(subdir_path) = resolve_non_symlink_subdir(installation_root, &normalized_subdir)?
+        else {
+            continue;
+        };
+
+        let mut queue = VecDeque::from([(subdir_path, normalized_subdir, 0_usize)]);
+        'scan: while let Some((dir_path, rel_dir, depth)) = queue.pop_front() {
+            let Ok(read_dir) = fs::read_dir(&dir_path) else {
+                continue;
+            };
+            let mut entries: Vec<_> = read_dir.flatten().collect();
+            entries.sort_by_key(|entry| entry.file_name());
+
+            for entry in entries {
+                if visited_entries >= MAX_CONFIG_SCAN_ENTRIES {
+                    break 'scan;
+                }
+                visited_entries += 1;
+
+                let path = entry.path();
+                let Ok(metadata) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                let is_dir = fs_atomic::is_non_symlink_directory(&metadata);
+                let is_file = fs_atomic::is_non_symlink_regular_file(&metadata);
+                if !is_dir && !is_file {
+                    continue;
+                }
+                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                    continue;
+                };
+                if name.is_empty() || name == "." || name == ".." {
+                    continue;
+                }
+                let relative_path = format!("{rel_dir}/{name}");
+                if is_dir {
+                    if depth < MAX_CONFIG_SCAN_DEPTH {
+                        queue.push_back((path, relative_path, depth + 1));
+                    }
+                } else if is_file
+                    && is_cfg_or_ini_path(&relative_path)
+                    && seen_paths.insert(relative_path.to_lowercase())
+                {
+                    discovered.push((relative_path, path));
+                }
+            }
+        }
+    }
+
+    discovered.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut parsed_files = Vec::new();
+    for (relative_path, path) in discovered {
+        if parsed_files.len() >= limit {
+            break;
+        }
+        let Ok(file) = fs_atomic::open_regular_file_nofollow(&path) else {
+            continue;
+        };
+        let Ok(metadata) = file.metadata() else {
+            continue;
+        };
+        if metadata.len() > MAX_MOD_CONFIG_BYTES as u64 {
+            continue;
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
+        if file
+            .take(MAX_MOD_CONFIG_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
+            continue;
+        }
+        if bytes.len() > MAX_MOD_CONFIG_BYTES {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        if let Ok(parsed) = parse_cfg_ini(&relative_path, &text) {
+            parsed_files.push(parsed);
+        }
+    }
+    Ok(parsed_files)
+}
+
+/// Validate and atomically write a `.cfg` or `.ini` configuration file inside
+/// one of `ALLOWED_INSTALLATION_CONFIG_DIRS` under `installation_root`.
+pub fn write_installation_config_file(
+    installation_root: &Path,
+    relative_path: &str,
+    text: &str,
+) -> Result<(), PackageError> {
+    let root_meta = fs::symlink_metadata(installation_root)?;
+    if !fs_atomic::is_non_symlink_directory(&root_meta) {
+        return Err(PackageError::InvalidStorePath);
+    }
+    let normalized = validate_archive_path(relative_path, false)?;
+    if normalized != relative_path {
+        return Err(PackageError::InvalidStorePath);
+    }
+    validate_relative_path(relative_path)?;
+    if !is_cfg_or_ini_path(relative_path) {
+        return Err(PackageError::InvalidStorePath);
+    }
+    let under_allowed = ALLOWED_INSTALLATION_CONFIG_DIRS.iter().any(|dir| {
+        relative_path
+            .get(..dir.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(dir))
+            && relative_path.as_bytes().get(dir.len()) == Some(&b'/')
+    });
+    if !under_allowed {
+        return Err(PackageError::InvalidStorePath);
+    }
+
+    parse_cfg_ini(relative_path, text)?;
+
+    let components: Vec<_> = Path::new(relative_path).components().collect();
+    if components.len() < 2 {
+        return Err(PackageError::InvalidStorePath);
+    }
+    let mut current = installation_root.to_path_buf();
+    for component in &components[..components.len() - 1] {
+        let Component::Normal(name) = component else {
+            return Err(PackageError::InvalidStorePath);
+        };
+        current.push(name);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if fs_atomic::is_non_symlink_directory(&metadata) => {}
+            Ok(_) => return Err(PackageError::InvalidStorePath),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::create_dir(&current)?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let Component::Normal(file_name) = components[components.len() - 1] else {
+        return Err(PackageError::InvalidStorePath);
+    };
+    let destination = current.join(file_name);
+    match fs::symlink_metadata(&destination) {
+        Ok(metadata) if fs_atomic::is_non_symlink_regular_file(&metadata) => {}
+        Ok(_) => return Err(PackageError::InvalidStorePath),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    fs_atomic::write_atomic(&destination, text.as_bytes())?;
+    Ok(())
+}
+
+fn resolve_non_symlink_subdir(
+    root: &Path,
+    relative_dir: &str,
+) -> Result<Option<PathBuf>, PackageError> {
+    let mut current = root.to_path_buf();
+    for component in Path::new(relative_dir).components() {
+        let Component::Normal(name) = component else {
+            return Err(PackageError::InvalidStorePath);
+        };
+        current.push(name);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if fs_atomic::is_non_symlink_directory(&metadata) => {}
+            Ok(metadata) if fs_atomic::is_non_symlink_regular_file(&metadata) => return Ok(None),
+            Ok(_) => return Err(PackageError::InvalidStorePath),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(Some(current))
 }
 
 fn is_cfg_or_ini_path(path: &str) -> bool {

@@ -140,11 +140,63 @@ impl PackageStore {
         F: FnOnce(&mut dyn Write) -> Result<(), E>,
         E: fmt::Display,
     {
+        self.stage_catalog_download_with_id_optional_sha256(
+            operation_id,
+            package_id,
+            version,
+            expected_archive_bytes,
+            Some(expected_sha256),
+            download,
+        )
+    }
+
+    /// Stream a catalog package from a `Read` source into a fresh staging
+    /// operation directory, enforcing declared byte bounds and ZIP validation
+    /// even when the upstream catalog omits a pre-download SHA-256 digest.
+    pub fn stage_catalog_download_with_optional_sha256<R: Read>(
+        &self,
+        id: &PackageId,
+        version: &Version,
+        expected_archive_bytes: u64,
+        expected_sha256: Option<&str>,
+        mut reader: R,
+    ) -> Result<StagedPackage, PackageError> {
+        let operation_id = self.reserve_operation_id();
+        self.stage_catalog_download_with_id_optional_sha256(
+            &operation_id,
+            id.clone(),
+            version.clone(),
+            expected_archive_bytes,
+            expected_sha256,
+            |writer| {
+                io::copy(&mut reader, writer)?;
+                Ok::<(), io::Error>(())
+            },
+        )
+    }
+
+    /// Stream a catalog package into a caller-reserved staging operation
+    /// directory with an optional expected archive SHA-256 digest.
+    pub fn stage_catalog_download_with_id_optional_sha256<F, E>(
+        &self,
+        operation_id: &str,
+        package_id: PackageId,
+        version: Version,
+        expected_archive_bytes: u64,
+        expected_sha256: Option<&str>,
+        download: F,
+    ) -> Result<StagedPackage, PackageError>
+    where
+        F: FnOnce(&mut dyn Write) -> Result<(), E>,
+        E: fmt::Display,
+    {
         validate_operation_id(operation_id)?;
         if operation_id.starts_with("uninstall-") {
             return Err(PackageError::InvalidOperationId);
         }
-        waypoint_domain::validate_sha256(expected_sha256)?;
+        if let Some(expected_sha256) = expected_sha256 {
+            waypoint_domain::validate_sha256(expected_sha256)?;
+        }
         if expected_archive_bytes == 0 {
             return Err(PackageError::InvalidArchive("archive is empty"));
         }
@@ -183,9 +235,12 @@ impl PackageStore {
             }
 
             let review = Self::review_archive(&archive_path)?;
-            if review.archive_bytes != expected_archive_bytes
-                || !review.archive_sha256.eq_ignore_ascii_case(expected_sha256)
-            {
+            if review.archive_bytes != expected_archive_bytes {
+                return Err(PackageError::IntegrityMismatch);
+            }
+            if expected_sha256.is_some_and(|expected| {
+                !waypoint_domain::sha256_eq(&review.archive_sha256, expected)
+            }) {
                 return Err(PackageError::IntegrityMismatch);
             }
 

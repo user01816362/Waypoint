@@ -1,3 +1,5 @@
+use std::io::Cursor;
+
 use super::*;
 
 fn id(value: &str) -> PackageId {
@@ -17,6 +19,7 @@ fn source(id_value: &str, url: &str) -> CatalogSource {
 fn index(catalog: &str) -> CatalogIndex {
     CatalogIndex {
         schema_version: CATALOG_SCHEMA_VERSION,
+        format: CatalogFormat::WaypointV1,
         catalog_id: CatalogId::new(catalog).expect("valid catalog ID"),
         generated_at_unix_seconds: 1_700_000_000,
         packages: vec![PackageListing {
@@ -25,6 +28,12 @@ fn index(catalog: &str) -> CatalogIndex {
             author: "Waypoint contributor".to_owned(),
             description: "A sample package for catalog checks.".to_owned(),
             readme_url: Some("https://example.org/sample-mod".to_owned()),
+            categories: Vec::new(),
+            is_deprecated: false,
+            downloads: None,
+            rating_score: None,
+            icon_url: None,
+            package_url: None,
             releases: vec![PackageRelease {
                 version: Version::new("1.2.0").expect("valid version"),
                 release_notes: "First release".to_owned(),
@@ -41,7 +50,7 @@ fn index(catalog: &str) -> CatalogIndex {
                     filename: "sample-mod.zip".to_owned(),
                     download_url: "https://downloads.example.org/sample-mod.zip".to_owned(),
                     size_bytes: 512,
-                    sha256: "a".repeat(64),
+                    sha256: Some("a".repeat(64)),
                     operating_system: TargetOperatingSystem::Windows,
                     architecture: TargetArchitecture::X86_64,
                 }],
@@ -82,24 +91,26 @@ fn custom_catalog_requires_explicit_user_confirmation() {
 
 #[test]
 fn source_and_download_urls_reject_non_https_credentials_and_fragments() {
-    assert!(
-        CatalogSource::user_added(
-            CatalogId::new("custom").expect("valid ID"),
-            "Custom",
-            "http://example.org/index.json",
-            true
-        )
-        .is_err()
-    );
-    assert!(
-        CatalogSource::user_added(
-            CatalogId::new("custom").expect("valid ID"),
-            "Custom",
-            "https://user:secret@example.org/index.json",
-            true
-        )
-        .is_err()
-    );
+    for bad_url in [
+        "http://example.org/index.json",
+        "https://user:secret@example.org/index.json",
+        "https://example.org:8443/index.json",
+        "https://localhost/index.json",
+        "https://127.0.0.1/index.json",
+        "https://[::1]/index.json",
+        "https://[64:ff9b:1::1]/index.json",
+    ] {
+        assert!(
+            CatalogSource::user_added(
+                CatalogId::new("custom").expect("valid ID"),
+                "Custom",
+                bad_url,
+                true
+            )
+            .is_err(),
+            "expected invalid source URL: {bad_url}"
+        );
+    }
     let mut broken = index("custom");
     broken.packages[0].releases[0].artifacts[0].download_url =
         "https://example.org/download.zip#fragment".to_owned();
@@ -262,4 +273,458 @@ fn index_parser_enforces_byte_limit_and_strict_schema() {
         Err(CatalogError::TooLarge { .. })
     ));
     assert!(CatalogIndex::from_json(br#"{"schema_version":1,"catalog_id":"custom","generated_at_unix_seconds":1,"packages":[],"guess":true}"#).is_err());
+}
+
+#[test]
+fn waypoint_v1_rejects_missing_sha256_and_thunderstore_enforces_host() {
+    let mut strict = index("custom");
+    strict.packages[0].releases[0].artifacts[0].sha256 = None;
+    assert!(strict.validate().is_err());
+
+    let mut ts = index("ts-custom");
+    ts.format = CatalogFormat::ThunderstoreV1;
+    ts.packages[0].releases[0].artifacts[0].sha256 = None;
+    // Non-Thunderstore host must be rejected for ThunderstoreV1.
+    assert!(ts.validate().is_err());
+
+    ts.packages[0].releases[0].artifacts[0].download_url =
+        "https://gcdn.thunderstore.io/live/repository/packages/Author-Mod-1.2.0.zip".to_owned();
+    assert!(ts.validate().is_ok());
+
+    ts.packages[0].releases[0].artifacts[0].sha256 = Some("not-valid-hex".to_owned());
+    assert!(ts.validate().is_err());
+
+    let mut manager = CatalogManager::default();
+    let waypoint_source = source("ts-custom", "https://example.org/index.json");
+    manager
+        .add_custom_source(waypoint_source)
+        .expect("add Waypoint source");
+    ts.packages[0].releases[0].artifacts[0].sha256 = None;
+    assert!(
+        manager
+            .replace_cache(&CatalogId::new("ts-custom").expect("valid ID"), ts, 100)
+            .is_err()
+    );
+}
+
+#[test]
+fn artifact_redirect_hosts_isolates_host_families() {
+    for raw in [
+        "https://thunderstore.io/package/download/A/B/1.0.0/",
+        "https://gcdn.thunderstore.io/live/repository/packages/A-B-1.0.0.zip",
+        "https://cdn.thunderstore.io/live/repository/packages/A-B-1.0.0.zip",
+    ] {
+        let url = Url::parse(raw).expect("parse Thunderstore URL");
+        assert_eq!(artifact_redirect_hosts(&url), THUNDERSTORE_REDIRECT_HOSTS);
+    }
+
+    for raw in [
+        "https://github.com/org/repo/releases/download/v1.0.0/mod.zip",
+        "https://objects.githubusercontent.com/bucket/mod.zip",
+        "https://release-assets.githubusercontent.com/bucket/mod.zip",
+        "https://github-releases.githubusercontent.com/bucket/mod.zip",
+    ] {
+        let url = Url::parse(raw).expect("parse GitHub URL");
+        assert_eq!(artifact_redirect_hosts(&url), GITHUB_REDIRECT_HOSTS);
+    }
+
+    for raw in [
+        "https://downloads.example.org/mod.zip",
+        "https://raw.githubusercontent.com/org/repo/main/mod.zip",
+        "https://evil-thunderstore.io/mod.zip",
+    ] {
+        let url = Url::parse(raw).expect("parse unknown URL");
+        assert!(artifact_redirect_hosts(&url).is_empty());
+    }
+}
+
+#[test]
+fn detect_catalog_format_and_curated_presets_are_valid() {
+    for raw in [
+        "https://thunderstore.io/c/lethal-company/api/v1/package/",
+        "https://thunderstore.io/c/lethal-company/api/v1/package",
+        "https://thunderstore.io/api/v1/package/",
+        "https://thunderstore.io/api/v1/package",
+    ] {
+        let url = Url::parse(raw).expect("parse URL");
+        assert_eq!(detect_catalog_format(&url), CatalogFormat::ThunderstoreV1);
+    }
+
+    for raw in [
+        "https://raw.githubusercontent.com/user01816362/Waypoint/main/support/catalog.json",
+        "http://thunderstore.io/c/lethal-company/api/v1/package/",
+        "https://thunderstore.io/c/lethal-company/",
+        "https://evil.example.org/c/lethal-company/api/v1/package/",
+    ] {
+        let url = Url::parse(raw).expect("parse URL");
+        assert_eq!(detect_catalog_format(&url), CatalogFormat::WaypointV1);
+    }
+
+    let presets = curated_thunderstore_presets();
+    assert_eq!(presets.len(), 12);
+    let mut ids = BTreeSet::new();
+    let mut slugs = BTreeSet::new();
+    let mut games = BTreeSet::new();
+    for preset in presets {
+        assert!(ids.insert(preset.id), "duplicate preset ID {}", preset.id);
+        assert!(
+            slugs.insert(preset.community_slug),
+            "duplicate slug {}",
+            preset.community_slug
+        );
+        assert!(
+            games.insert(preset.game_id),
+            "duplicate game ID {}",
+            preset.game_id
+        );
+        assert_eq!(preset.catalog_format, CatalogFormat::ThunderstoreV1);
+        let catalog_id = CatalogId::new(preset.id).expect("valid preset catalog ID");
+        let _game_id = GameId::new(preset.game_id).expect("valid preset game ID");
+        let url = Url::parse(preset.index_url).expect("valid preset URL");
+        assert_eq!(detect_catalog_format(&url), CatalogFormat::ThunderstoreV1);
+        let src = CatalogSource::user_added_with_format(
+            catalog_id,
+            preset.name,
+            preset.index_url,
+            true,
+            None,
+        )
+        .expect("preset builds valid source");
+        assert_eq!(src.format, CatalogFormat::ThunderstoreV1);
+    }
+
+    let mut manager = CatalogManager::default();
+    let auto_src = CatalogSource::user_added_with_format(
+        CatalogId::new("ts-auto").expect("valid ID"),
+        "Auto TS",
+        "https://thunderstore.io/c/valheim/api/v1/package",
+        true,
+        Some(CatalogFormat::WaypointV1),
+    )
+    .expect("build source");
+    manager
+        .add_custom_source_with_format(auto_src, None)
+        .expect("register with auto-detected format");
+    let stored = manager.sources().next().expect("stored source");
+    assert_eq!(stored.format, CatalogFormat::ThunderstoreV1);
+}
+
+#[test]
+fn thunderstore_streaming_parser_normalizes_and_skips_malformed_entries() {
+    let long_owner = "SuperLongAuthorNameForThunderstoreTesting";
+    let long_name = "AnExceptionallyLongPackageNameThatExceedsTheEightyByteIdentifierLimit";
+    let long_full_name = format!("{long_owner}-{long_name}");
+    assert!(long_full_name.len() > 80);
+
+    let payload = format!(
+        r#"[
+        null,
+        42,
+        {{"name": 123, "owner": "Broken"}},
+        {{
+            "name": "BepInExPack",
+            "full_name": "BepInEx-BepInExPack",
+            "owner": "BepInEx",
+            "package_url": "https://thunderstore.io/c/lethal-company/p/BepInEx/BepInExPack/",
+            "rating_score": 500,
+            "is_deprecated": false,
+            "categories": ["BepInEx", "Tools"],
+            "versions": [
+                {{
+                    "description": "Inactive version",
+                    "version_number": "9.9.9",
+                    "dependencies": [],
+                    "download_url": "https://thunderstore.io/package/download/BepInEx/BepInExPack/9.9.9/",
+                    "downloads": 10,
+                    "is_active": false,
+                    "file_size": 100
+                }},
+                {{
+                    "description": "Latest pack",
+                    "icon": "https://gcdn.thunderstore.io/live/repository/icons/BepInEx-5.4.2100.png",
+                    "version_number": "5.4.2100",
+                    "dependencies": [],
+                    "download_url": "https://thunderstore.io/package/download/BepInEx/BepInExPack/5.4.2100/",
+                    "downloads": 2000,
+                    "website_url": "https://github.com/BepInEx/BepInEx",
+                    "is_active": true,
+                    "file_size": 4096
+                }}
+            ]
+        }},
+        {{
+            "name": "MoreCompany",
+            "full_name": "_NotAtomic-MoreCompany",
+            "owner": "_NotAtomic",
+            "package_url": "https://thunderstore.io/c/lethal-company/p/_NotAtomic/MoreCompany/",
+            "rating_score": 88,
+            "is_deprecated": true,
+            "categories": ["Mods", "Multiplayer"],
+            "versions": [
+                {{"version_number": "1.2", "description": "v1.2", "dependencies": [], "download_url": "https://thunderstore.io/package/download/a/b/1.2/", "downloads": 5, "is_active": true, "file_size": 100}},
+                {{"version_number": "01.02.03", "description": "v1.2.3", "dependencies": [], "download_url": "https://thunderstore.io/package/download/a/b/1.2.3/", "downloads": 10, "is_active": true, "file_size": 100}},
+                {{"version_number": "1.2.3.4", "description": "v1.2.3+4", "dependencies": [], "download_url": "https://thunderstore.io/package/download/a/b/1.2.3.4/", "downloads": 15, "is_active": true, "file_size": 100}},
+                {{"version_number": "2.0.0", "description": "v2", "dependencies": [], "download_url": "https://thunderstore.io/package/download/a/b/2.0.0/", "downloads": 20, "is_active": true, "file_size": 100}},
+                {{"version_number": "3.0.0", "description": "v3", "dependencies": [], "download_url": "https://thunderstore.io/package/download/a/b/3.0.0/", "downloads": 25, "is_active": true, "file_size": 100}},
+                {{
+                    "version_number": "4.0.0",
+                    "description": "Newest release",
+                    "dependencies": [
+                        "BepInEx-BepInExPack-5.4.1900",
+                        "BepInEx-BepInExPack-5.4.2100",
+                        "_NotAtomic-MoreCompany-4.0.0"
+                    ],
+                    "download_url": "https://gcdn.thunderstore.io/live/repository/packages/NotAtomic-MoreCompany-4.0.0.zip",
+                    "downloads": 100,
+                    "is_active": true,
+                    "file_size": 2048
+                }},
+                {{"version_number": "5.0.0", "description": "Evil host", "dependencies": [], "download_url": "https://evil.example.org/mod.zip", "downloads": 1, "is_active": true, "file_size": 100}},
+                {{"version_number": "6.0.0", "description": "Zero size", "dependencies": [], "download_url": "https://thunderstore.io/package/download/a/b/6.0.0/", "downloads": 1, "is_active": true, "file_size": 0}}
+            ]
+        }},
+        {{
+            "name": "{long_name}",
+            "full_name": "{long_full_name}",
+            "owner": "{long_owner}",
+            "rating_score": -10,
+            "is_deprecated": false,
+            "categories": [],
+            "versions": [
+                {{
+                    "description": "Long ID package",
+                    "version_number": "1.2",
+                    "dependencies": ["BepInEx-BepInExPack-5.4.2100"],
+                    "download_url": "https://cdn.thunderstore.io/live/repository/packages/long-1.2.zip",
+                    "downloads": 7,
+                    "is_active": true,
+                    "file_size": 512
+                }}
+            ]
+        }}
+    ]"#
+    );
+
+    let ts_source = source(
+        "thunderstore-lethal-company",
+        "https://thunderstore.io/c/lethal-company/api/v1/package/",
+    );
+    assert_eq!(ts_source.format, CatalogFormat::ThunderstoreV1);
+
+    let parsed = parse_thunderstore_v1_reader(&ts_source, Cursor::new(payload.as_bytes()))
+        .expect("parse Thunderstore stream");
+    assert_eq!(parsed.format, CatalogFormat::ThunderstoreV1);
+    assert_eq!(parsed.catalog_id, ts_source.id);
+    assert_eq!(parsed.packages.len(), 3);
+
+    let bepinex = &parsed.packages[0];
+    assert_eq!(bepinex.id.as_str(), "bepinex-bepinexpack");
+    assert_eq!(bepinex.downloads, Some(2010));
+    assert_eq!(bepinex.rating_score, Some(500));
+    assert_eq!(bepinex.categories, vec!["BepInEx", "Tools"]);
+    assert_eq!(
+        bepinex.icon_url.as_deref(),
+        Some("https://gcdn.thunderstore.io/live/repository/icons/BepInEx-5.4.2100.png")
+    );
+    assert_eq!(
+        bepinex.readme_url.as_deref(),
+        Some("https://github.com/BepInEx/BepInEx")
+    );
+    assert_eq!(
+        bepinex.package_url.as_deref(),
+        Some("https://thunderstore.io/c/lethal-company/p/BepInEx/BepInExPack/")
+    );
+    assert_eq!(bepinex.releases.len(), 1);
+    assert_eq!(
+        bepinex.releases[0].targets[0].game_id.as_str(),
+        "lethal-company"
+    );
+    assert_eq!(
+        bepinex.releases[0].targets[0].operating_system,
+        TargetOperatingSystem::Any
+    );
+    assert_eq!(
+        bepinex.releases[0].targets[0].architecture,
+        TargetArchitecture::Any
+    );
+    assert_eq!(bepinex.releases[0].artifacts[0].sha256, None);
+    assert_eq!(
+        bepinex.releases[0].artifacts[0].filename,
+        "BepInEx-BepInExPack-5.4.2100.zip"
+    );
+
+    let more_company = &parsed.packages[1];
+    assert_eq!(more_company.id.as_str(), "p_notatomic-morecompany");
+    assert!(more_company.is_deprecated);
+    assert_eq!(more_company.downloads, Some(177));
+    assert_eq!(more_company.releases.len(), 5);
+    let versions: Vec<&str> = more_company
+        .releases
+        .iter()
+        .map(|release| release.version.as_str())
+        .collect();
+    assert_eq!(versions, vec!["4.0.0", "3.0.0", "2.0.0", "1.2.3+4", "1.2.3"]);
+    assert_eq!(more_company.releases[0].dependencies.len(), 1);
+    assert_eq!(
+        more_company.releases[0].dependencies[0].package_id.as_str(),
+        "bepinex-bepinexpack"
+    );
+    assert_eq!(
+        more_company.releases[0].dependencies[0].version_requirement,
+        ">=5.4.2100"
+    );
+
+    let long_pkg = &parsed.packages[2];
+    assert_eq!(long_pkg.id.as_str().len(), 80);
+    assert_eq!(&long_pkg.id.as_str()[63..64], "-");
+    assert!(
+        long_pkg.id.as_str()[64..]
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+    );
+    assert_eq!(long_pkg.rating_score, None);
+    assert_eq!(long_pkg.releases[0].version.as_str(), "1.2.0");
+
+    let mut manager = CatalogManager::default();
+    let catalog_id = ts_source.id.clone();
+    manager
+        .add_custom_source(ts_source)
+        .expect("register Thunderstore source");
+    manager
+        .replace_cache(&catalog_id, parsed, 1_700_000_000)
+        .expect("cache Thunderstore index");
+    let compact = manager
+        .cached_catalog_to_json(&catalog_id)
+        .expect("serialize compact cache")
+        .expect("cache bytes");
+    assert!(!compact.contains(&b'\n'));
+    manager
+        .restore_cached_catalog(&catalog_id, &compact)
+        .expect("restore compact Thunderstore cache");
+
+    let search = PackageSearch {
+        text: "multiplayer".to_owned(),
+        game: Some(GameId::new("lethal-company").expect("valid game ID")),
+        ..PackageSearch::default()
+    };
+    let hits = manager.search(&search, 1_700_000_010, DEFAULT_CACHE_TTL_SECONDS);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].package.id.as_str(), "p_notatomic-morecompany");
+}
+
+#[test]
+fn artifact_selection_prefers_exact_target_and_falls_back_to_any() {
+    fn make_artifact(
+        name: &str,
+        operating_system: TargetOperatingSystem,
+        architecture: TargetArchitecture,
+    ) -> DownloadArtifact {
+        DownloadArtifact {
+            filename: name.to_owned(),
+            download_url: "https://gcdn.thunderstore.io/packages/mod.zip".to_owned(),
+            size_bytes: 128,
+            sha256: None,
+            operating_system,
+            architecture,
+        }
+    }
+
+    assert!(TargetOperatingSystem::Any.matches_os(TargetOperatingSystem::Windows));
+    assert!(TargetOperatingSystem::Windows.matches_os(TargetOperatingSystem::Any));
+    assert!(!TargetOperatingSystem::Linux.matches_os(TargetOperatingSystem::MacOs));
+    assert!(TargetArchitecture::Any.matches_arch(TargetArchitecture::Aarch64));
+    assert!(!TargetArchitecture::X86_64.matches_arch(TargetArchitecture::Aarch64));
+
+    let release = PackageRelease {
+        version: Version::new("1.0.0").expect("valid version"),
+        release_notes: String::new(),
+        dependencies: Vec::new(),
+        conflicts: Vec::new(),
+        targets: Vec::new(),
+        artifacts: vec![
+            make_artifact(
+                "universal.zip",
+                TargetOperatingSystem::Any,
+                TargetArchitecture::Any,
+            ),
+            make_artifact(
+                "win-any.zip",
+                TargetOperatingSystem::Windows,
+                TargetArchitecture::Any,
+            ),
+            make_artifact(
+                "win-x64.zip",
+                TargetOperatingSystem::Windows,
+                TargetArchitecture::X86_64,
+            ),
+        ],
+    };
+
+    assert_eq!(
+        release
+            .select_artifact(TargetOperatingSystem::Windows, TargetArchitecture::X86_64)
+            .map(|artifact| artifact.filename.as_str()),
+        Some("win-x64.zip")
+    );
+    assert_eq!(
+        release
+            .select_artifact(TargetOperatingSystem::Windows, TargetArchitecture::Aarch64)
+            .map(|artifact| artifact.filename.as_str()),
+        Some("win-any.zip")
+    );
+    assert_eq!(
+        release
+            .select_artifact(TargetOperatingSystem::MacOs, TargetArchitecture::Aarch64)
+            .map(|artifact| artifact.filename.as_str()),
+        Some("universal.zip")
+    );
+
+    let linux_only = [make_artifact(
+        "linux.zip",
+        TargetOperatingSystem::Linux,
+        TargetArchitecture::X86_64,
+    )];
+    assert!(
+        select_artifact_for_target(
+            &linux_only,
+            TargetOperatingSystem::Windows,
+            TargetArchitecture::X86_64,
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn thunderstore_artifact_filenames_sanitize_windows_forbidden_chars_and_trailing_dots() {
+    let payload = r#"[
+        {
+            "name": "Mod<Name>|?*End.. ",
+            "full_name": "Author-ModName",
+            "owner": "Auth\"or.. ",
+            "versions": [
+                {
+                    "description": "Sanitized filename check",
+                    "version_number": "1.0.0",
+                    "dependencies": [],
+                    "download_url": "https://gcdn.thunderstore.io/live/repository/packages/Author-ModName-1.0.0.zip",
+                    "downloads": 1,
+                    "is_active": true,
+                    "file_size": 256
+                }
+            ]
+        }
+    ]"#;
+    let ts_source = source(
+        "thunderstore-valheim",
+        "https://thunderstore.io/c/valheim/api/v1/package/",
+    );
+    let parsed = parse_thunderstore_v1_reader(&ts_source, Cursor::new(payload.as_bytes()))
+        .expect("parse Thunderstore stream");
+    let filename = &parsed.packages[0].releases[0].artifacts[0].filename;
+    assert_eq!(filename, "Auth-or-Mod-Name----End-1.0.0.zip");
+    assert!(
+        !filename
+            .chars()
+            .any(|ch| matches!(ch, '<' | '>' | '"' | '|' | '?' | '*'))
+    );
 }

@@ -64,10 +64,12 @@ impl CatalogManager {
             if existing.origin != CatalogOrigin::Included {
                 return Err(CatalogError::SourceAlreadyExists(source.id));
             }
-            let url_changed = existing.index_url != source.index_url;
+            let changed =
+                existing.index_url != source.index_url || existing.format != source.format;
             existing.name = source.name;
             existing.index_url = source.index_url;
-            if url_changed {
+            existing.format = source.format;
+            if changed {
                 self.cache.remove(&source.id);
             }
             return Ok(());
@@ -81,6 +83,21 @@ impl CatalogManager {
                 "custom-source registration requires user-added provenance",
             ));
         }
+        self.insert_source(source)
+    }
+
+    pub fn add_custom_source_with_format(
+        &mut self,
+        mut source: CatalogSource,
+        format: Option<CatalogFormat>,
+    ) -> Result<(), CatalogError> {
+        if source.origin != CatalogOrigin::UserAdded {
+            return Err(CatalogError::InvalidSource(
+                "custom-source registration requires user-added provenance",
+            ));
+        }
+        let url = source.validate()?;
+        source.format = format.unwrap_or_else(|| detect_catalog_format(&url));
         self.insert_source(source)
     }
 
@@ -126,6 +143,11 @@ impl CatalogManager {
             return Err(CatalogError::DisabledSource(id.clone()));
         }
         index.validate()?;
+        if index.format != source.format {
+            return Err(CatalogError::InvalidIndex(
+                "catalog format does not match source format",
+            ));
+        }
         if &index.catalog_id != id {
             return Err(CatalogError::CatalogMismatch {
                 expected: id.clone(),
@@ -146,7 +168,10 @@ impl CatalogManager {
         let Some(cached) = self.cache.get(id) else {
             return Ok(None);
         };
-        let bytes = serde_json::to_vec_pretty(cached)?;
+        let bytes = match cached.index.format {
+            CatalogFormat::WaypointV1 => serde_json::to_vec_pretty(cached)?,
+            CatalogFormat::ThunderstoreV1 => serde_json::to_vec(cached)?,
+        };
         if bytes.len() > MAX_CATALOG_BYTES {
             return Err(CatalogError::TooLarge {
                 actual: bytes.len(),
@@ -167,11 +192,16 @@ impl CatalogManager {
                 limit: MAX_CATALOG_BYTES,
             });
         }
-        if !self.sources.contains_key(id) {
+        let Some(source) = self.sources.get(id) else {
             return Err(CatalogError::SourceNotFound(id.clone()));
-        }
+        };
         let cached: CachedCatalog = serde_json::from_slice(bytes)?;
         cached.index.validate()?;
+        if cached.index.format != source.format {
+            return Err(CatalogError::InvalidIndex(
+                "catalog format does not match source format",
+            ));
+        }
         if &cached.index.catalog_id != id {
             return Err(CatalogError::CatalogMismatch {
                 expected: id.clone(),

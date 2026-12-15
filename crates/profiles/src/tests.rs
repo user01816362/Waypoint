@@ -527,3 +527,63 @@ fn share_code_decoder_rejects_bad_prefix_tampering_oversized_and_zip_bombs() {
     );
     assert!(store.preview_share_code(&wrong_code).is_err());
 }
+
+#[test]
+fn referenced_package_versions_separates_current_and_history_only_references() {
+    let make_mod = |version: &str| ModEntry {
+        version: Version::new(version).expect("valid version"),
+        enabled: true,
+        source: PackageSource::Catalog {
+            catalog_id: CatalogId::new("main").expect("valid catalog"),
+        },
+        dependencies: Vec::new(),
+        pinned_version: None,
+        ignored_version: None,
+    };
+
+    let directory = TestDirectory::new();
+    let store = store(&directory);
+    let mod_a = PackageId::new("mod-a").expect("valid id");
+    let mod_b = PackageId::new("mod-b").expect("valid id");
+    let mod_c = PackageId::new("mod-c").expect("valid id");
+    let v1 = Version::new("1.0.0").expect("valid version");
+    let v2 = Version::new("2.0.0").expect("valid version");
+
+    // Profile 1 starts with mod-a@1.0.0 and mod-b@1.0.0, then upgrades mod-a to 2.0.0.
+    let mut p1 = profile("alpha", "Alpha");
+    p1.upsert_mod(mod_a.clone(), make_mod("1.0.0"))
+        .expect("add mod-a v1");
+    p1.upsert_mod(mod_b.clone(), make_mod("1.0.0"))
+        .expect("add mod-b v1");
+    let rev1 = store.create(p1.clone()).expect("create alpha");
+    p1.upsert_mod(mod_a.clone(), make_mod("2.0.0"))
+        .expect("upgrade mod-a v2");
+    store.save(p1, rev1).expect("save alpha rev 2");
+
+    // Profile 2 still actively uses mod-b@1.0.0 (so it must stay in current_refs).
+    let mut p2 = profile("beta", "Beta");
+    p2.upsert_mod(mod_b.clone(), make_mod("1.0.0"))
+        .expect("add mod-b v1");
+    store.create(p2).expect("create beta");
+
+    // Profile 3 used mod-c@1.0.0 and is then deleted (moves mod-c to history_only_refs).
+    let mut p3 = profile("gamma", "Gamma");
+    p3.upsert_mod(mod_c.clone(), make_mod("1.0.0"))
+        .expect("add mod-c v1");
+    let p3_id = p3.id.clone();
+    let p3_rev = store.create(p3).expect("create gamma");
+    store.delete(&p3_id, p3_rev).expect("delete gamma");
+
+    let (current_refs, history_only_refs) = store
+        .referenced_package_versions()
+        .expect("collect package references");
+    assert!(current_refs.is_disjoint(&history_only_refs));
+    assert_eq!(
+        current_refs,
+        BTreeSet::from([(mod_a.clone(), v2), (mod_b, v1.clone())])
+    );
+    assert_eq!(
+        history_only_refs,
+        BTreeSet::from([(mod_a, v1.clone()), (mod_c, v1)])
+    );
+}

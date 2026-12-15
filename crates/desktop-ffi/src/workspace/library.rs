@@ -54,7 +54,7 @@ fn runtime_target_evidence(
     None
 }
 
-fn evaluate_installation_compatibility(
+pub(crate) fn evaluate_installation_compatibility(
     manifest: &CompatibilityManifest,
     installation: &GameInstallation,
 ) -> (&'static str, bool) {
@@ -64,6 +64,36 @@ fn evaluate_installation_compatibility(
         return ("unsupported", false);
     };
     evaluate_target_compatibility(manifest, &target)
+}
+
+fn launch_options_json(options: &InstallationLaunchOptions) -> Value {
+    json!({
+        "custom_args": options.custom_args,
+        "proton_dll_override": options.proton_dll_override
+    })
+}
+
+fn launch_plan_json(
+    installation: &GameInstallation,
+    plan: &waypoint_discovery::LaunchPlan,
+    standard_launch_uri: Option<String>,
+    modded_launch_available: bool,
+) -> Value {
+    json!({
+        "installation_id": installation.id,
+        "launch_options": launch_options_json(&installation.launch_options),
+        "parsed_env": plan.env_vars,
+        "parsed_prefix": plan.wrapper_prefix,
+        "parsed_args": plan.args,
+        "proton_detected": plan.uses_proton_or_wine,
+        "suggested_dll_override": plan.suggested_dll_override,
+        "effective_dll_override": plan.effective_dll_override,
+        "execution_environment": plan.execution_environment,
+        "steam_launch_options_preview": plan.steam_launch_options_preview,
+        "standard_launch_uri": standard_launch_uri,
+        "modded_launch_available": modded_launch_available,
+        "notes": plan.notes
+    })
 }
 
 fn game_installation_json(
@@ -87,6 +117,7 @@ fn game_installation_json(
         "identity_status": installation.identity_status,
         "identity_evidence": installation.identity_evidence,
         "identity_adapter": installation.identity_adapter,
+        "launch_options": launch_options_json(&installation.launch_options),
         "is_selected": selected,
         "present": present,
         "standard_launch_available": launch_unavailable_reason.is_none(),
@@ -249,6 +280,83 @@ impl CoreState {
             "inspection": inspection
         }))
     }
+
+    fn build_installation_launch_plan_json(
+        &self,
+        installation: &GameInstallation,
+        all_installations: &[GameInstallation],
+    ) -> Result<Value, String> {
+        let present = installation.is_present();
+        let inspection = present.then(|| {
+            waypoint_discovery::inspect_installation_runtime(
+                &installation.path,
+                installation.steam_product_id(),
+            )
+        });
+        let plan = waypoint_discovery::build_launch_plan(
+            installation,
+            inspection.as_ref(),
+            std::env::consts::OS,
+        )
+        .map_err(|error| error.to_string())?;
+        let routes = SteamRoutes::new(all_installations);
+        let product_id = installation
+            .provider_product_id
+            .as_deref()
+            .unwrap_or_default();
+        let standard_launch_uri = routes
+            .reason(installation, present)
+            .is_none()
+            .then(|| format!("steam://rungameid/{product_id}"));
+        let (_, modded_launch_available) =
+            evaluate_installation_compatibility(&self.compatibility, installation);
+        Ok(launch_plan_json(
+            installation,
+            &plan,
+            standard_launch_uri,
+            modded_launch_available,
+        ))
+    }
+
+    pub(crate) fn set_installation_launch_options(
+        &mut self,
+        installation_id: String,
+        custom_args: String,
+        proton_dll_override: Option<String>,
+    ) -> Result<Value, String> {
+        let proton_dll_override = match proton_dll_override {
+            Some(value) if value.is_empty() => None,
+            other => other,
+        };
+        let options = InstallationLaunchOptions {
+            custom_args,
+            proton_dll_override,
+        };
+        let installation = self
+            .installations
+            .set_launch_options(&installation_id, options)
+            .map_err(|error| error.to_string())?;
+        let all_installations = self.installations.list();
+        let launch_plan =
+            self.build_installation_launch_plan_json(&installation, &all_installations)?;
+        Ok(json!({
+            "installation_id": installation.id,
+            "launch_options": launch_options_json(&installation.launch_options),
+            "launch_plan": launch_plan
+        }))
+    }
+
+    pub(crate) fn get_launch_plan(&mut self, installation_id: &str) -> Result<Value, String> {
+        self.installations
+            .reload()
+            .map_err(|error| error.to_string())?;
+        let installations = self.installations.list();
+        let installation = installations
+            .iter()
+            .find(|item| item.id == installation_id)
+            .ok_or_else(|| "selected installation is unavailable".to_owned())?;
+        self.build_installation_launch_plan_json(installation, &installations)
+    }
 }
 
 #[cfg(test)]
@@ -275,6 +383,7 @@ mod tests {
             identity_status: IdentityStatus::ProviderReported,
             identity_evidence: vec![IdentityEvidence::ProviderProductId],
             identity_adapter: None,
+            launch_options: Default::default(),
         };
         let single = SteamRoutes::new(std::slice::from_ref(&game));
         assert_eq!(single.reason(&game, true), None);
@@ -370,6 +479,7 @@ mod tests {
                 adapter_id: "example-adapter".into(),
                 adapter_version: "1.0.0".into(),
             }),
+            launch_options: Default::default(),
         };
         let result = evaluate_installation_compatibility(&manifest, &game);
         assert_eq!(result, ("unsupported", false));

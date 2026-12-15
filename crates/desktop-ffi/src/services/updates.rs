@@ -150,7 +150,8 @@ fn stage_app_update(
     let mut fields = BTreeMap::new();
     fields.insert("tag".to_owned(), staged.tag.clone());
     fields.insert("sha256".to_owned(), staged.sha256.clone());
-    Ok((staged_update_json(&staged), "app_update_staged", fields))
+    let result = staged_update_json(&staged);
+    Ok((result, "app_update_staged", fields))
 }
 
 fn available_update_json(update: &AvailableUpdate) -> Value {

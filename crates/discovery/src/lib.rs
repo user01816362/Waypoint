@@ -15,15 +15,16 @@ use validation::is_valid_product_id;
 use validation::is_valid_source_id;
 use validation::real_directory;
 use validation::safe_display_name;
-use validation::sync_directory;
 use validation::validate_adapter_metadata;
 use validation::validate_record;
 
 mod folders;
 mod inspect;
+mod launch;
 mod providers;
 
 pub use inspect::{GameRuntimeInspection, inspect_installation_runtime};
+pub use launch::*;
 pub use providers::{
     LocalProviderObservations, ProviderDiscoveryOutcome, discover_epic_launcher_observations,
     discover_heroic_observations,
@@ -33,10 +34,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use fs4::FileExt;
@@ -47,7 +46,6 @@ use waypoint_domain::GameId;
 
 const REGISTRY_SCHEMA_VERSION: u32 = 4;
 const MAX_REGISTRY_BYTES: u64 = 4 * 1024 * 1024;
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
@@ -123,6 +121,8 @@ pub struct GameInstallation {
     pub identity_evidence: Vec<IdentityEvidence>,
     #[serde(default)]
     pub identity_adapter: Option<IdentityAdapterEvidence>,
+    #[serde(default, skip_serializing_if = "InstallationLaunchOptions::is_default")]
+    pub launch_options: InstallationLaunchOptions,
 }
 
 /// A read-only provider's observation before it is committed to Waypoint's
@@ -169,6 +169,7 @@ pub enum DiscoveryError {
     RegistryTooLarge { actual: u64, limit: u64 },
     ConcurrentRegistryChange,
     RegistryUnavailable,
+    InvalidLaunchOptions(String),
 }
 
 impl fmt::Display for DiscoveryError {
@@ -177,16 +178,23 @@ impl fmt::Display for DiscoveryError {
             Self::Io(error) => write!(formatter, "game installation registry failed: {error}"),
             Self::Json(error) => write!(formatter, "game installation data is invalid: {error}"),
             Self::Steam(error) => write!(formatter, "Steam installation discovery failed: {error}"),
-            Self::InvalidPath => formatter.write_str("selected game folder is unavailable or unsafe"),
+            Self::InvalidPath => {
+                formatter.write_str("selected game folder is unavailable or unsafe")
+            }
             Self::InvalidProviderObservation => {
                 formatter.write_str("game store returned invalid installation metadata")
             }
             Self::InvalidIdentityAdapter => {
                 formatter.write_str("game identity adapter metadata or result is invalid")
             }
-            Self::UnsafeRegistry => formatter.write_str("game installation registry path is unsafe"),
+            Self::UnsafeRegistry => {
+                formatter.write_str("game installation registry path is unsafe")
+            }
             Self::RegistryTooLarge { actual, limit } => {
-                write!(formatter, "game installation registry is {actual} bytes; maximum is {limit}")
+                write!(
+                    formatter,
+                    "game installation registry is {actual} bytes; maximum is {limit}"
+                )
             }
             Self::ConcurrentRegistryChange => formatter.write_str(
                 "game installation data changed in another Waypoint window; refresh the library and retry",
@@ -194,6 +202,9 @@ impl fmt::Display for DiscoveryError {
             Self::RegistryUnavailable => formatter.write_str(
                 "game installation data is unavailable; existing registry data was left unchanged",
             ),
+            Self::InvalidLaunchOptions(reason) => {
+                write!(formatter, "invalid launch options: {reason}")
+            }
         }
     }
 }
@@ -595,19 +606,21 @@ impl InstallationRegistry {
                     IdentityEvidence::ProviderDisplayName,
                 ],
                 identity_adapter: None,
+                launch_options: InstallationLaunchOptions::default(),
             };
             let existing = self.installations.get(&installation.id);
-            if let Some(existing) = existing.filter(|existing| {
-                existing.path == installation.path
-                    && existing.identity_status == IdentityStatus::GameValidated
+            if let Some(existing) = existing.filter(|existing| existing.path == installation.path) {
+                installation.launch_options = existing.launch_options.clone();
+                if existing.identity_status == IdentityStatus::GameValidated
                     && existing.identity_adapter.is_some()
-            }) {
-                installation.game_id = existing.game_id.clone();
-                installation.identity_status = IdentityStatus::GameValidated;
-                installation.identity_adapter = existing.identity_adapter.clone();
-                installation
-                    .identity_evidence
-                    .push(IdentityEvidence::GameAdapterMatch);
+                {
+                    installation.game_id = existing.game_id.clone();
+                    installation.identity_status = IdentityStatus::GameValidated;
+                    installation.identity_adapter = existing.identity_adapter.clone();
+                    installation
+                        .identity_evidence
+                        .push(IdentityEvidence::GameAdapterMatch);
+                }
             }
             validate_record(&installation)?;
             match discovered.entry(installation.id.clone()) {
@@ -706,6 +719,45 @@ impl InstallationRegistry {
         Ok(true)
     }
 
+    /// Validate and atomically persist custom launch options for one saved
+    /// installation, returning the updated installation record.
+    pub fn set_launch_options(
+        &mut self,
+        installation_id: &str,
+        options: InstallationLaunchOptions,
+    ) -> Result<GameInstallation, DiscoveryError> {
+        self.ensure_available()?;
+        self.reload()?;
+
+        parse_launch_args(&options.custom_args)?;
+        let custom_args = options.custom_args.trim().to_owned();
+        let proton_dll_override = options
+            .proton_dll_override
+            .as_deref()
+            .map(validate_dll_override)
+            .transpose()?;
+
+        let current = self
+            .installations
+            .get(installation_id)
+            .cloned()
+            .ok_or(DiscoveryError::InvalidPath)?;
+        let mut updated = current.clone();
+        updated.launch_options = InstallationLaunchOptions {
+            custom_args,
+            proton_dll_override,
+        };
+        validate_record(&updated)?;
+
+        self.installations
+            .insert(updated.id.clone(), updated.clone());
+        if let Err(error) = self.save() {
+            self.installations.insert(current.id.clone(), current);
+            return Err(error);
+        }
+        Ok(updated)
+    }
+
     fn save(&mut self) -> Result<(), DiscoveryError> {
         self.ensure_available()?;
         for installation in self.installations.values() {
@@ -738,33 +790,8 @@ impl InstallationRegistry {
                 limit: MAX_REGISTRY_BYTES,
             });
         }
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temporary = self.root.join(format!(
-            "installations.{}.{}.{}.tmp",
-            std::process::id(),
-            timestamp,
-            sequence
-        ));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        if let Err(error) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
-            drop(file);
-            let _ = fs::remove_file(&temporary);
-            return Err(DiscoveryError::Io(error));
-        }
-        drop(file);
-        if let Err(error) = fs::rename(&temporary, &self.file) {
-            let _ = fs::remove_file(&temporary);
-            return Err(DiscoveryError::Io(error));
-        }
+        waypoint_domain::fs_atomic::write_atomic(&self.file, &bytes)?;
         self.file_digest = Some(Sha256::digest(&bytes).into());
-        sync_directory(&self.root);
         Ok(())
     }
 }

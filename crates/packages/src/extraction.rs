@@ -88,7 +88,7 @@ pub(super) fn create_directory_tree(root: &Path, destination: &Path) -> Result<(
         };
         current.push(name);
         match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+            Ok(metadata) if fs_atomic::is_non_symlink_directory(&metadata) => {}
             Ok(_) => return Err(PackageError::InvalidStorePath),
             Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(&current)?,
             Err(error) => return Err(PackageError::Io(error)),
@@ -111,8 +111,14 @@ pub(super) fn safe_child(root: &Path, relative_path: &str) -> Result<PathBuf, Pa
         };
         current.push(name);
         let metadata = fs::symlink_metadata(&current)?;
-        if metadata.file_type().is_symlink() || (index + 1 < components.len() && !metadata.is_dir())
-        {
+        let is_leaf = index + 1 == components.len();
+        let valid = if is_leaf {
+            fs_atomic::is_non_symlink_regular_file(&metadata)
+                || fs_atomic::is_non_symlink_directory(&metadata)
+        } else {
+            fs_atomic::is_non_symlink_directory(&metadata)
+        };
+        if !valid {
             return Err(PackageError::InvalidStorePath);
         }
     }

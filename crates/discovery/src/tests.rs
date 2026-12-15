@@ -5,9 +5,10 @@ use std::{
 };
 
 use super::{
-    DiscoveryError, GameIdentityAdapter, IdentityEvidence, IdentityStatus, InstallSource,
-    InstallationRegistry, ProviderObservation, hex_lower, installation_id, is_valid_product_id,
-    validate_record,
+    DiscoveryError, GameIdentityAdapter, GameRuntimeInspection, IdentityEvidence, IdentityStatus,
+    InstallSource, InstallationLaunchOptions, InstallationRegistry, ProviderObservation,
+    build_launch_plan, hex_lower, installation_id, is_valid_product_id, parse_launch_args,
+    validate_dll_override, validate_record,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -641,6 +642,256 @@ fn runtime_inspector_checks_binary_architecture_against_host_architecture() {
     fs::write(bin, synthetic_pe(0x014c, 0x010b)).expect("write x86 pe");
     assert_eq!(env(&pe_x86, "windows", "x86_64"), "native");
     assert_eq!(env(&pe_x86, "windows", "aarch64"), "windows-emulation");
+
+    fs::remove_dir_all(root).expect("remove test root");
+}
+
+#[test]
+fn validate_dll_override_normalizes_valid_names_and_rejects_injection() {
+    assert_eq!(
+        validate_dll_override("winhttp").expect("plain name"),
+        "winhttp"
+    );
+    assert_eq!(
+        validate_dll_override("  WINHTTP.DLL  ").expect("uppercase with .dll"),
+        "winhttp"
+    );
+    assert_eq!(
+        validate_dll_override("version.dll").expect("version dll"),
+        "version"
+    );
+    assert_eq!(
+        validate_dll_override("bink2w64_proxy").expect("underscore name"),
+        "bink2w64_proxy"
+    );
+
+    for bad in [
+        "",
+        "   ",
+        ".dll",
+        "winhttp=n,b",
+        "winhttp;evil",
+        "../winhttp",
+        "win http",
+        "winhttp\n",
+        "-bad",
+        "あいう.dll",
+    ] {
+        assert!(validate_dll_override(bad).is_err(), "bad: {bad:?}");
+    }
+}
+
+#[test]
+fn parse_launch_args_splits_env_wrappers_and_args_and_rejects_shell_syntax() {
+    let empty = parse_launch_args("   ").expect("parse empty");
+    assert!(empty.env_vars.is_empty());
+    assert!(empty.wrapper_prefix.is_empty());
+    assert!(empty.args.is_empty());
+
+    let raw_proton = concat!(
+        r#"PROTON_LOG=1 WINEDLLOVERRIDES="winhttp=n,b" "#,
+        r#"gamemoderun %command% --profile "My Setup" -popupwindow"#,
+    );
+    let proton = parse_launch_args(raw_proton).expect("parse proton args");
+    assert_eq!(
+        proton.env_vars.get("PROTON_LOG").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        proton.env_vars.get("WINEDLLOVERRIDES").map(String::as_str),
+        Some("winhttp=n,b")
+    );
+    assert_eq!(proton.wrapper_prefix, vec!["gamemoderun".to_owned()]);
+    assert_eq!(
+        proton.args,
+        vec![
+            "--profile".to_owned(),
+            "My Setup".to_owned(),
+            "-popupwindow".to_owned(),
+        ]
+    );
+
+    let simple = parse_launch_args("MANGOHUD=1 --skip-intro -width=1920").expect("parse simple");
+    assert_eq!(
+        simple.env_vars.get("MANGOHUD").map(String::as_str),
+        Some("1")
+    );
+    assert!(simple.wrapper_prefix.is_empty());
+    assert_eq!(
+        simple.args,
+        vec!["--skip-intro".to_owned(), "-width=1920".to_owned()]
+    );
+
+    for invalid in [
+        "foo; rm -rf /",
+        "foo | cat",
+        "foo && bar",
+        r#"--arg "$(whoami)""#,
+        "--arg `id`",
+        "\"unterminated",
+        "line1\nline2",
+        "%command% %command%",
+        "trailing\\",
+    ] {
+        assert!(parse_launch_args(invalid).is_err(), "bad: {invalid:?}");
+    }
+}
+
+#[test]
+fn build_launch_plan_suggests_proton_dlls_and_formats_steam_preview() {
+    let root = temporary_root("launch-plan");
+    let game = root.join("game");
+    fs::create_dir(&game).expect("create game dir");
+    let mut registry = InstallationRegistry::open(root.join("data")).expect("open registry");
+    let installation = registry
+        .record_provider_observations([ProviderObservation {
+            source: InstallSource::steam(),
+            product_id: "413150".to_owned(),
+            display_name: "Example Game".to_owned(),
+            path: game,
+            build_id: None,
+        }])
+        .expect("record steam install")
+        .remove(0);
+
+    let bepinex_proton = GameRuntimeInspection {
+        executable_format: Some("pe64".to_owned()),
+        architectures: vec!["x86_64".to_owned()],
+        primary_executable: Some("Game.exe".to_owned()),
+        engine: "unity-mono".to_owned(),
+        runtime: "mono".to_owned(),
+        execution_environment: "steam-proton".to_owned(),
+        detected_loaders: vec!["bepinex".to_owned(), "unity-doorstop".to_owned()],
+        evidence: Vec::new(),
+    };
+    let plan = build_launch_plan(&installation, Some(&bepinex_proton), "linux")
+        .expect("build bepinex proton plan");
+    assert!(plan.uses_proton_or_wine);
+    assert_eq!(plan.suggested_dll_override.as_deref(), Some("winhttp"));
+    assert_eq!(plan.effective_dll_override.as_deref(), Some("winhttp"));
+    assert_eq!(
+        plan.steam_launch_options_preview.as_deref(),
+        Some(r#"WINEDLLOVERRIDES="winhttp=n,b" %command%"#)
+    );
+
+    let lovely_proton = GameRuntimeInspection {
+        detected_loaders: vec!["lovely".to_owned()],
+        ..bepinex_proton.clone()
+    };
+    let lovely_plan = build_launch_plan(&installation, Some(&lovely_proton), "linux")
+        .expect("build lovely proton plan");
+    assert_eq!(
+        lovely_plan.suggested_dll_override.as_deref(),
+        Some("version")
+    );
+    assert_eq!(
+        lovely_plan.steam_launch_options_preview.as_deref(),
+        Some(r#"WINEDLLOVERRIDES="version=n,b" %command%"#)
+    );
+
+    // Native Windows host does not emit WINEDLLOVERRIDES.
+    let windows_native = GameRuntimeInspection {
+        execution_environment: "native".to_owned(),
+        ..bepinex_proton
+    };
+    let win_plan =
+        build_launch_plan(&installation, Some(&windows_native), "windows").expect("windows plan");
+    assert!(!win_plan.uses_proton_or_wine);
+    assert_eq!(win_plan.suggested_dll_override, None);
+    assert_eq!(win_plan.effective_dll_override, None);
+    assert_eq!(win_plan.steam_launch_options_preview, None);
+
+    // Explicit launch options persist atomically across reload and survive provider re-scan.
+    let custom_args = r#"WINEDLLOVERRIDES="dinput8=n,b" %command% --skip-intro"#.to_owned();
+    let updated = registry
+        .set_launch_options(
+            &installation.id,
+            InstallationLaunchOptions {
+                custom_args,
+                proton_dll_override: Some("WINHTTP.DLL".to_owned()),
+            },
+        )
+        .expect("persist launch options");
+    assert_eq!(
+        updated.launch_options.proton_dll_override.as_deref(),
+        Some("winhttp")
+    );
+
+    let merged = build_launch_plan(&updated, Some(&lovely_proton), "linux")
+        .expect("merge explicit dll override with custom WINEDLLOVERRIDES");
+    assert_eq!(merged.effective_dll_override.as_deref(), Some("winhttp"));
+    assert_eq!(
+        merged.env_vars.get("WINEDLLOVERRIDES").map(String::as_str),
+        Some("dinput8=n,b;winhttp=n,b")
+    );
+    assert_eq!(
+        merged.steam_launch_options_preview.as_deref(),
+        Some(r#"WINEDLLOVERRIDES="dinput8=n,b;winhttp=n,b" %command% --skip-intro"#)
+    );
+
+    // Invalid launch options are rejected without modifying stored state.
+    assert!(matches!(
+        registry.set_launch_options(
+            &installation.id,
+            InstallationLaunchOptions {
+                custom_args: "bad;command".to_owned(),
+                proton_dll_override: None,
+            },
+        ),
+        Err(DiscoveryError::InvalidLaunchOptions(_))
+    ));
+
+    let reloaded = InstallationRegistry::open(root.join("data")).expect("reload registry");
+    assert_eq!(reloaded.list()[0].launch_options, updated.launch_options);
+
+    fs::remove_dir_all(root).expect("remove test root");
+}
+
+#[test]
+fn steam_launch_options_preview_quotes_shell_metacharacters_and_literal_placeholder() {
+    let root = temporary_root("launch-preview-quoting");
+    let game = root.join("game");
+    fs::create_dir(&game).expect("create game dir");
+    let mut registry = InstallationRegistry::open(root.join("data")).expect("open registry");
+    let mut installation = registry
+        .add_manual(&game)
+        .expect("add manual game installation");
+
+    let cases = [
+        ("';id'", r#"";id""#),
+        ("FOO='a|id'", r#"FOO="a|id" %command%"#),
+        (r#"--name "O'Reilly""#, r#"--name "O'Reilly""#),
+        (r#""%command%""#, r#""%command%""#),
+        (
+            "FOO=bar --skip-intro --windowed",
+            "FOO=bar %command% --skip-intro --windowed",
+        ),
+        (
+            r#"FOO='a|id' '%command%' %command% ';id' --name "O'Reilly" "%command%""#,
+            r#"FOO="a|id" "%command%" %command% ";id" --name "O'Reilly" "%command%""#,
+        ),
+    ];
+
+    for (input, expected_preview) in cases {
+        installation.launch_options = InstallationLaunchOptions {
+            custom_args: input.to_owned(),
+            proton_dll_override: None,
+        };
+        let plan = build_launch_plan(&installation, None, "linux").expect("build launch plan");
+        assert_eq!(
+            plan.steam_launch_options_preview.as_deref(),
+            Some(expected_preview),
+            "unexpected preview for {input:?}"
+        );
+        let reparsed = parse_launch_args(expected_preview).expect("reparse formatted preview");
+        assert_eq!(reparsed.env_vars, plan.env_vars, "env: {input}");
+        assert_eq!(
+            reparsed.wrapper_prefix,
+            plan.wrapper_prefix,
+            "wrapper mismatch for {input}"
+        );
+        assert_eq!(reparsed.args, plan.args, "args: {input}");
+    }
 
     fs::remove_dir_all(root).expect("remove test root");
 }

@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 use super::{
     DiscoveryError, GameInstallation, IdentityEvidence, IdentityStatus, InstallSource,
-    installation_id, safe_display_name,
+    InstallationLaunchOptions, installation_id, safe_display_name,
 };
 
 const ENTRY_LIMIT: usize = 8192;
@@ -140,6 +140,7 @@ pub(super) fn candidates(root: &Path) -> Result<Vec<GameInstallation>, Discovery
                 identity_status: IdentityStatus::Unidentified,
                 identity_evidence: vec![IdentityEvidence::UserSelectedFolder],
                 identity_adapter: None,
+                launch_options: InstallationLaunchOptions::default(),
             })
         })
         .collect()

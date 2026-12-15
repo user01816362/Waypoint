@@ -15,8 +15,11 @@ mod recovery;
 mod staging;
 mod zip_validation;
 
+pub use commit::StoredPackageSummary;
 pub use config_files::{
-    ConfigFileEntry, ConfigValueKind, ParsedConfigFile, apply_cfg_ini_edits, parse_cfg_ini,
+    ALLOWED_INSTALLATION_CONFIG_DIRS, ConfigFileEntry, ConfigValueKind, ParsedConfigFile,
+    apply_cfg_ini_edits, list_directory_config_files, parse_cfg_ini,
+    write_installation_config_file,
 };
 pub use conflicts::ProfileFileConflict;
 pub use deploy::{
@@ -57,7 +60,11 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use waypoint_domain::{DomainError, PackageId, Version, validate_relative_path};
+use waypoint_domain::{
+    DomainError, PackageId, Version,
+    fs_atomic::{self, sync_directory},
+    validate_relative_path,
+};
 use zip::{ZipArchive, result::ZipError};
 
 pub const OWNERSHIP_FILE: &str = ".waypoint-package.json";
@@ -258,7 +265,7 @@ pub struct PackageStore {
 
 fn create_owned_directory(path: &Path) -> Result<(), PackageError> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => Ok(()),
+        Ok(metadata) if fs_atomic::is_non_symlink_directory(&metadata) => Ok(()),
         Ok(_) => Err(PackageError::InvalidStorePath),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             fs::create_dir_all(path)?;
@@ -270,7 +277,7 @@ fn create_owned_directory(path: &Path) -> Result<(), PackageError> {
 
 fn ensure_real_directory(path: &Path) -> Result<(), PackageError> {
     let metadata = fs::symlink_metadata(path)?;
-    if metadata.is_dir() && !metadata.file_type().is_symlink() {
+    if fs_atomic::is_non_symlink_directory(&metadata) {
         Ok(())
     } else {
         Err(PackageError::InvalidStorePath)
@@ -278,7 +285,7 @@ fn ensure_real_directory(path: &Path) -> Result<(), PackageError> {
 }
 
 fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, PackageError> {
-    let file = File::open(path)?;
+    let file = fs_atomic::open_regular_file_nofollow(path)?;
     let size = file.metadata()?.len();
     if size > limit {
         return Err(PackageError::OwnershipManifestInvalid);
@@ -292,7 +299,7 @@ fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, PackageError> {
 }
 
 fn hash_path(path: &Path, limit: u64) -> Result<(u64, String), PackageError> {
-    let file = File::open(path)?;
+    let file = fs_atomic::open_regular_file_nofollow(path)?;
     copy_and_hash(file, io::sink(), limit)
 }
 
@@ -365,16 +372,6 @@ fn validate_operation_id(operation_id: &str) -> Result<(), PackageError> {
     }
     Ok(())
 }
-
-#[cfg(unix)]
-fn sync_directory(directory: &Path) {
-    if let Ok(file) = File::open(directory) {
-        let _ = file.sync_all();
-    }
-}
-
-#[cfg(not(unix))]
-fn sync_directory(_directory: &Path) {}
 
 struct BoundedArchiveWriter<'a> {
     file: &'a mut File,

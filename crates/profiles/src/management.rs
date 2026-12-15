@@ -262,4 +262,81 @@ impl FileProfileStore {
         ensure_size(bytes.len() as u64)?;
         Ok(bytes)
     }
+
+    /// Collect package versions referenced across all stored profiles and their
+    /// retained revision histories.
+    ///
+    /// Returns `(current_refs, history_only_refs)` where `current_refs` contains
+    /// every `(PackageId, Version)` present in the latest non-deleted revision
+    /// of any profile and `history_only_refs` contains versions that appear only
+    /// in superseded revisions or deleted profiles (disjoint from `current_refs`).
+    pub fn referenced_package_versions(
+        &self,
+    ) -> Result<(PackageVersionSet, PackageVersionSet), ProfileStoreError> {
+        let mut current_refs = BTreeSet::new();
+        let mut historical_refs = BTreeSet::new();
+        let mut profile_directory_count = 0;
+
+        for entry in fs::read_dir(&self.profiles_dir)? {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            if file_type.is_symlink() {
+                return Err(ProfileStoreError::SymlinkRejected(entry.path()));
+            }
+            if !file_type.is_dir() {
+                continue;
+            }
+            profile_directory_count += 1;
+            if profile_directory_count > MAX_PROFILE_COUNT {
+                return Err(ProfileStoreError::TooManyProfiles);
+            }
+            let name = entry.file_name().into_string().map_err(|_| {
+                ProfileStoreError::CorruptStore("profile directory name is not UTF-8".into())
+            })?;
+            let id = ProfileId::new(name)?;
+            let directory = self.profile_directory(&id)?;
+
+            let mut revisions = Vec::new();
+            for rev_entry in fs::read_dir(&directory)? {
+                let rev_entry = rev_entry?;
+                if rev_entry.file_type()?.is_symlink() {
+                    return Err(ProfileStoreError::SymlinkRejected(rev_entry.path()));
+                }
+                let Some(revision) = revision_from_filename(&rev_entry.file_name())? else {
+                    continue;
+                };
+                revisions.push(revision);
+                if revisions.len() > MAX_REVISION_FILES {
+                    return Err(ProfileStoreError::CorruptStore(
+                        "too many profile revisions".into(),
+                    ));
+                }
+            }
+            let Some(&latest_revision) = revisions.iter().max() else {
+                return Err(ProfileStoreError::CorruptStore(format!(
+                    "profile directory {id} has no revisions"
+                )));
+            };
+
+            for revision in revisions {
+                let record = self.read_revision_file(&id, revision)?;
+                if let ProfileRevisionState::Present(profile) = record.state {
+                    let target_set = if revision == latest_revision {
+                        &mut current_refs
+                    } else {
+                        &mut historical_refs
+                    };
+                    for (package_id, mod_entry) in profile.mods {
+                        target_set.insert((package_id, mod_entry.version));
+                    }
+                }
+            }
+        }
+
+        let history_only_refs = historical_refs
+            .difference(&current_refs)
+            .cloned()
+            .collect();
+        Ok((current_refs, history_only_refs))
+    }
 }

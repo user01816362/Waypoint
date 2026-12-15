@@ -1,53 +1,25 @@
-#![allow(unsafe_code)]
-
 //! Narrow versioned JSON C ABI for native desktop shells.
 
-mod protocol;
-mod services;
-use protocol::messages::{
-    Command, FfiError, FolderSyncResolutionRequest, ImportResolutionRequest, Request, Response,
-};
+mod c_abi;
 mod catalog;
-mod workspace;
-
-use catalog::downloads::dispatch_catalog_package_download;
-use catalog::downloads::dispatch_catalog_refresh;
-use catalog::install_plan::apply_catalog_install_plan_to_profile;
-use catalog::install_plan::catalog_install_plan_preview;
-use catalog::install_plan::catalog_install_plan_sha256;
-use protocol::routing::dispatch_core;
-use services::onboarding::load_onboarding;
-use services::onboarding::write_atomic;
-use services::recovery::dispatch_package_recovery;
-use services::storage::catalog_cache_path;
-use services::storage::current_catalog_target;
-use services::storage::ensure_catalog_directory;
-use services::storage::freshness_name;
-use services::storage::now_unix_seconds;
-use services::storage::read_bounded_regular_file;
-use services::storage::remove_regular_file_if_present;
-use services::storage::validate_local_archive_path;
-use services::storage::write_catalog_file;
-use services::updates::current_update_platform_target;
-use services::updates::dispatch_app_update;
-use services::updates::staged_update_json;
-use workspace::local_import::dispatch_local_package_import;
-use workspace::local_import::dispatch_local_package_review;
-use workspace::profiles::folder_sync_result;
-#[cfg(test)]
-use workspace::profiles::profile_id_from_name;
-
 mod config_fields;
 mod portable;
+mod protocol;
+mod services;
 mod transfers;
+mod workspace;
+
+pub use c_abi::{
+    ByteBuffer, waypoint_core_abi_version, waypoint_core_buffer_free, waypoint_core_create,
+    waypoint_core_destroy, waypoint_core_dispatch,
+};
+pub use protocol::activity::KNOWN_ACTIVITY_CODES;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::c_void,
     fs,
     io::Write,
     path::{Path, PathBuf},
-    ptr, slice,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -60,24 +32,52 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use waypoint_application::OnboardingRecord;
 use waypoint_catalogs::{
-    CacheFreshness, CatalogFetcher, CatalogIndex, CatalogManager, CatalogOrigin, CatalogSource,
-    DEFAULT_CACHE_TTL_SECONDS, DownloadArtifact, InstalledFilter, MAX_CATALOG_BYTES,
+    CacheFreshness, CatalogFetcher, CatalogFormat, CatalogIndex, CatalogManager, CatalogOrigin,
+    CatalogSource, DEFAULT_CACHE_TTL_SECONDS, DownloadArtifact, InstalledFilter, MAX_CATALOG_BYTES,
     MAX_CATALOG_SOURCE_BYTES, MAX_SEARCH_QUERY_BYTES, PackageListing, PackageSearch,
     PlannedRelease, TargetArchitecture, TargetOperatingSystem,
 };
 use waypoint_compatibility::CompatibilityManifest;
 use waypoint_diagnostics::{DiagnosticLog, LogComponent, LogLevel, RedactionRules};
-use waypoint_discovery::{GameInstallation, InstallationRegistry};
+use waypoint_discovery::{GameInstallation, InstallationLaunchOptions, InstallationRegistry};
 use waypoint_domain::{
-    CatalogId, GameId, MAX_MOD_CONFIG_BYTES, ModEntry, PackageId, PackageSource, Profile,
-    ProfileId, ProfileTarget, Version,
+    BulkModAction, CatalogId, GameId, MAX_MOD_CONFIG_BYTES, ModEntry, PackageId, PackageSource,
+    Profile, ProfileId, ProfileTarget, Version,
 };
-use waypoint_packages::{PackageStore, StagedPackage};
+use waypoint_packages::{
+    DeploymentEngine, DeploymentFile, DeploymentJournal, DeploymentPhase, DeploymentPlan,
+    PackageStore, StagedPackage,
+};
 use waypoint_profiles::{
     FileProfileStore, FolderSyncOutcome, FolderSyncResolution, ImportResolution,
 };
 use waypoint_settings::{SettingsStore, UserSettings};
 use waypoint_updates::{AvailableUpdate, StagedUpdate, UpdateChecker};
+
+use catalog::downloads::{dispatch_catalog_package_download, dispatch_catalog_refresh};
+use catalog::install_plan::{
+    apply_catalog_install_plan_to_profile, artifact_checksum_status, catalog_install_plan_preview,
+    catalog_install_plan_sha256,
+};
+use protocol::messages::{
+    Command, FfiError, FolderSyncResolutionRequest, ImportResolutionRequest, Request, Response,
+    UnusedPackageRef,
+};
+use protocol::routing::dispatch_core;
+use services::onboarding::{load_onboarding, write_atomic};
+use services::recovery::dispatch_package_recovery;
+use services::storage::{
+    catalog_cache_path, current_catalog_target, ensure_catalog_directory, freshness_name,
+    now_unix_seconds, read_bounded_regular_file, remove_regular_file_if_present,
+    validate_local_archive_path, write_catalog_file,
+};
+use services::storage_cleanup::dispatch_storage_cleanup;
+use services::updates::{current_update_platform_target, dispatch_app_update, staged_update_json};
+use workspace::deploy::dispatch_deployment;
+use workspace::local_import::{dispatch_local_package_import, dispatch_local_package_review};
+use workspace::profiles::folder_sync_result;
+#[cfg(test)]
+use workspace::profiles::profile_id_from_name;
 
 pub const ABI_VERSION: u32 = 6;
 const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
@@ -192,6 +192,7 @@ pub struct CoreHandle {
     state: Mutex<CoreState>,
     packages: Arc<PackageStore>,
     package_imports: Mutex<()>,
+    deployments: Mutex<()>,
     refreshing_catalogs: Mutex<BTreeSet<CatalogId>>,
     active_staging: Mutex<BTreeSet<String>>,
 }
@@ -235,6 +236,7 @@ impl CoreHandle {
             state: Mutex::new(state),
             packages,
             package_imports: Mutex::new(()),
+            deployments: Mutex::new(()),
             refreshing_catalogs: Mutex::new(BTreeSet::new()),
             active_staging: Mutex::new(BTreeSet::new()),
         })
@@ -262,6 +264,14 @@ impl CoreHandle {
         // verification do not block unrelated manager commands. Serialize its
         // import transactions independently to avoid conflicting commits.
         self.package_imports
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn begin_deployment(&self) -> std::sync::MutexGuard<'_, ()> {
+        // Deployment and vanilla-restore touch game folders and rollback
+        // journals outside CoreState. Serialize them independently.
+        self.deployments
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -374,12 +384,6 @@ impl ManagerClient {
     }
 }
 
-#[repr(C)]
-pub struct ByteBuffer {
-    pub data: *mut u8,
-    pub length: usize,
-}
-
 fn record_unavailable_catalog_cache(diagnostics: &mut DiagnosticLog) {
     let _ = diagnostics.record(
         LogLevel::Warning,
@@ -388,92 +392,6 @@ fn record_unavailable_catalog_cache(diagnostics: &mut DiagnosticLog) {
         "A saved catalog index could not be loaded. Refresh the source to replace its cache.",
         Default::default(),
     );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn waypoint_core_abi_version() -> u32 {
-    ABI_VERSION
-}
-
-/// # Safety
-/// `data_directory` must point to `length` readable UTF-8 bytes for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn waypoint_core_create(
-    data_directory: *const u8,
-    length: usize,
-) -> *mut c_void {
-    if data_directory.is_null() || length == 0 || length > 32 * 1024 {
-        return ptr::null_mut();
-    }
-    let result = std::panic::catch_unwind(|| {
-        // SAFETY: pointer validity and length are part of this function's C ABI contract.
-        let bytes = unsafe { slice::from_raw_parts(data_directory, length) };
-        let path = std::str::from_utf8(bytes).ok()?;
-        let core = CoreHandle::open(PathBuf::from(path)).ok()?;
-        Some(Box::into_raw(Box::new(core)).cast())
-    });
-    result.ok().flatten().unwrap_or(ptr::null_mut())
-}
-
-/// # Safety
-/// `handle` must be a live pointer returned by `waypoint_core_create` and must
-/// not be used again after this function returns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn waypoint_core_destroy(handle: *mut c_void) {
-    if handle.is_null() {
-        return;
-    }
-    let _ = std::panic::catch_unwind(|| {
-        // SAFETY: the caller guarantees this is a live, uniquely owned handle.
-        drop(unsafe { Box::from_raw(handle.cast::<CoreHandle>()) });
-    });
-}
-
-/// # Safety
-/// `handle` must be live; `request` must point to `length` readable bytes for
-/// this call. The caller owns the returned buffer and must release it once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn waypoint_core_dispatch(
-    handle: *mut c_void,
-    request: *const u8,
-    length: usize,
-) -> ByteBuffer {
-    if handle.is_null() || request.is_null() || length == 0 || length > MAX_REQUEST_BYTES {
-        return make_buffer(error_json("invalid_request", "request buffer is invalid"));
-    }
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: pointer validity and length are part of this function's C ABI contract.
-        let bytes = unsafe { slice::from_raw_parts(request, length) };
-        dispatch_bytes(handle.cast::<CoreHandle>(), bytes)
-    }));
-    match result {
-        Ok(bytes) => make_buffer(bytes),
-        Err(_) => make_buffer(error_json(
-            "internal_error",
-            "Waypoint could not complete the request",
-        )),
-    }
-}
-
-/// # Safety
-/// `buffer` must be a buffer previously returned by `waypoint_core_dispatch`;
-/// do not free it more than once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn waypoint_core_buffer_free(buffer: ByteBuffer) {
-    if buffer.data.is_null() {
-        return;
-    }
-    let _ = std::panic::catch_unwind(|| {
-        // SAFETY: the buffer is created from a boxed slice in `make_buffer`.
-        let slice = ptr::slice_from_raw_parts_mut(buffer.data, buffer.length);
-        drop(unsafe { Box::from_raw(slice) });
-    });
-}
-
-fn dispatch_bytes(handle: *mut CoreHandle, bytes: &[u8]) -> Vec<u8> {
-    // SAFETY: the C ABI caller guarantees a live handle for this call.
-    let core = unsafe { &*handle };
-    dispatch_core(core, bytes)
 }
 
 fn encode_operation_error(request_id: String, message: String) -> Vec<u8> {
@@ -529,13 +447,6 @@ fn error_json(code: &'static str, message: &str) -> Vec<u8> {
             message: message.to_owned(),
         }),
     })
-}
-
-fn make_buffer(bytes: Vec<u8>) -> ByteBuffer {
-    let boxed = bytes.into_boxed_slice();
-    let length = boxed.len();
-    let data = Box::into_raw(boxed).cast::<u8>();
-    ByteBuffer { data, length }
 }
 
 #[cfg(test)]

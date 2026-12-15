@@ -1,11 +1,22 @@
 use super::*;
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     pub(crate) schema_version: u32,
     pub(crate) request_id: String,
     pub(crate) command: Command,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UnusedPackageRef {
+    pub(crate) package_id: PackageId,
+    pub(crate) version: Version,
 }
 
 #[derive(Deserialize)]
@@ -28,6 +39,15 @@ pub(crate) enum Command {
         installation_id: String,
     },
     InspectGameRuntime {
+        installation_id: String,
+    },
+    SetInstallationLaunchOptions {
+        installation_id: String,
+        custom_args: String,
+        #[serde(default)]
+        proton_dll_override: Option<String>,
+    },
+    GetLaunchPlan {
         installation_id: String,
     },
     RecordStandardLaunchHandoff {
@@ -152,6 +172,16 @@ pub(crate) enum Command {
         enabled: bool,
         expected_revision: u64,
     },
+    BulkProfileMods {
+        profile_id: ProfileId,
+        action: BulkModAction,
+        package_ids: Vec<PackageId>,
+        expected_revision: u64,
+        #[serde(default)]
+        cascade: bool,
+        #[serde(default)]
+        confirmed: bool,
+    },
     ReorderProfileMod {
         profile_id: ProfileId,
         package_id: PackageId,
@@ -161,6 +191,8 @@ pub(crate) enum Command {
     ListProfileConfigFiles {
         profile_id: ProfileId,
         package_id: PackageId,
+        #[serde(default = "default_true")]
+        include_installation_configs: bool,
     },
     SaveProfileConfigFile {
         profile_id: ProfileId,
@@ -171,12 +203,47 @@ pub(crate) enum Command {
         #[serde(default)]
         raw_text: Option<String>,
         expected_revision: u64,
+        #[serde(default)]
+        sync_to_installation: bool,
     },
     ResetProfileConfigFile {
         profile_id: ProfileId,
         package_id: PackageId,
         relative_path: String,
         expected_revision: u64,
+    },
+    OpenConfigFolder {
+        installation_id: String,
+    },
+    GetDeploymentStatus {
+        installation_id: String,
+    },
+    PreviewProfileDeployment {
+        profile_id: ProfileId,
+        installation_id: String,
+        expected_revision: u64,
+    },
+    DeployProfileToInstallation {
+        profile_id: ProfileId,
+        installation_id: String,
+        expected_revision: u64,
+        #[serde(default)]
+        replace_existing: bool,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    VerifyProfileDeployment {
+        installation_id: String,
+    },
+    RestoreInstallationVanilla {
+        installation_id: String,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    RecoverInstallationDeployment {
+        installation_id: String,
+        #[serde(default)]
+        confirmed: bool,
     },
     PreviewProfileModUpdates {
         profile_id: ProfileId,
@@ -269,12 +336,26 @@ pub(crate) enum Command {
         operation_id: String,
         confirmed: bool,
     },
+    ListUnusedPackages {
+        #[serde(default)]
+        include_history_retained: bool,
+    },
+    PruneUnusedPackages {
+        packages: Vec<UnusedPackageRef>,
+        #[serde(default)]
+        include_history_retained: bool,
+        #[serde(default)]
+        confirmed: bool,
+    },
     ListCatalogs,
+    ListCatalogPresets,
     AddCustomCatalog {
         id: CatalogId,
         name: String,
         index_url: String,
         confirmed: bool,
+        #[serde(default)]
+        catalog_format: Option<CatalogFormat>,
     },
     SetCatalogEnabled {
         id: CatalogId,

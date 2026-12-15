@@ -13,6 +13,10 @@ pub(super) fn package_matches(package: &PackageListing, needle: &str) -> bool {
         || contains_case_insensitive(&package.name, needle)
         || contains_case_insensitive(&package.author, needle)
         || contains_case_insensitive(&package.description, needle)
+        || package
+            .categories
+            .iter()
+            .any(|category| contains_case_insensitive(category, needle))
 }
 
 fn contains_case_insensitive(value: &str, lowered_needle: &str) -> bool {

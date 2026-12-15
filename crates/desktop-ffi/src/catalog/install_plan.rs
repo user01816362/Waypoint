@@ -1,5 +1,13 @@
 use super::*;
 
+pub(crate) fn artifact_checksum_status(artifact: &DownloadArtifact) -> &'static str {
+    if artifact.sha256.is_some() {
+        "declared"
+    } else {
+        "computed-on-download"
+    }
+}
+
 pub(crate) fn catalog_install_plan_sha256(
     plan: &[CatalogInstallArtifact],
     profile: &Profile,
@@ -47,7 +55,8 @@ pub(crate) fn catalog_install_plan_preview(
                 "artifact": {
                     "filename": item.artifact.filename,
                     "size_bytes": item.artifact.size_bytes,
-                    "sha256": item.artifact.sha256
+                    "sha256": item.artifact.sha256,
+                    "checksum_status": artifact_checksum_status(&item.artifact)
                 }
             })
         })
@@ -276,7 +285,20 @@ impl CatalogStore {
         let releases = package
             .releases
             .iter()
-            .map(|release| serde_json::to_value(release).map_err(|error| error.to_string()))
+            .map(|release| {
+                let mut value = serde_json::to_value(release).map_err(|error| error.to_string())?;
+                if let Some(artifacts) = value.get_mut("artifacts").and_then(Value::as_array_mut) {
+                    for (artifact_value, artifact) in artifacts.iter_mut().zip(&release.artifacts) {
+                        if let Some(object) = artifact_value.as_object_mut() {
+                            object.insert(
+                                "checksum_status".to_owned(),
+                                json!(artifact_checksum_status(artifact)),
+                            );
+                        }
+                    }
+                }
+                Ok(value)
+            })
             .collect::<Result<Vec<_>, String>>()?;
         let versions = package
             .releases
@@ -294,12 +316,19 @@ impl CatalogStore {
             "author": package.author,
             "description": package.description,
             "readme_url": package.readme_url,
+            "categories": package.categories,
+            "is_deprecated": package.is_deprecated,
+            "downloads": package.downloads,
+            "rating_score": package.rating_score,
+            "icon_url": package.icon_url,
+            "package_url": package.package_url,
             "releases": releases
         });
         let value = json!({
             "catalog_id": catalog_id,
             "catalog_name": source.name,
             "origin": source.origin,
+            "format": source.format,
             "freshness": self.display_freshness(catalog_id, cached.freshness(now_unix_seconds, DEFAULT_CACHE_TTL_SECONDS)),
             "package": package_value
         });
@@ -399,12 +428,7 @@ impl CatalogStore {
                     )
                 })?;
             let artifact = release
-                .artifacts
-                .iter()
-                .find(|artifact| {
-                    artifact.operating_system == operating_system
-                        && artifact.architecture == architecture
-                })
+                .select_artifact(operating_system, architecture)
                 .cloned()
                 .ok_or_else(|| {
                     format!(
@@ -413,6 +437,13 @@ impl CatalogStore {
                         planned.version.as_str()
                     )
                 })?;
+            if cached.index.format == CatalogFormat::WaypointV1 && artifact.sha256.is_none() {
+                return Err(format!(
+                    "package {} version {} is missing its declared SHA-256 checksum",
+                    planned.package_id,
+                    planned.version.as_str()
+                ));
+            }
 
             if let Some(existing) = profile.mods.get(&planned.package_id) {
                 if !matches!(&existing.source, PackageSource::Catalog { catalog_id } if catalog_id == &planned.catalog_id)

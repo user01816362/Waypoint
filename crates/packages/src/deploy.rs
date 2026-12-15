@@ -1,5 +1,5 @@
 use super::*;
-use waypoint_domain::{fs_atomic, sha256_eq};
+use waypoint_domain::sha256_eq;
 
 const DEPLOYMENT_JOURNAL_SCHEMA_VERSION: u32 = 1;
 const DEPLOYMENT_JOURNAL_FILE: &str = "journal.json";
@@ -94,8 +94,9 @@ impl DeploymentEngine {
         }
 
         let journal_path = plan.rollback_dir.join(DEPLOYMENT_JOURNAL_FILE);
+        let mut reuse_rollback = false;
         match fs::symlink_metadata(&journal_path) {
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            Ok(metadata) if !fs_atomic::is_non_symlink_regular_file(&metadata) => {
                 return Err(PackageError::InvalidStorePath);
             }
             Ok(_) => {
@@ -106,6 +107,7 @@ impl DeploymentEngine {
                 ) {
                     return Err(PackageError::AlreadyInstalled);
                 }
+                reuse_rollback = true;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
@@ -113,6 +115,10 @@ impl DeploymentEngine {
 
         validate_plan_files(plan)?;
         let created_directories = collect_missing_directories(&plan.target_root, &plan.files)?;
+
+        if reuse_rollback {
+            clear_stale_rollback_directories(&plan.rollback_dir, &plan.files)?;
+        }
 
         let mut journal = DeploymentJournal {
             schema_version: DEPLOYMENT_JOURNAL_SCHEMA_VERSION,
@@ -316,7 +322,7 @@ fn validate_plan_files(plan: &DeploymentPlan) -> Result<(), PackageError> {
         }
 
         let source_meta = fs::symlink_metadata(&file.source_path)?;
-        if source_meta.file_type().is_symlink() || !source_meta.is_file() {
+        if !fs_atomic::is_non_symlink_regular_file(&source_meta) {
             return Err(PackageError::InvalidStorePath);
         }
         let (actual_size, actual_sha256) = hash_path(&file.source_path, MAX_FILE_BYTES)?;
@@ -341,11 +347,13 @@ fn validate_target_path_safety(root: &Path, relative_path: &str) -> Result<(), P
         current.push(name);
         match fs::symlink_metadata(&current) {
             Ok(metadata) => {
-                if metadata.file_type().is_symlink() {
-                    return Err(PackageError::InvalidStorePath);
-                }
                 let is_leaf = index + 1 == components.len();
-                if (is_leaf && !metadata.is_file()) || (!is_leaf && !metadata.is_dir()) {
+                let valid = if is_leaf {
+                    fs_atomic::is_non_symlink_regular_file(&metadata)
+                } else {
+                    fs_atomic::is_non_symlink_directory(&metadata)
+                };
+                if !valid {
                     return Err(PackageError::InvalidStorePath);
                 }
             }
@@ -370,7 +378,7 @@ fn collect_missing_directories(
         for count in 1..parts.len() {
             current.push(parts[count - 1]);
             match fs::symlink_metadata(&current) {
-                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+                Ok(metadata) if fs_atomic::is_non_symlink_directory(&metadata) => {}
                 Ok(_) => return Err(PackageError::InvalidStorePath),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     missing.insert(parts[..count].join("/"));
@@ -380,6 +388,14 @@ fn collect_missing_directories(
         }
     }
     Ok(missing.into_iter().collect())
+}
+
+fn copy_and_hash_stream(
+    src: &mut File,
+    dst: &mut File,
+    max_bytes: u64,
+) -> Result<(u64, String), PackageError> {
+    copy_and_hash(src, dst, max_bytes)
 }
 
 fn apply_phases(
@@ -394,22 +410,22 @@ fn apply_phases(
         let destination = plan.target_root.join(&file.relative_path);
         match fs::symlink_metadata(&destination) {
             Ok(metadata) => {
-                if metadata.file_type().is_symlink() || !metadata.is_file() {
+                if !fs_atomic::is_non_symlink_regular_file(&metadata) {
                     return Err(PackageError::InvalidStorePath);
                 }
-                let original_bytes =
-                    fs_atomic::read_bounded_regular_file(&destination, MAX_FILE_BYTES)?;
-                let original_sha256 = sha256_hex(&original_bytes);
+                let mut original_file = fs_atomic::open_regular_file_nofollow(&destination)?;
                 let backup_relative_path = format!("vanilla/{}", file.relative_path);
                 let backup_destination = plan.rollback_dir.join(&backup_relative_path);
                 if let Some(parent) = backup_destination.parent() {
                     create_directory_tree(&plan.rollback_dir, parent)?;
                 }
-                fs_atomic::write_atomic(&backup_destination, &original_bytes)?;
+                let (original_size, original_sha256) =
+                    fs_atomic::write_atomic_with(&backup_destination, |dst| {
+                        copy_and_hash_stream(&mut original_file, dst, MAX_FILE_BYTES)
+                    })?;
                 let (verified_size, verified_sha256) =
                     hash_path(&backup_destination, MAX_FILE_BYTES)?;
-                if verified_size != original_bytes.len() as u64
-                    || !sha256_eq(&verified_sha256, &original_sha256)
+                if verified_size != original_size || !sha256_eq(&verified_sha256, &original_sha256)
                 {
                     return Err(PackageError::IntegrityMismatch);
                 }
@@ -446,13 +462,17 @@ fn apply_phases(
         if let Some(parent) = destination.parent() {
             create_directory_tree(&plan.target_root, parent)?;
         }
-        let source_bytes = fs_atomic::read_bounded_regular_file(&file.source_path, MAX_FILE_BYTES)?;
-        if source_bytes.len() as u64 != file.size_bytes
-            || !sha256_eq(&sha256_hex(&source_bytes), &file.expected_sha256)
-        {
-            return Err(PackageError::IntegrityMismatch);
-        }
-        fs_atomic::write_atomic(&destination, &source_bytes)?;
+        let mut source_file = fs_atomic::open_regular_file_nofollow(&file.source_path)?;
+        fs_atomic::write_atomic_with(&destination, |dst| -> Result<(), PackageError> {
+            let (streamed_size, streamed_sha256) =
+                copy_and_hash_stream(&mut source_file, dst, MAX_FILE_BYTES)?;
+            if streamed_size != file.size_bytes
+                || !sha256_eq(&streamed_sha256, &file.expected_sha256)
+            {
+                return Err(PackageError::IntegrityMismatch);
+            }
+            Ok(())
+        })?;
         let (written_size, written_sha256) = hash_path(&destination, MAX_FILE_BYTES)?;
         if written_size != file.size_bytes || !sha256_eq(&written_sha256, &file.expected_sha256) {
             return Err(PackageError::IntegrityMismatch);
@@ -473,17 +493,15 @@ fn rollback_journal(
 ) -> Result<RestoreOutcome, PackageError> {
     ensure_real_directory(target_root)?;
     ensure_real_directory(rollback_dir)?;
-    let mut backup_payloads = BTreeMap::<String, (DeploymentBackup, Vec<u8>)>::new();
+    let mut backup_entries = BTreeMap::<String, (DeploymentBackup, PathBuf)>::new();
     for backup in &journal.backups {
         let backup_path = safe_child(rollback_dir, &backup.backup_relative_path)?;
-        let bytes = fs_atomic::read_bounded_regular_file(&backup_path, MAX_FILE_BYTES)?;
-        if bytes.len() as u64 != backup.size_bytes
-            || !sha256_eq(&sha256_hex(&bytes), &backup.original_sha256)
-        {
+        let (size, sha256) = hash_path(&backup_path, MAX_FILE_BYTES)?;
+        if size != backup.size_bytes || !sha256_eq(&sha256, &backup.original_sha256) {
             return Err(PackageError::IntegrityMismatch);
         }
         let key = backup.relative_path.to_lowercase();
-        backup_payloads.insert(key, (backup.clone(), bytes));
+        backup_entries.insert(key, (backup.clone(), backup_path));
     }
 
     let mut removed_files = Vec::new();
@@ -493,7 +511,7 @@ fn rollback_journal(
 
     for file in &journal.deployed_files {
         let folded = file.relative_path.to_lowercase();
-        let has_backup = backup_payloads.contains_key(&folded);
+        let has_backup = backup_entries.contains_key(&folded);
         match verify_target_file(
             target_root,
             &file.relative_path,
@@ -529,7 +547,7 @@ fn rollback_journal(
         }
     }
 
-    for (folded, (backup, bytes)) in backup_payloads {
+    for (folded, (backup, backup_path)) in backup_entries {
         if skipped_backup_keys.contains(&folded) {
             continue;
         }
@@ -538,7 +556,17 @@ fn rollback_journal(
         if let Some(parent) = destination.parent() {
             create_directory_tree(target_root, parent)?;
         }
-        fs_atomic::write_atomic(&destination, &bytes)?;
+        let mut backup_file = fs_atomic::open_regular_file_nofollow(&backup_path)?;
+        fs_atomic::write_atomic_with(&destination, |dst| -> Result<(), PackageError> {
+            let (streamed_size, streamed_sha256) =
+                copy_and_hash_stream(&mut backup_file, dst, MAX_FILE_BYTES)?;
+            if streamed_size != backup.size_bytes
+                || !sha256_eq(&streamed_sha256, &backup.original_sha256)
+            {
+                return Err(PackageError::IntegrityMismatch);
+            }
+            Ok(())
+        })?;
         let (restored_size, restored_sha256) = hash_path(&destination, MAX_FILE_BYTES)?;
         if restored_size != backup.size_bytes
             || !sha256_eq(&restored_sha256, &backup.original_sha256)
@@ -565,6 +593,10 @@ fn rollback_journal(
 
     journal.phase = final_phase;
     write_journal(rollback_dir, journal)?;
+    if preserved_modified_files.is_empty() {
+        let no_preserved = BTreeSet::new();
+        let _ = remove_owned_subtree_if_present(&rollback_dir.join("vanilla"), &no_preserved, 0);
+    }
 
     Ok(RestoreOutcome {
         operation_id: journal.operation_id.clone(),
@@ -592,7 +624,7 @@ fn safe_existing_directory(
         };
         current.push(name);
         match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+            Ok(metadata) if fs_atomic::is_non_symlink_directory(&metadata) => {}
             Ok(_) => return Err(PackageError::InvalidStorePath),
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -619,7 +651,7 @@ fn verify_target_file(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(FileCheck::Missing),
         Err(error) => return Err(error.into()),
     };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) {
         return Err(PackageError::InvalidStorePath);
     }
     if metadata.len() > MAX_FILE_BYTES {
@@ -667,4 +699,63 @@ fn write_journal(rollback_dir: &Path, journal: &DeploymentJournal) -> Result<(),
     }
     fs_atomic::write_atomic(&rollback_dir.join(DEPLOYMENT_JOURNAL_FILE), &bytes)?;
     Ok(())
+}
+
+fn clear_stale_rollback_directories(
+    rollback_dir: &Path,
+    plan_files: &[DeploymentFile],
+) -> Result<(), PackageError> {
+    let no_preserved = BTreeSet::new();
+    remove_owned_subtree_if_present(&rollback_dir.join("vanilla"), &no_preserved, 0)?;
+
+    let mut preserved_sources = BTreeSet::new();
+    for file in plan_files {
+        preserved_sources.insert(fs::canonicalize(&file.source_path)?);
+    }
+    remove_owned_subtree_if_present(&rollback_dir.join("overrides"), &preserved_sources, 0)?;
+    Ok(())
+}
+
+fn remove_owned_subtree_if_present(
+    path: &Path,
+    preserved: &BTreeSet<PathBuf>,
+    depth: usize,
+) -> Result<bool, PackageError> {
+    if depth > 64 {
+        return Err(PackageError::InvalidStorePath);
+    }
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error.into()),
+    };
+    if !fs_atomic::is_non_symlink_directory(&metadata) {
+        return Err(PackageError::InvalidStorePath);
+    }
+    let mut all_removed = true;
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let child = entry.path();
+        let child_meta = fs::symlink_metadata(&child)?;
+        if fs_atomic::is_non_symlink_directory(&child_meta) {
+            if !remove_owned_subtree_if_present(&child, preserved, depth + 1)? {
+                all_removed = false;
+            }
+        } else if fs_atomic::is_non_symlink_regular_file(&child_meta) {
+            if preserved.is_empty() || !preserved.contains(&fs::canonicalize(&child)?) {
+                fs::remove_file(&child)?;
+            } else {
+                all_removed = false;
+            }
+        } else {
+            return Err(PackageError::InvalidStorePath);
+        }
+    }
+    if all_removed {
+        fs::remove_dir(path)?;
+        if let Some(parent) = path.parent() {
+            sync_directory(parent);
+        }
+    }
+    Ok(all_removed)
 }

@@ -34,6 +34,12 @@ pub(crate) fn presentation_code(detail: &str) -> &'static str {
         _ if detail.contains("version is empty or contains unsafe characters") => "invalid_version",
         _ if detail.contains("already present in the selected profile") => "package_exists",
         _ if detail.contains("manager unavailable") => "manager_busy",
+        _ if detail.starts_with("invalid launch options:")
+            || detail.starts_with("launch arguments ")
+            || detail.starts_with("launch options ") =>
+        {
+            "invalid_request"
+        }
         _ if detail.starts_with("catalog ") && detail.contains(" is disabled") => {
             "catalog_disabled"
         }
@@ -55,6 +61,7 @@ pub(crate) fn presentation_code(detail: &str) -> &'static str {
         _ if detail.starts_with("confirm ")
             || detail.starts_with("review and confirm ")
             || detail.contains("and confirm ")
+            || detail.contains("explicit confirmation")
             || detail.contains("explicit user confirmation") =>
         {
             "confirmation"

@@ -149,6 +149,7 @@ fn cached_catalog_indexes_survive_reopen_and_disable_without_being_deleted() {
             &source_snapshot,
             CatalogIndex {
                 schema_version: waypoint_catalogs::CATALOG_SCHEMA_VERSION,
+                format: CatalogFormat::WaypointV1,
                 catalog_id: catalog_id.clone(),
                 generated_at_unix_seconds: now,
                 packages: Vec::new(),
@@ -214,7 +215,9 @@ fn catalog_search_and_detail_return_nested_validated_package_listings() {
     assert_eq!(results["truncated"], false);
     assert_eq!(results["results"].as_array().unwrap().len(), 1);
     assert_eq!(results["results"][0]["catalog_name"], "Sample source");
+    assert_eq!(results["results"][0]["format"], "waypoint-v1");
     assert_eq!(results["results"][0]["package"]["author"], "Waypoint team");
+    assert_eq!(results["results"][0]["package"]["latest_version"], "1.2.3");
 
     let detail = state
         .dispatch(Command::GetCatalogPackage {
@@ -223,6 +226,7 @@ fn catalog_search_and_detail_return_nested_validated_package_listings() {
         })
         .unwrap();
     assert_eq!(detail["catalog_id"], "sample-source");
+    assert_eq!(detail["format"], "waypoint-v1");
     assert_eq!(detail["freshness"], "fresh");
     assert_eq!(detail["package"]["releases"][0]["version"], "1.2.3");
     assert_eq!(
@@ -237,6 +241,10 @@ fn catalog_search_and_detail_return_nested_validated_package_listings() {
     assert_eq!(
         detail["package"]["releases"][0]["artifacts"][0]["sha256"].as_str(),
         Some(expected_sha256.as_str())
+    );
+    assert_eq!(
+        detail["package"]["releases"][0]["artifacts"][0]["checksum_status"],
+        "declared"
     );
 
     drop(state);
@@ -275,6 +283,148 @@ fn official_included_catalog_migrates_in_place_when_url_or_name_changes() {
         "https://raw.githubusercontent.com/user01816362/Waypoint/main/support/catalog.json"
     );
     assert_eq!(sources[0]["enabled"], false);
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn catalog_presets_and_thunderstore_format_round_trip() {
+    let root = test_root("catalog-thunderstore-presets");
+    let manager = ManagerClient::open(&root).unwrap();
+
+    let presets = manager
+        .request(json!({"type": "list-catalog-presets"}))
+        .unwrap();
+    let list = presets["presets"].as_array().unwrap();
+    assert_eq!(list.len(), 12);
+    assert!(list.iter().all(|preset| {
+        preset["catalog_format"] == "thunderstore-v1" && preset["already_added"] == false
+    }));
+
+    let added = manager
+        .request(json!({
+            "type": "add-custom-catalog",
+            "id": "thunderstore-lethal-company",
+            "name": "Thunderstore: Lethal Company",
+            "index_url": "https://thunderstore.io/c/lethal-company/api/v1/package/",
+            "catalog_format": "thunderstore-v1",
+            "confirmed": true
+        }))
+        .unwrap();
+    assert_eq!(added["catalog"]["format"], "thunderstore-v1");
+
+    let presets_after = manager
+        .request(json!({"type": "list-catalog-presets"}))
+        .unwrap();
+    let lc = presets_after["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|preset| preset["id"] == "thunderstore-lethal-company")
+        .unwrap();
+    assert_eq!(lc["already_added"], true);
+
+    {
+        let mut state = manager.core.lock_state();
+        let catalog_id = CatalogId::new("thunderstore-lethal-company").unwrap();
+        let snapshot = state.catalogs.source_snapshot(&catalog_id).unwrap();
+        let package_url = "https://thunderstore.io/c/lethal-company/p/BepInEx/BepInExPack/";
+        let icon_url = "https://gcdn.thunderstore.io/live/repository/icons/bepinex.png";
+        let download_url = "https://thunderstore.io/package/download/BepInEx/BepInExPack/5.4.2100/";
+        let index = CatalogIndex {
+            schema_version: CATALOG_SCHEMA_VERSION,
+            format: CatalogFormat::ThunderstoreV1,
+            catalog_id,
+            generated_at_unix_seconds: now_unix_seconds(),
+            packages: vec![PackageListing {
+                id: PackageId::new("bepinex-bepinexpack").unwrap(),
+                name: "BepInExPack".to_owned(),
+                author: "BepInEx".to_owned(),
+                description: "Unified BepInEx pack for Thunderstore.".to_owned(),
+                readme_url: Some(package_url.to_owned()),
+                categories: vec!["BepInEx".to_owned(), "Libraries".to_owned()],
+                is_deprecated: false,
+                downloads: Some(1_250_000),
+                rating_score: Some(420),
+                icon_url: Some(icon_url.to_owned()),
+                package_url: Some(package_url.to_owned()),
+                releases: vec![PackageRelease {
+                    version: Version::new("5.4.2100").unwrap(),
+                    release_notes: String::new(),
+                    dependencies: Vec::new(),
+                    conflicts: Vec::new(),
+                    targets: vec![GameTarget {
+                        game_id: GameId::new("lethal-company").unwrap(),
+                        game_builds: Vec::new(),
+                        runtimes: Vec::new(),
+                        operating_system: TargetOperatingSystem::Any,
+                        architecture: TargetArchitecture::Any,
+                    }],
+                    artifacts: vec![DownloadArtifact {
+                        filename: "BepInEx-BepInExPack-5.4.2100.zip".to_owned(),
+                        download_url: download_url.to_owned(),
+                        size_bytes: 2_048,
+                        sha256: None,
+                        operating_system: TargetOperatingSystem::Any,
+                        architecture: TargetArchitecture::Any,
+                    }],
+                }],
+            }],
+        };
+        state
+            .catalogs
+            .commit_refresh(&snapshot, index, now_unix_seconds())
+            .unwrap();
+    }
+
+    let search = manager
+        .request(json!({
+            "type": "search-catalogs",
+            "query": "bepinex",
+            "source_id": "thunderstore-lethal-company",
+            "game_id": "lethal-company",
+            "installed_filter": "all"
+        }))
+        .unwrap();
+    let hit = &search["results"][0];
+    assert_eq!(hit["format"], "thunderstore-v1");
+    assert_eq!(
+        hit["package"]["categories"],
+        json!(["BepInEx", "Libraries"])
+    );
+    assert_eq!(hit["package"]["is_deprecated"], false);
+    assert_eq!(hit["package"]["downloads"], 1_250_000);
+    assert_eq!(hit["package"]["rating_score"], 420);
+    assert_eq!(hit["package"]["latest_version"], "5.4.2100");
+
+    let detail = manager
+        .request(json!({
+            "type": "get-catalog-package",
+            "catalog_id": "thunderstore-lethal-company",
+            "package_id": "bepinex-bepinexpack"
+        }))
+        .unwrap();
+    let artifact = &detail["package"]["releases"][0]["artifacts"][0];
+    assert!(artifact["sha256"].is_null());
+    assert_eq!(artifact["checksum_status"], "computed-on-download");
+
+    manager
+        .request(json!({"type": "create-profile", "name": "LC"}))
+        .unwrap();
+    let preview = manager
+        .request(json!({
+            "type": "preview-catalog-package-install",
+            "catalog_id": "thunderstore-lethal-company",
+            "package_id": "bepinex-bepinexpack",
+            "version": "5.4.2100",
+            "profile_id": "lc",
+            "expected_revision": 1
+        }))
+        .unwrap();
+    let planned_artifact = &preview["plan_packages"][0]["artifact"];
+    assert!(planned_artifact["sha256"].is_null());
+    assert_eq!(planned_artifact["checksum_status"], "computed-on-download");
 
     drop(manager);
     fs::remove_dir_all(root).unwrap();

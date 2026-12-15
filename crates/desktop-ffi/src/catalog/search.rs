@@ -52,16 +52,29 @@ impl CoreState {
             .iter()
             .filter_map(|hit| {
                 let source = sources.get(hit.catalog)?;
+                let latest_version =
+                    waypoint_catalogs::latest_release_versions(&hit.package.releases, 1)
+                        .ok()
+                        .and_then(|mut versions| versions.pop())
+                        .or_else(|| hit.package.releases.first().map(|r| r.version.clone()));
                 Some(json!({
                     "catalog_id": hit.catalog,
                     "catalog_name": source.name,
                     "origin": hit.origin,
+                    "format": source.format,
                     "freshness": self.catalogs.display_freshness(hit.catalog, hit.freshness),
                     "package": {
                         "id": &hit.package.id,
                         "name": &hit.package.name,
                         "author": &hit.package.author,
-                        "description": &hit.package.description
+                        "description": &hit.package.description,
+                        "categories": &hit.package.categories,
+                        "is_deprecated": hit.package.is_deprecated,
+                        "downloads": hit.package.downloads,
+                        "rating_score": hit.package.rating_score,
+                        "latest_version": latest_version,
+                        "icon_url": &hit.package.icon_url,
+                        "package_url": &hit.package.package_url
                     }
                 }))
             })

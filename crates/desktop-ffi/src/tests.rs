@@ -499,6 +499,7 @@ fn write_test_zip(path: &Path) {
 fn sample_catalog_index(catalog_id: CatalogId) -> CatalogIndex {
     CatalogIndex {
         schema_version: CATALOG_SCHEMA_VERSION,
+        format: CatalogFormat::WaypointV1,
         catalog_id,
         generated_at_unix_seconds: now_unix_seconds(),
         packages: vec![
@@ -508,6 +509,12 @@ fn sample_catalog_index(catalog_id: CatalogId) -> CatalogIndex {
                 author: "Waypoint team".to_owned(),
                 description: "A catalog package used to verify the manager contract.".to_owned(),
                 readme_url: Some("https://mods.example.org/sample-mod/readme".to_owned()),
+                categories: Vec::new(),
+                is_deprecated: false,
+                downloads: None,
+                rating_score: None,
+                icon_url: None,
+                package_url: None,
                 releases: vec![PackageRelease {
                     version: waypoint_domain::Version::new("1.2.3").unwrap(),
                     release_notes: "Initial release".to_owned(),
@@ -527,7 +534,7 @@ fn sample_catalog_index(catalog_id: CatalogId) -> CatalogIndex {
                         filename: "sample-mod.zip".to_owned(),
                         download_url: "https://downloads.example.org/sample-mod.zip".to_owned(),
                         size_bytes: 1_024,
-                        sha256: "a".repeat(64),
+                        sha256: Some("a".repeat(64)),
                         operating_system: TargetOperatingSystem::Linux,
                         architecture: TargetArchitecture::X86_64,
                     }],
@@ -539,6 +546,12 @@ fn sample_catalog_index(catalog_id: CatalogId) -> CatalogIndex {
                 author: "Waypoint team".to_owned(),
                 description: "A required library for catalog detail coverage.".to_owned(),
                 readme_url: None,
+                categories: Vec::new(),
+                is_deprecated: false,
+                downloads: None,
+                rating_score: None,
+                icon_url: None,
+                package_url: None,
                 releases: vec![PackageRelease {
                     version: waypoint_domain::Version::new("1.0.0").unwrap(),
                     release_notes: "Initial release".to_owned(),
@@ -555,7 +568,7 @@ fn sample_catalog_index(catalog_id: CatalogId) -> CatalogIndex {
                         filename: "base-library.zip".to_owned(),
                         download_url: "https://downloads.example.org/base-library.zip".to_owned(),
                         size_bytes: 1_024,
-                        sha256: "b".repeat(64),
+                        sha256: Some("b".repeat(64)),
                         operating_system: TargetOperatingSystem::Linux,
                         architecture: TargetArchitecture::X86_64,
                     }],
@@ -745,6 +758,14 @@ fn presentation_code_maps_all_manager_error_patterns_consistently() {
         presentation_code("package operation is still in progress"),
         "package_error"
     );
+    assert_eq!(
+        presentation_code("removing profile mods requires explicit confirmation"),
+        "confirmation"
+    );
+    assert_eq!(
+        presentation_code("invalid launch options: unsupported shell character ';'"),
+        "invalid_request"
+    );
 }
 
 #[test]
@@ -773,7 +794,7 @@ fn updating_enabled_catalog_mod_with_new_dependency_reorders_profile_cleanly() {
         filename: format!("{name}.zip"),
         download_url: format!("https://downloads.example.org/{name}.zip"),
         size_bytes: 128,
-        sha256: "a".repeat(64),
+        sha256: Some("a".repeat(64)),
         operating_system: TargetOperatingSystem::Linux,
         architecture: TargetArchitecture::X86_64,
     };
@@ -806,6 +827,7 @@ fn updating_enabled_catalog_mod_with_new_dependency_reorders_profile_cleanly() {
 }
 
 #[test]
+#[allow(unsafe_code)]
 fn c_abi_handle_creates_dispatches_overview_and_frees_cleanly() {
     let root = test_root("c-abi-basic");
     let path_string = root.to_string_lossy().into_owned();
@@ -821,7 +843,7 @@ fn c_abi_handle_creates_dispatches_overview_and_frees_cleanly() {
     let buffer = unsafe { waypoint_core_dispatch(handle, request.as_ptr(), request.len()) };
     assert!(!buffer.data.is_null());
     assert!(buffer.length > 0);
-    let response_bytes = unsafe { slice::from_raw_parts(buffer.data, buffer.length) };
+    let response_bytes = unsafe { std::slice::from_raw_parts(buffer.data, buffer.length) };
     let response: Value = serde_json::from_slice(response_bytes).unwrap();
     assert_eq!(response["schema_version"], ABI_VERSION);
     assert_eq!(response["request_id"], "cabi-1");
@@ -1411,6 +1433,932 @@ fn cfg_file_overrides_and_json_mod_config_remain_isolated() {
         let (profile, _) = state.profiles.get(&pid).unwrap();
         assert!(!profile.mod_config.contains_key(&pkg));
     }
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn known_activity_codes_are_unique_sorted_and_valid() {
+    assert!(!KNOWN_ACTIVITY_CODES.is_empty());
+    let mut seen = BTreeSet::new();
+    for code in KNOWN_ACTIVITY_CODES {
+        assert_ne!(*code, "activity_cleared");
+        assert!(
+            !code.is_empty()
+                && code.bytes().all(|byte| {
+                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
+                }),
+            "invalid activity code {code}"
+        );
+        assert!(seen.insert(*code), "duplicate activity code {code}");
+    }
+    let sorted: Vec<&str> = seen.into_iter().collect();
+    assert_eq!(KNOWN_ACTIVITY_CODES, sorted.as_slice());
+}
+
+#[test]
+fn bulk_profile_mods_applies_enable_disable_and_remove_atomically() {
+    let root = test_root("ffi-bulk-profile-mods");
+    fs::create_dir_all(&root).unwrap();
+    let manager = ManagerClient::open(root.join("app-data"))
+        .unwrap()
+        .localized(|code| code.to_owned());
+
+    manager
+        .request(json!({"type": "create-profile", "name": "Bulk"}))
+        .unwrap();
+    let base_zip = root.join("dep-base.zip");
+    write_custom_zip(&base_zip, &[("plugins/base.dll", b"base")]);
+    let mod_one_zip = root.join("mod-one.zip");
+    write_custom_zip(&mod_one_zip, &[("plugins/one.dll", b"one")]);
+    let mod_two_zip = root.join("mod-two.zip");
+    write_custom_zip(&mod_two_zip, &[("plugins/two.dll", b"two")]);
+
+    let mut rev = 1;
+    rev = import_local_zip(&manager, "bulk", rev, &base_zip, "dep-base", "1.0.0");
+    rev = import_local_zip(&manager, "bulk", rev, &mod_one_zip, "mod-one", "1.0.0");
+    rev = import_local_zip(&manager, "bulk", rev, &mod_two_zip, "mod-two", "1.0.0");
+
+    {
+        let state = manager.core.lock_state();
+        let pid = ProfileId::new("bulk").unwrap();
+        let (mut profile, _) = state.profiles.get(&pid).unwrap();
+        profile
+            .mods
+            .get_mut(&PackageId::new("mod-one").unwrap())
+            .unwrap()
+            .dependencies
+            .push(PackageId::new("dep-base").unwrap());
+        rev = state.profiles.save(profile, rev).unwrap();
+    }
+
+    let partial = manager
+        .request(json!({
+            "type": "bulk-profile-mods",
+            "profile_id": "bulk",
+            "action": "enable",
+            "package_ids": ["mod-one", "mod-two"],
+            "expected_revision": rev,
+            "cascade": false
+        }))
+        .unwrap();
+    assert_eq!(partial["revision"], rev + 1);
+    rev += 1;
+    assert_eq!(partial["changed_packages"], json!(["mod-two"]));
+    assert_eq!(partial["affected_dependencies"], json!([]));
+    assert_eq!(partial["skipped"]["mod-one"], "dependency-disabled");
+
+    let cascaded = manager
+        .request(json!({
+            "type": "bulk-profile-mods",
+            "profile_id": "bulk",
+            "action": "enable",
+            "package_ids": ["mod-one"],
+            "expected_revision": rev,
+            "cascade": true
+        }))
+        .unwrap();
+    assert_eq!(cascaded["revision"], rev + 1);
+    rev += 1;
+    assert_eq!(cascaded["changed_packages"], json!(["dep-base", "mod-one"]));
+    assert_eq!(cascaded["affected_dependencies"], json!(["dep-base"]));
+
+    let disabled = manager
+        .request(json!({
+            "type": "bulk-profile-mods",
+            "profile_id": "bulk",
+            "action": "disable",
+            "package_ids": ["dep-base"],
+            "expected_revision": rev,
+            "cascade": true
+        }))
+        .unwrap();
+    assert_eq!(disabled["revision"], rev + 1);
+    rev += 1;
+    assert_eq!(disabled["changed_packages"], json!(["mod-one", "dep-base"]));
+    assert_eq!(disabled["affected_dependencies"], json!(["mod-one"]));
+    assert_eq!(disabled["load_order"], json!(["mod-two"]));
+
+    let unconfirmed_remove = manager
+        .request(json!({
+            "type": "bulk-profile-mods",
+            "profile_id": "bulk",
+            "action": "remove",
+            "package_ids": ["mod-two"],
+            "expected_revision": rev,
+            "confirmed": false
+        }))
+        .unwrap_err();
+    assert_eq!(unconfirmed_remove, "confirmation");
+
+    let blocked_remove = manager
+        .request(json!({
+            "type": "bulk-profile-mods",
+            "profile_id": "bulk",
+            "action": "remove",
+            "package_ids": ["dep-base"],
+            "expected_revision": rev,
+            "cascade": false,
+            "confirmed": true
+        }))
+        .unwrap();
+    assert_eq!(blocked_remove["revision"], rev);
+    assert_eq!(blocked_remove["changed_packages"], json!([]));
+    assert_eq!(
+        blocked_remove["skipped"]["dep-base"],
+        "required-by-dependent"
+    );
+
+    let removed = manager
+        .request(json!({
+            "type": "bulk-profile-mods",
+            "profile_id": "bulk",
+            "action": "remove",
+            "package_ids": ["dep-base", "mod-two"],
+            "expected_revision": rev,
+            "cascade": true,
+            "confirmed": true
+        }))
+        .unwrap();
+    assert_eq!(removed["revision"], rev + 1);
+    assert_eq!(removed["affected_dependencies"], json!(["mod-one"]));
+    assert_eq!(removed["load_order"], json!([]));
+
+    let activity = manager
+        .request(json!({"type": "list-recent-activity", "limit": 10}))
+        .unwrap();
+    let codes: Vec<&str> = activity
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|event| event["code"].as_str())
+        .collect();
+    assert!(codes.contains(&"profile_mods_bulk_enabled"));
+    assert!(codes.contains(&"profile_mods_bulk_disabled"));
+    assert!(codes.contains(&"profile_mods_bulk_removed"));
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn deployment_preview_apply_verify_override_and_vanilla_restore_round_trip() {
+    let root = test_root("ffi-deployment-lifecycle");
+    let game_dir = root.join("GameFolder");
+    fs::create_dir_all(game_dir.join("BepInEx/config")).unwrap();
+    fs::create_dir_all(game_dir.join("saves")).unwrap();
+    let vanilla_cfg = "[General]\n# Setting type: Boolean\nEnabled = true\n";
+    fs::write(game_dir.join("BepInEx/config/demo.cfg"), vanilla_cfg).unwrap();
+    fs::write(game_dir.join("saves/slot1.sav"), b"player-save").unwrap();
+
+    let manager = ManagerClient::open(root.join("app-data"))
+        .unwrap()
+        .localized(|code| code.to_owned());
+    let installation = manager
+        .request(json!({
+            "type": "add-game-installation",
+            "path": game_dir.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_id = installation["id"].as_str().unwrap().to_owned();
+    manager
+        .request(json!({
+            "type": "select-game-installation",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+
+    let profiles = manager.request(json!({"type": "open-mods"})).unwrap();
+    let profile_id = profiles[0]["id"].as_str().unwrap().to_owned();
+
+    let mod_zip = root.join("deploy-mod.zip");
+    write_custom_zip(
+        &mod_zip,
+        &[
+            ("plugins/sample.dll", b"mod-payload"),
+            ("BepInEx/config/demo.cfg", vanilla_cfg.as_bytes()),
+        ],
+    );
+    let mut rev = import_local_zip(&manager, &profile_id, 1, &mod_zip, "deploy-mod", "1.0.0");
+    let enabled = manager
+        .request(json!({
+            "type": "set-profile-mod-enabled",
+            "profile_id": profile_id,
+            "package_id": "deploy-mod",
+            "enabled": true,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    rev = enabled["revision"].as_u64().unwrap();
+
+    let saved_cfg = manager
+        .request(json!({
+            "type": "save-profile-config-file",
+            "profile_id": profile_id,
+            "package_id": "deploy-mod",
+            "relative_path": "BepInEx/config/demo.cfg",
+            "edits": {"General::Enabled": "false"},
+            "expected_revision": rev
+        }))
+        .unwrap();
+    rev = saved_cfg["revision"].as_u64().unwrap();
+
+    let initial_status = manager
+        .request(json!({
+            "type": "get-deployment-status",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+    assert_eq!(initial_status["has_deployment"], false);
+    assert_eq!(initial_status["game_files_modified"], false);
+
+    let preview = manager
+        .request(json!({
+            "type": "preview-profile-deployment",
+            "profile_id": profile_id,
+            "installation_id": installation_id,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    assert_eq!(preview["file_count"], 2);
+    assert_eq!(preview["backup_count"], 1);
+    assert_eq!(preview["config_override_count"], 1);
+    assert_eq!(preview["files_truncated"], false);
+
+    let unconfirmed_deploy = manager
+        .request(json!({
+            "type": "deploy-profile-to-installation",
+            "profile_id": profile_id,
+            "installation_id": installation_id,
+            "expected_revision": rev,
+            "confirmed": false
+        }))
+        .unwrap_err();
+    assert_eq!(unconfirmed_deploy, "confirmation");
+
+    let deployed = manager
+        .request(json!({
+            "type": "deploy-profile-to-installation",
+            "profile_id": profile_id,
+            "installation_id": installation_id,
+            "expected_revision": rev,
+            "confirmed": true
+        }))
+        .unwrap();
+    assert_eq!(deployed["phase"], "committed");
+    assert_eq!(deployed["deployed_file_count"], 2);
+    assert_eq!(deployed["backup_count"], 1);
+    assert_eq!(deployed["config_override_count"], 1);
+    assert_eq!(deployed["game_files_modified"], true);
+    assert_eq!(
+        fs::read(game_dir.join("plugins/sample.dll")).unwrap(),
+        b"mod-payload"
+    );
+    assert!(
+        fs::read_to_string(game_dir.join("BepInEx/config/demo.cfg"))
+            .unwrap()
+            .contains("Enabled = false")
+    );
+    assert_eq!(
+        fs::read(game_dir.join("saves/slot1.sav")).unwrap(),
+        b"player-save"
+    );
+
+    let active_status = manager
+        .request(json!({
+            "type": "get-deployment-status",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+    assert_eq!(active_status["has_deployment"], true);
+    assert_eq!(active_status["profile_id"], profile_id);
+    assert_eq!(active_status["phase"], "committed");
+    assert_eq!(active_status["deployed_file_count"], 2);
+    assert_eq!(active_status["backup_count"], 1);
+    assert_eq!(active_status["game_files_modified"], true);
+
+    let verified = manager
+        .request(json!({
+            "type": "verify-profile-deployment",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+    assert_eq!(verified["has_deployment"], true);
+    assert_eq!(verified["intact"], true);
+    assert_eq!(verified["missing_files"], json!([]));
+    assert_eq!(verified["modified_files"], json!([]));
+    assert_eq!(verified["missing_backups"], json!([]));
+
+    let unconfirmed_restore = manager
+        .request(json!({
+            "type": "restore-installation-vanilla",
+            "installation_id": installation_id,
+            "confirmed": false
+        }))
+        .unwrap_err();
+    assert_eq!(unconfirmed_restore, "confirmation");
+
+    let restored = manager
+        .request(json!({
+            "type": "restore-installation-vanilla",
+            "installation_id": installation_id,
+            "confirmed": true
+        }))
+        .unwrap();
+    assert_eq!(restored["removed_files"], json!(["plugins/sample.dll"]));
+    assert_eq!(
+        restored["restored_backups"],
+        json!(["BepInEx/config/demo.cfg"])
+    );
+    assert_eq!(restored["preserved_modified_files"], json!([]));
+    assert_eq!(restored["game_files_modified"], false);
+    assert!(!game_dir.join("plugins/sample.dll").exists());
+    assert_eq!(
+        fs::read_to_string(game_dir.join("BepInEx/config/demo.cfg")).unwrap(),
+        vanilla_cfg
+    );
+
+    let final_status = manager
+        .request(json!({
+            "type": "get-deployment-status",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+    assert_eq!(final_status["has_deployment"], false);
+    assert_eq!(final_status["phase"], "restored");
+    assert_eq!(final_status["game_files_modified"], false);
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn live_installation_config_discovery_sync_and_open_config_folder() {
+    let root = test_root("ffi-live-cfg-sync");
+    let game_dir = root.join("RuntimeCfgGame");
+    fs::create_dir_all(game_dir.join("BepInEx/config")).unwrap();
+    let runtime_cfg = "[Runtime]\n# Setting type: Integer\nScale = 2\n";
+    fs::write(game_dir.join("BepInEx/config/runtime.cfg"), runtime_cfg).unwrap();
+
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    let installation = manager
+        .request(json!({
+            "type": "add-game-installation",
+            "path": game_dir.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_id = installation["id"].as_str().unwrap().to_owned();
+    manager
+        .request(json!({
+            "type": "select-game-installation",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+
+    let opened = manager
+        .request(json!({
+            "type": "open-config-folder",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+    assert_eq!(opened["relative_path"], "BepInEx/config");
+    assert_eq!(opened["exists"], true);
+
+    let profiles = manager.request(json!({"type": "open-mods"})).unwrap();
+    let profile_id = profiles[0]["id"].as_str().unwrap().to_owned();
+    let mod_zip = root.join("plain-mod.zip");
+    write_custom_zip(&mod_zip, &[("plugins/plain.dll", b"plain")]);
+    let rev = import_local_zip(&manager, &profile_id, 1, &mod_zip, "plain-mod", "1.0.0");
+
+    let listed = manager
+        .request(json!({
+            "type": "list-profile-config-files",
+            "profile_id": profile_id,
+            "package_id": "plain-mod"
+        }))
+        .unwrap();
+    assert_eq!(listed["config_folders"].as_array().unwrap().len(), 3);
+    assert_eq!(listed["files"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        listed["files"][0]["relative_path"],
+        "BepInEx/config/runtime.cfg"
+    );
+    assert_eq!(listed["files"][0]["config_source"], "installation");
+    assert_eq!(listed["files"][0]["has_override"], false);
+    assert_eq!(listed["files"][0]["synced_with_installation"], true);
+
+    let package_only = manager
+        .request(json!({
+            "type": "list-profile-config-files",
+            "profile_id": profile_id,
+            "package_id": "plain-mod",
+            "include_installation_configs": false
+        }))
+        .unwrap();
+    assert_eq!(package_only["files"].as_array().unwrap().len(), 0);
+
+    let saved = manager
+        .request(json!({
+            "type": "save-profile-config-file",
+            "profile_id": profile_id,
+            "package_id": "plain-mod",
+            "relative_path": "BepInEx/config/runtime.cfg",
+            "edits": {"Runtime::Scale": "5"},
+            "expected_revision": rev,
+            "sync_to_installation": true
+        }))
+        .unwrap();
+    assert_eq!(saved["synced_to_installation"], true);
+    assert_eq!(saved["file"]["has_override"], true);
+    assert_eq!(saved["file"]["config_source"], "installation");
+    assert_eq!(saved["file"]["synced_with_installation"], true);
+    assert!(
+        fs::read_to_string(game_dir.join("BepInEx/config/runtime.cfg"))
+            .unwrap()
+            .contains("Scale = 5")
+    );
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn storage_cleanup_lists_and_prunes_unreferenced_packages() {
+    let root = test_root("ffi-storage-cleanup");
+    fs::create_dir_all(&root).unwrap();
+    let manager = ManagerClient::open(root.join("app-data"))
+        .unwrap()
+        .localized(|code| code.to_owned());
+
+    manager
+        .request(json!({"type": "create-profile", "name": "Storage"}))
+        .unwrap();
+    let keep_zip = root.join("keep-mod.zip");
+    write_custom_zip(&keep_zip, &[("plugins/keep.dll", b"keep-data")]);
+    let drop_zip = root.join("drop-mod.zip");
+    write_custom_zip(&drop_zip, &[("plugins/drop.dll", b"drop-data-bytes")]);
+
+    let mut rev = 1;
+    rev = import_local_zip(&manager, "storage", rev, &keep_zip, "keep-mod", "1.0.0");
+    rev = import_local_zip(&manager, "storage", rev, &drop_zip, "drop-mod", "1.0.0");
+    manager
+        .request(json!({
+            "type": "remove-profile-mod",
+            "profile_id": "storage",
+            "package_id": "drop-mod",
+            "expected_revision": rev,
+            "confirmed": true
+        }))
+        .unwrap();
+
+    let strict_unused = manager
+        .request(json!({
+            "type": "list-unused-packages",
+            "include_history_retained": false
+        }))
+        .unwrap();
+    assert_eq!(strict_unused["total_stored_count"], 2);
+    assert_eq!(strict_unused["packages"], json!([]));
+
+    let history_unused = manager
+        .request(json!({
+            "type": "list-unused-packages",
+            "include_history_retained": true
+        }))
+        .unwrap();
+    let candidates = history_unused["packages"].as_array().unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0]["package_id"], "drop-mod");
+    assert_eq!(candidates[0]["retained_for_history"], true);
+    assert!(history_unused["total_reclaimable_bytes"].as_u64().unwrap() > 0);
+
+    let unconfirmed = manager
+        .request(json!({
+            "type": "prune-unused-packages",
+            "packages": [{"package_id": "drop-mod", "version": "1.0.0"}],
+            "include_history_retained": true,
+            "confirmed": false
+        }))
+        .unwrap_err();
+    assert_eq!(unconfirmed, "confirmation");
+
+    let pruned = manager
+        .request(json!({
+            "type": "prune-unused-packages",
+            "packages": [
+                {"package_id": "keep-mod", "version": "1.0.0"},
+                {"package_id": "drop-mod", "version": "1.0.0"}
+            ],
+            "include_history_retained": true,
+            "confirmed": true
+        }))
+        .unwrap();
+    assert_eq!(pruned["removed"].as_array().unwrap().len(), 1);
+    assert_eq!(pruned["removed"][0]["package_id"], "drop-mod");
+    assert_eq!(pruned["skipped_referenced"].as_array().unwrap().len(), 1);
+    assert_eq!(pruned["skipped_referenced"][0]["package_id"], "keep-mod");
+    assert_eq!(pruned["skipped_modified"], json!([]));
+    assert_eq!(pruned["pending_recovery"], json!([]));
+    assert!(pruned["reclaimed_bytes"].as_u64().unwrap() > 0);
+
+    let after = manager
+        .request(json!({
+            "type": "list-unused-packages",
+            "include_history_retained": true
+        }))
+        .unwrap();
+    assert_eq!(after["total_stored_count"], 1);
+    assert_eq!(after["packages"], json!([]));
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn launch_options_and_launch_plan_round_trip() {
+    let root = test_root("ffi-launch-plan");
+    let game_dir = root.join("ProtonGame");
+    fs::create_dir_all(game_dir.join("BepInEx/core")).unwrap();
+    let mut pe64 = vec![0_u8; 0x100];
+    pe64[0] = b'M';
+    pe64[1] = b'Z';
+    pe64[60..64].copy_from_slice(&0x80_u32.to_le_bytes());
+    pe64[0x80..0x84].copy_from_slice(b"PE\0\0");
+    pe64[0x84..0x86].copy_from_slice(&0x8664_u16.to_le_bytes());
+    pe64[0x94..0x96].copy_from_slice(&2_u16.to_le_bytes());
+    pe64[0x96..0x98].copy_from_slice(&0x0002_u16.to_le_bytes());
+    pe64[0x98..0x9a].copy_from_slice(&0x020b_u16.to_le_bytes());
+    fs::write(game_dir.join("ProtonGame.exe"), pe64).unwrap();
+    fs::write(game_dir.join("doorstop_config.ini"), b"[General]\n").unwrap();
+
+    let manager = ManagerClient::open(root.join("app-data"))
+        .unwrap()
+        .localized(|code| code.to_owned());
+    let installation = manager
+        .request(json!({
+            "type": "add-game-installation",
+            "path": game_dir.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_id = installation["id"].as_str().unwrap().to_owned();
+    assert_eq!(installation["launch_options"]["custom_args"], "");
+    assert!(installation["launch_options"]["proton_dll_override"].is_null());
+
+    let invalid = manager
+        .request(json!({
+            "type": "set-installation-launch-options",
+            "installation_id": installation_id,
+            "custom_args": "; echo nope"
+        }))
+        .unwrap_err();
+    assert_eq!(invalid, "invalid_request");
+
+    let saved = manager
+        .request(json!({
+            "type": "set-installation-launch-options",
+            "installation_id": installation_id,
+            "custom_args": "FOO=bar gamemoderun %command% --windowed",
+            "proton_dll_override": "winhttp.dll"
+        }))
+        .unwrap();
+    assert_eq!(
+        saved["launch_options"]["custom_args"],
+        "FOO=bar gamemoderun %command% --windowed"
+    );
+    assert_eq!(saved["launch_options"]["proton_dll_override"], "winhttp");
+    assert_eq!(saved["launch_plan"]["parsed_env"]["FOO"], "bar");
+    assert_eq!(
+        saved["launch_plan"]["parsed_prefix"],
+        json!(["gamemoderun"])
+    );
+    assert_eq!(saved["launch_plan"]["parsed_args"], json!(["--windowed"]));
+    assert_eq!(saved["launch_plan"]["modded_launch_available"], false);
+
+    let plan = manager
+        .request(json!({
+            "type": "get-launch-plan",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+    assert_eq!(plan["installation_id"], installation_id);
+    assert_eq!(plan["parsed_env"]["FOO"], "bar");
+    assert_eq!(plan["parsed_prefix"], json!(["gamemoderun"]));
+    assert_eq!(plan["parsed_args"], json!(["--windowed"]));
+    assert!(
+        plan["steam_launch_options_preview"]
+            .as_str()
+            .unwrap()
+            .contains("--windowed")
+    );
+    if cfg!(target_os = "windows") {
+        assert_eq!(plan["proton_detected"], false);
+        assert!(plan["suggested_dll_override"].is_null());
+    } else {
+        assert_eq!(plan["proton_detected"], true);
+        assert_eq!(plan["suggested_dll_override"], "winhttp");
+        assert_eq!(plan["parsed_env"]["WINEDLLOVERRIDES"], "winhttp=n,b");
+    }
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn deploy_replace_existing_fails_closed_on_modified_files_and_detects_override_conflicts() {
+    let root = test_root("ffi-deploy-replace-conflict");
+    let game_dir = root.join("GameFolder");
+    fs::create_dir_all(game_dir.join("BepInEx/config")).unwrap();
+    let vanilla_cfg = "[General]\n# Setting type: Boolean\nEnabled = true\n";
+    fs::write(game_dir.join("BepInEx/config/shared.cfg"), vanilla_cfg).unwrap();
+
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    let installation = manager
+        .request(json!({
+            "type": "add-game-installation",
+            "path": game_dir.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_id = installation["id"].as_str().unwrap().to_owned();
+    manager
+        .request(json!({
+            "type": "select-game-installation",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+
+    let profiles = manager.request(json!({"type": "open-mods"})).unwrap();
+    let profile_id = profiles[0]["id"].as_str().unwrap().to_owned();
+
+    let mod_a_zip = root.join("mod-a.zip");
+    write_custom_zip(
+        &mod_a_zip,
+        &[
+            ("plugins/a.dll", b"payload-a"),
+            ("BepInEx/config/shared.cfg", vanilla_cfg.as_bytes()),
+        ],
+    );
+    let mod_b_zip = root.join("mod-b.zip");
+    write_custom_zip(&mod_b_zip, &[("plugins/b.dll", b"payload-b")]);
+
+    let mut rev = import_local_zip(&manager, &profile_id, 1, &mod_a_zip, "mod-a", "1.0.0");
+    rev = import_local_zip(&manager, &profile_id, rev, &mod_b_zip, "mod-b", "1.0.0");
+    for package_id in ["mod-a", "mod-b"] {
+        let enabled = manager
+            .request(json!({
+                "type": "set-profile-mod-enabled",
+                "profile_id": profile_id,
+                "package_id": package_id,
+                "enabled": true,
+                "expected_revision": rev
+            }))
+            .unwrap();
+        rev = enabled["revision"].as_u64().unwrap();
+    }
+
+    let saved = manager
+        .request(json!({
+            "type": "save-profile-config-file",
+            "profile_id": profile_id,
+            "package_id": "mod-b",
+            "relative_path": "BepInEx/config/shared.cfg",
+            "edits": {"General::Enabled": "false"},
+            "expected_revision": rev,
+            "sync_to_installation": false
+        }))
+        .unwrap();
+    rev = saved["revision"].as_u64().unwrap();
+
+    let preview = manager
+        .request(json!({
+            "type": "preview-profile-deployment",
+            "profile_id": profile_id,
+            "installation_id": installation_id,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    assert_eq!(preview["conflict_count"], 1);
+    let cfg_entry = preview["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["relative_path"] == "BepInEx/config/shared.cfg")
+        .unwrap();
+    assert_eq!(cfg_entry["is_config_override"], true);
+    assert_eq!(cfg_entry["source_package_id"], "mod-b");
+    assert_eq!(cfg_entry["has_conflict"], true);
+
+    manager
+        .request(json!({
+            "type": "deploy-profile-to-installation",
+            "profile_id": profile_id,
+            "installation_id": installation_id,
+            "expected_revision": rev,
+            "confirmed": true
+        }))
+        .unwrap();
+
+    // User modifies one deployed file; replace_existing must fail closed without
+    // tearing down unmodified files or transitioning the journal out of committed.
+    fs::write(game_dir.join("plugins/a.dll"), b"user-edited").unwrap();
+    let replace_err = manager
+        .request(json!({
+            "type": "deploy-profile-to-installation",
+            "profile_id": profile_id,
+            "installation_id": installation_id,
+            "expected_revision": rev,
+            "replace_existing": true,
+            "confirmed": true
+        }))
+        .unwrap_err();
+    assert!(replace_err.contains("plugins/a.dll"));
+    assert!(game_dir.join("plugins/b.dll").is_file());
+
+    let status = manager
+        .request(json!({
+            "type": "get-deployment-status",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+    assert_eq!(status["has_deployment"], true);
+    assert_eq!(status["phase"], "committed");
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn config_sync_failure_preserves_revision_and_orphaned_override_resets_cleanly() {
+    let root = test_root("ffi-cfg-sync-orphan");
+    let game_dir = root.join("GameFolder");
+    fs::create_dir_all(game_dir.join("BepInEx/config/pkg.cfg")).unwrap();
+    let pkg_cfg = "[General]\n# Setting type: Boolean\nEnabled = true\n";
+    let orphan_cfg = "[General]\n# Setting type: Boolean\nFlag = true\n";
+    fs::write(game_dir.join("BepInEx/config/orphan.cfg"), orphan_cfg).unwrap();
+
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    let installation = manager
+        .request(json!({
+            "type": "add-game-installation",
+            "path": game_dir.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_id = installation["id"].as_str().unwrap().to_owned();
+    manager
+        .request(json!({
+            "type": "select-game-installation",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+
+    let profiles = manager.request(json!({"type": "open-mods"})).unwrap();
+    let profile_id = profiles[0]["id"].as_str().unwrap().to_owned();
+
+    let mod_zip = root.join("cfg-sync-mod.zip");
+    write_custom_zip(&mod_zip, &[("BepInEx/config/pkg.cfg", pkg_cfg.as_bytes())]);
+    let rev = import_local_zip(&manager, &profile_id, 1, &mod_zip, "cfg-sync-mod", "1.0.0");
+
+    // Installation sync fails because destination path is a directory; profile
+    // revision must remain unchanged.
+    assert!(
+        manager
+            .request(json!({
+                "type": "save-profile-config-file",
+                "profile_id": profile_id,
+                "package_id": "cfg-sync-mod",
+                "relative_path": "BepInEx/config/pkg.cfg",
+                "edits": {"General::Enabled": "false"},
+                "expected_revision": rev,
+                "sync_to_installation": true
+            }))
+            .is_err()
+    );
+    let mods_after_fail = manager
+        .request(json!({
+            "type": "list-profile-mods",
+            "profile_id": profile_id
+        }))
+        .unwrap();
+    assert_eq!(mods_after_fail["revision"], rev);
+
+    // Save an override for an installation-only config file, then remove that
+    // file from the game folder and reset the orphaned override cleanly.
+    let saved_orphan = manager
+        .request(json!({
+            "type": "save-profile-config-file",
+            "profile_id": profile_id,
+            "package_id": "cfg-sync-mod",
+            "relative_path": "BepInEx/config/orphan.cfg",
+            "edits": {"General::Flag": "false"},
+            "expected_revision": rev,
+            "sync_to_installation": false
+        }))
+        .unwrap();
+    let rev = saved_orphan["revision"].as_u64().unwrap();
+    fs::remove_file(game_dir.join("BepInEx/config/orphan.cfg")).unwrap();
+
+    let reset_orphan = manager
+        .request(json!({
+            "type": "reset-profile-config-file",
+            "profile_id": profile_id,
+            "package_id": "cfg-sync-mod",
+            "relative_path": "BepInEx/config/orphan.cfg",
+            "expected_revision": rev
+        }))
+        .unwrap();
+    assert_eq!(reset_orphan["revision"], rev + 1);
+    assert!(reset_orphan["file"].is_null());
+
+    assert!(
+        manager
+            .request(json!({
+                "type": "reset-profile-config-file",
+                "profile_id": profile_id,
+                "package_id": "cfg-sync-mod",
+                "relative_path": "BepInEx/config/orphan.cfg",
+                "expected_revision": rev + 1
+            }))
+            .is_err()
+    );
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn prune_unused_packages_completes_batch_when_one_package_is_missing_or_tampered() {
+    let root = test_root("ffi-prune-partial");
+    fs::create_dir_all(&root).unwrap();
+    let data_root = root.join("app-data");
+    let manager = ManagerClient::open(&data_root).unwrap();
+
+    manager
+        .request(json!({"type": "create-profile", "name": "Cleanup"}))
+        .unwrap();
+    let good_zip = root.join("good-mod.zip");
+    write_custom_zip(&good_zip, &[("plugins/good.dll", b"good-bytes")]);
+    let tampered_zip = root.join("tampered-mod.zip");
+    write_custom_zip(&tampered_zip, &[("plugins/tampered.dll", b"tampered")]);
+
+    let mut rev = 1;
+    rev = import_local_zip(&manager, "cleanup", rev, &good_zip, "good-mod", "1.0.0");
+    rev = import_local_zip(
+        &manager,
+        "cleanup",
+        rev,
+        &tampered_zip,
+        "tampered-mod",
+        "1.0.0",
+    );
+    for package_id in ["good-mod", "tampered-mod"] {
+        let removed = manager
+            .request(json!({
+                "type": "remove-profile-mod",
+                "profile_id": "cleanup",
+                "package_id": package_id,
+                "expected_revision": rev,
+                "confirmed": true
+            }))
+            .unwrap();
+        rev = removed["revision"].as_u64().unwrap();
+    }
+
+    let version_dir = fs::read_dir(data_root.join("packages/tampered-mod"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(version_dir.join("unexpected.tmp"), b"extra").unwrap();
+
+    let pruned = manager
+        .request(json!({
+            "type": "prune-unused-packages",
+            "packages": [
+                {"package_id": "ghost-mod", "version": "1.0.0"},
+                {"package_id": "good-mod", "version": "1.0.0"},
+                {"package_id": "tampered-mod", "version": "1.0.0"}
+            ],
+            "include_history_retained": true,
+            "confirmed": true
+        }))
+        .unwrap();
+    assert_eq!(pruned["removed"].as_array().unwrap().len(), 1);
+    assert_eq!(pruned["removed"][0]["package_id"], "good-mod");
+    assert_eq!(pruned["skipped_modified"].as_array().unwrap().len(), 1);
+    assert_eq!(pruned["skipped_modified"][0]["package_id"], "tampered-mod");
+    assert!(pruned["reclaimed_bytes"].as_u64().unwrap() > 0);
+
+    let activity = manager
+        .request(json!({"type": "list-recent-activity", "limit": 10}))
+        .unwrap();
+    assert!(
+        activity
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["code"] == "unused_packages_pruned")
+    );
 
     drop(manager);
     fs::remove_dir_all(root).unwrap();

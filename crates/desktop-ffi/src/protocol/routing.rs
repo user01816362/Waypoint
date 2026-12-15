@@ -107,6 +107,23 @@ pub(crate) fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
     ) {
         return dispatch_package_recovery(core, request_id, command);
     }
+    if matches!(
+        &command,
+        Command::ListUnusedPackages { .. } | Command::PruneUnusedPackages { .. }
+    ) {
+        return dispatch_storage_cleanup(core, request_id, command);
+    }
+    if matches!(
+        &command,
+        Command::GetDeploymentStatus { .. }
+            | Command::PreviewProfileDeployment { .. }
+            | Command::DeployProfileToInstallation { .. }
+            | Command::VerifyProfileDeployment { .. }
+            | Command::RestoreInstallationVanilla { .. }
+            | Command::RecoverInstallationDeployment { .. }
+    ) {
+        return dispatch_deployment(core, request_id, command);
+    }
     if let Command::RefreshCatalog { id } = &command {
         return dispatch_catalog_refresh(core, request_id, id.clone());
     }
@@ -161,6 +178,16 @@ pub(crate) fn dispatch_core(core: &CoreHandle, bytes: &[u8]) -> Vec<u8> {
         }
         command => command,
     };
+
+    let _package_permit = matches!(
+        &command,
+        Command::RestoreProfile { .. }
+            | Command::CommitProfileImport { .. }
+            | Command::CommitProfileCode { .. }
+            | Command::SyncProfileFolder { .. }
+            | Command::ResolveProfileFolderSync { .. }
+    )
+    .then(|| core.begin_package_import());
 
     let activity = command.activity_metadata();
     let mut state = core.lock_state();

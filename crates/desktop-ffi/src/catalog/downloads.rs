@@ -168,12 +168,12 @@ pub(crate) fn dispatch_catalog_package_download(
         let version = item.release.version.clone();
         let operation_id = core.packages.reserve_operation_id();
         let guard = core.register_active_staging(operation_id.clone());
-        match core.packages.stage_catalog_download_with_id(
+        match core.packages.stage_catalog_download_with_id_optional_sha256(
             &operation_id,
             package_id,
             version,
             artifact.size_bytes,
-            &artifact.sha256,
+            artifact.sha256.as_deref(),
             |output| {
                 fetcher
                     .stream_artifact(artifact, &mut transfers::TrackedWriter(output, &transfer))
@@ -218,13 +218,10 @@ pub(crate) fn dispatch_catalog_package_download(
         }
     };
     if !plan_is_current {
+        let base = "catalog data or profile changed during download; review the package again";
         let message = discard_catalog_staging(core, &mut staged)
-            .map(|cleanup| format!(
-                "catalog data or profile changed during download; review the package again; {cleanup}"
-            ))
-            .unwrap_or_else(|| {
-                "catalog data or profile changed during download; review the package again".to_owned()
-            });
+            .map(|cleanup| format!("{base}; {cleanup}"))
+            .unwrap_or_else(|| base.to_owned());
         return catalog_package_download_error(core, request_id, message);
     }
 

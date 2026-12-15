@@ -993,3 +993,381 @@ fn deployment_rollback_rejects_intermediate_symlink_during_directory_cleanup() {
 
     fs::remove_dir_all(root).expect("clean test data");
 }
+
+#[test]
+fn streaming_deployment_and_rollback_handle_multi_chunk_payloads() {
+    let root = temp_dir("deploy-streaming");
+    let target = root.join("game");
+    let rollback = root.join("rollback");
+    let sources = root.join("sources");
+    fs::create_dir_all(target.join("Data")).expect("create target");
+    fs::create_dir_all(&sources).expect("create sources");
+
+    // Exceeds the 64 KiB streaming buffer so multiple read/write chunks run.
+    let vanilla_large = vec![b'V'; 196 * 1024 + 37];
+    let modded_large = vec![b'M'; 210 * 1024 + 19];
+    fs::write(target.join("Data/big.pak"), &vanilla_large).expect("write large vanilla");
+    let modded_src = sources.join("big.pak");
+    fs::write(&modded_src, &modded_large).expect("write large modded");
+
+    let plan = DeploymentPlan {
+        operation_id: "deploy-stream-1".to_owned(),
+        target_root: target.clone(),
+        rollback_dir: rollback.clone(),
+        protected_prefixes: Vec::new(),
+        files: vec![DeploymentFile {
+            relative_path: "Data/big.pak".to_owned(),
+            source_path: modded_src,
+            expected_sha256: sha256_hex(&modded_large),
+            size_bytes: modded_large.len() as u64,
+        }],
+    };
+    let journal = DeploymentEngine::apply(&plan).expect("stream deploy");
+    assert_eq!(journal.phase, DeploymentPhase::Committed);
+    assert_eq!(
+        fs::read(target.join("Data/big.pak")).expect("read deployed"),
+        modded_large
+    );
+
+    let verified = DeploymentEngine::verify(&target, &rollback).expect("verify deployed");
+    assert!(verified.intact);
+
+    let restored = DeploymentEngine::restore_vanilla(&target, &rollback).expect("stream restore");
+    assert_eq!(restored.restored_backups, vec!["Data/big.pak".to_owned()]);
+    assert_eq!(
+        fs::read(target.join("Data/big.pak")).expect("read restored"),
+        vanilla_large
+    );
+
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn list_installed_versions_and_verified_deployment_entries_reflect_store_contents() {
+    let root = temp_dir("store-inventory");
+    let store = PackageStore::open(root.join("managed")).expect("open store");
+    let alpha = PackageId::new("alpha-mod").expect("valid id");
+    let beta = PackageId::new("beta-mod").expect("valid id");
+    let v1 = Version::new("1.0.0").expect("valid version");
+    let v2 = Version::new("2.0.0").expect("valid version");
+
+    let zip_b = root.join("beta.zip");
+    write_zip(&zip_b, &[("BepInEx/plugins/beta.dll", b"beta-payload")]);
+    let zip_a2 = root.join("alpha-2.zip");
+    write_zip(
+        &zip_a2,
+        &[
+            ("BepInEx/plugins/alpha.dll", b"alpha-v2"),
+            ("BepInEx/config/alpha.cfg", b"[General]\nEnabled = true\n"),
+        ],
+    );
+    let zip_a1 = root.join("alpha-1.zip");
+    write_zip(&zip_a1, &[("BepInEx/plugins/alpha.dll", b"alpha-v1")]);
+
+    for (id, ver, path) in [
+        (&beta, &v1, &zip_b),
+        (&alpha, &v2, &zip_a2),
+        (&alpha, &v1, &zip_a1),
+    ] {
+        let review = PackageStore::review_archive(path).expect("review");
+        let staged = store
+            .stage_archive(path, &review, id.clone(), ver.clone())
+            .expect("stage");
+        store.commit(staged).expect("commit");
+    }
+
+    // Hidden directories and OS metadata files are skipped.
+    fs::create_dir_all(store.root.join(".hidden-cache")).expect("create hidden dir");
+
+    let inventory = store.list_installed_versions().expect("list versions");
+    assert_eq!(inventory.len(), 3);
+    assert_eq!(inventory[0].package_id, alpha);
+    assert_eq!(inventory[0].version, v1);
+    assert_eq!(inventory[0].file_count, 1);
+    assert_eq!(inventory[0].total_bytes, 8);
+    assert_eq!(inventory[1].package_id, alpha);
+    assert_eq!(inventory[1].version, v2);
+    assert_eq!(inventory[1].file_count, 2);
+    assert_eq!(inventory[1].total_bytes, 8 + 25);
+    assert_eq!(inventory[2].package_id, beta);
+    assert_eq!(inventory[2].version, v1);
+
+    let entries = store
+        .verified_deployment_entries(&alpha, &v2)
+        .expect("verified deployment entries");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].relative_path, "BepInEx/config/alpha.cfg");
+    assert_eq!(entries[1].relative_path, "BepInEx/plugins/alpha.dll");
+    assert!(entries.iter().all(|entry| entry.source_path.is_file()));
+    assert!(
+        entries
+            .iter()
+            .all(|entry| !entry.relative_path.eq_ignore_ascii_case(OWNERSHIP_FILE))
+    );
+
+    // Tampering with an owned file causes verified_deployment_entries to fail.
+    fs::write(
+        store
+            .package_directory(&alpha, &v2)
+            .join("BepInEx/plugins/alpha.dll"),
+        b"tampered",
+    )
+    .expect("tamper");
+    assert!(store.verified_deployment_entries(&alpha, &v2).is_err());
+
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn stage_catalog_download_with_optional_sha256_enforces_bounds_and_validation() {
+    let root = temp_dir("optional-sha256");
+    let store = PackageStore::open(root.join("managed")).expect("open store");
+    let (package_id, version) = identity();
+    let archive = make_zip(&[("BepInEx/plugins/mod.dll", b"payload-bytes")]);
+    let expected_sha256 = sha256_hex(&archive);
+
+    // Succeeds without a pre-download SHA-256 while still computing per-file digests.
+    let staged_none = store
+        .stage_catalog_download_with_optional_sha256(
+            &package_id,
+            &version,
+            archive.len() as u64,
+            None,
+            Cursor::new(&archive),
+        )
+        .expect("stage without expected sha256");
+    assert_eq!(staged_none.manifest.files.len(), 1);
+    assert_eq!(
+        staged_none.manifest.files[0].sha256,
+        sha256_hex(b"payload-bytes")
+    );
+    store.discard_staged(staged_none).expect("discard staged");
+
+    // Still enforces exact archive byte count when SHA-256 is omitted.
+    assert!(matches!(
+        store.stage_catalog_download_with_optional_sha256(
+            &package_id,
+            &version,
+            archive.len() as u64 + 1,
+            None,
+            Cursor::new(&archive),
+        ),
+        Err(PackageError::IntegrityMismatch)
+    ));
+    assert!(matches!(
+        store.stage_catalog_download_with_optional_sha256(
+            &package_id,
+            &version,
+            archive.len() as u64 - 1,
+            None,
+            Cursor::new(&archive),
+        ),
+        Err(PackageError::DownloadFailed(_))
+    ));
+
+    // Rejects traversal archives even when SHA-256 is omitted.
+    let bad_zip = make_zip(&[("../escape.dll", b"nope")]);
+    assert!(matches!(
+        store.stage_catalog_download_with_optional_sha256(
+            &package_id,
+            &version,
+            bad_zip.len() as u64,
+            None,
+            Cursor::new(&bad_zip),
+        ),
+        Err(PackageError::InvalidArchive(_))
+    ));
+
+    // Enforces matching SHA-256 when provided.
+    let staged_some = store
+        .stage_catalog_download_with_optional_sha256(
+            &package_id,
+            &version,
+            archive.len() as u64,
+            Some(&expected_sha256),
+            Cursor::new(&archive),
+        )
+        .expect("stage with matching sha256");
+    store.discard_staged(staged_some).expect("discard staged");
+
+    let wrong = "f".repeat(64);
+    assert!(matches!(
+        store.stage_catalog_download_with_optional_sha256(
+            &package_id,
+            &version,
+            archive.len() as u64,
+            Some(&wrong),
+            Cursor::new(&archive),
+        ),
+        Err(PackageError::IntegrityMismatch)
+    ));
+
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn installation_config_discovery_and_atomic_write_enforce_bounds_and_allowlist() {
+    let root = temp_dir("install-configs");
+    let install = root.join("game");
+    fs::create_dir_all(install.join("BepInEx/config/nested/sub/deep")).expect("create nested");
+    fs::create_dir_all(install.join("UserData")).expect("create userdata");
+
+    // Valid configs within depth 3.
+    fs::write(
+        install.join("BepInEx/config/alpha.cfg"),
+        "[General]\nEnabled = true\n",
+    )
+    .expect("write alpha");
+    fs::write(
+        install.join("BepInEx/config/nested/beta.ini"),
+        "[Audio]\nVolume = 80\n",
+    )
+    .expect("write beta");
+    // Depth 4 relative to BepInEx/config should not be traversed.
+    fs::create_dir_all(install.join("BepInEx/config/d1/d2/d3/d4")).expect("create deep dir");
+    fs::write(
+        install.join("BepInEx/config/d1/d2/d3/d4/too_deep.cfg"),
+        "[Deep]\nKey = 1\n",
+    )
+    .expect("write deep");
+    // Non-UTF-8, oversized, and non-cfg files are skipped gracefully.
+    let bad_utf8 = install.join("UserData/invalid_utf8.cfg");
+    fs::write(bad_utf8, [0xff, 0xfe, 0xfd]).expect("write bin");
+    fs::write(
+        install.join("UserData/oversized.cfg"),
+        vec![b'a'; waypoint_domain::MAX_MOD_CONFIG_BYTES + 16],
+    )
+    .expect("write oversized");
+    fs::write(install.join("UserData/notes.txt"), b"ignored").expect("write txt");
+    fs::write(install.join("UserData/gamma.cfg"), "[UI]\nScale = 1.5\n").expect("write gamma");
+
+    let listed = list_directory_config_files(&install, ALLOWED_INSTALLATION_CONFIG_DIRS, 128)
+        .expect("list live configs");
+    let paths: Vec<&str> = listed
+        .iter()
+        .map(|item| item.relative_path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            "BepInEx/config/alpha.cfg",
+            "BepInEx/config/nested/beta.ini",
+            "UserData/gamma.cfg",
+        ]
+    );
+
+    let limited = list_directory_config_files(&install, ALLOWED_INSTALLATION_CONFIG_DIRS, 1)
+        .expect("respect limit");
+    assert_eq!(limited.len(), 1);
+
+    // Atomic write succeeds for allowed config dirs and creates missing subdirectories.
+    write_installation_config_file(
+        &install,
+        "config/mod_settings.ini",
+        "[Graphics]\nVSync = false\n",
+    )
+    .expect("write allowed config");
+    assert_eq!(
+        fs::read_to_string(install.join("config/mod_settings.ini")).expect("read written"),
+        "[Graphics]\nVSync = false\n"
+    );
+
+    // Reject disallowed directories, extensions, traversal, and null bytes.
+    let write_cfg = |rel, text| write_installation_config_file(&install, rel, text);
+    assert!(write_cfg("Saves/slot1.cfg", "[S]\nA = 1\n").is_err());
+    assert!(write_cfg("config_evil/bad.cfg", "[S]\nA = 1\n").is_err());
+    assert!(write_cfg("BepInEx/config/evil.dll", "nope").is_err());
+    assert!(write_cfg("BepInEx/config/../escape.cfg", "[S]\nA = 1\n").is_err());
+    assert!(write_cfg("BepInEx/config/null.cfg", "a = \0").is_err());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let outside = root.join("outside.cfg");
+        fs::write(&outside, "[Out]\nA = 1\n").expect("write outside");
+        symlink(&outside, install.join("UserData/link.cfg")).expect("create file symlink");
+        assert!(write_cfg("UserData/link.cfg", "[Out]\nA = 2\n").is_err());
+        // Listing skips symlinked config files safely.
+        let after_link =
+            list_directory_config_files(&install, &["UserData"], 128).expect("list skips symlink");
+        assert_eq!(after_link.len(), 1);
+        assert_eq!(after_link[0].relative_path, "UserData/gamma.cfg");
+    }
+
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn reused_rollback_dir_clears_stale_vanilla_and_override_subdirectories() {
+    let root = temp_dir("deploy-reuse-rollback");
+    let target = root.join("game");
+    let rollback = root.join("rollback");
+    let sources = root.join("sources");
+    fs::create_dir_all(target.join("Data")).expect("create target");
+    fs::create_dir_all(&sources).expect("create sources");
+
+    let vanilla_v1 = b"vanilla-file";
+    fs::write(target.join("Data/item"), vanilla_v1).expect("write vanilla v1");
+    let mod_v1 = b"modded-v1";
+    let src_v1 = sources.join("v1.bin");
+    fs::write(&src_v1, mod_v1).expect("write v1 source");
+
+    let plan1 = DeploymentPlan {
+        operation_id: "deploy-reuse-1".to_owned(),
+        target_root: target.clone(),
+        rollback_dir: rollback.clone(),
+        protected_prefixes: Vec::new(),
+        files: vec![DeploymentFile {
+            relative_path: "Data/item".to_owned(),
+            source_path: src_v1,
+            expected_sha256: sha256_hex(mod_v1),
+            size_bytes: mod_v1.len() as u64,
+        }],
+    };
+    DeploymentEngine::apply(&plan1).expect("apply first deployment");
+    DeploymentEngine::restore_vanilla(&target, &rollback).expect("restore first deployment");
+
+    // Simulate leftover stale files in vanilla/ and overrides/ from a prior run,
+    // including a file at vanilla/Data/item that would block creating a directory.
+    fs::create_dir_all(rollback.join("vanilla/Data")).expect("create stale vanilla dir");
+    fs::write(rollback.join("vanilla/Data/item"), b"stale-backup").expect("write stale backup");
+    fs::create_dir_all(rollback.join("overrides")).expect("create stale overrides dir");
+    fs::write(rollback.join("overrides/stale.cfg"), b"old=1").expect("write stale override");
+
+    fs::remove_file(target.join("Data/item")).expect("remove old vanilla file");
+    fs::create_dir_all(target.join("Data/item")).expect("create vanilla dir");
+    let vanilla_v2 = b"nested-vanilla";
+    fs::write(target.join("Data/item/nested.bin"), vanilla_v2).expect("write nested vanilla");
+
+    let mod_v2 = b"nested-modded";
+    let src_v2 = sources.join("v2.bin");
+    fs::write(&src_v2, mod_v2).expect("write v2 source");
+
+    let plan2 = DeploymentPlan {
+        operation_id: "deploy-reuse-2".to_owned(),
+        target_root: target.clone(),
+        rollback_dir: rollback.clone(),
+        protected_prefixes: Vec::new(),
+        files: vec![DeploymentFile {
+            relative_path: "Data/item/nested.bin".to_owned(),
+            source_path: src_v2,
+            expected_sha256: sha256_hex(mod_v2),
+            size_bytes: mod_v2.len() as u64,
+        }],
+    };
+    let journal2 = DeploymentEngine::apply(&plan2).expect("reapply into reused rollback dir");
+    assert_eq!(journal2.phase, DeploymentPhase::Committed);
+    assert!(!rollback.join("overrides/stale.cfg").exists());
+    assert_eq!(
+        fs::read(target.join("Data/item/nested.bin")).expect("read deployed v2"),
+        mod_v2
+    );
+
+    DeploymentEngine::restore_vanilla(&target, &rollback).expect("restore second deployment");
+    assert_eq!(
+        fs::read(target.join("Data/item/nested.bin")).expect("read restored v2"),
+        vanilla_v2
+    );
+
+    fs::remove_dir_all(root).expect("clean test data");
+}

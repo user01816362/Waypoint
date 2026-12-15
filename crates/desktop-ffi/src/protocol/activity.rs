@@ -1,5 +1,103 @@
 use super::*;
 
+/// Complete, deduplicated inventory of every user-visible activity event code
+/// emitted by Waypoint core and discovery providers (excluding internal
+/// `"activity_cleared"` markers). Checked across native shells by
+/// `.github/scripts/check_activity_resources.py`.
+pub const KNOWN_ACTIVITY_CODES: &[&str] = &[
+    "app_update_checked",
+    "app_update_operation_failed",
+    "app_update_staged",
+    "catalog_cache_unavailable",
+    "catalog_disabled",
+    "catalog_enabled",
+    "catalog_package_download_failed",
+    "catalog_packages_staged",
+    "catalog_refresh_failed",
+    "catalog_refreshed",
+    "catalog_source_added",
+    "catalog_source_removed",
+    "diagnostic_log_lines_skipped",
+    "download_cancelled",
+    "epic_launcher_manifest_directory_unreadable",
+    "epic_launcher_manifest_entry_limit",
+    "epic_launcher_manifest_entry_unreadable",
+    "epic_launcher_manifest_invalid",
+    "epic_launcher_manifest_record_skipped",
+    "epic_launcher_registry_update_failed",
+    "game_discovery_completed",
+    "game_installation_added",
+    "game_installation_removed",
+    "game_installation_selected",
+    "game_registry_unavailable",
+    "heroic_epic_metadata_invalid",
+    "heroic_epic_metadata_unreadable",
+    "heroic_gog_metadata_invalid",
+    "heroic_gog_metadata_unreadable",
+    "heroic_registry_update_failed",
+    "installation_deployment_committed",
+    "installation_deployment_failed",
+    "installation_deployment_recovered",
+    "installation_launch_options_saved",
+    "installation_vanilla_restored",
+    "local_package_import_failed",
+    "local_package_imported",
+    "local_package_profile_save_failed",
+    "local_package_store_retained",
+    "manager_request_failed",
+    "manager_state_lock_recovered",
+    "official_catalog_source_migrated",
+    "package_recovery_failed",
+    "package_staging_discarded",
+    "package_uninstall_restored",
+    "profile_bundle_exported",
+    "profile_bundle_imported",
+    "profile_cloned",
+    "profile_code_exported",
+    "profile_code_imported",
+    "profile_config_file_reset",
+    "profile_config_file_saved",
+    "profile_created",
+    "profile_deleted",
+    "profile_exported",
+    "profile_folder_sync_checked",
+    "profile_folder_sync_resolved",
+    "profile_imported",
+    "profile_load_order_changed",
+    "profile_mod_configuration_reset",
+    "profile_mod_configuration_saved",
+    "profile_mod_disabled",
+    "profile_mod_enabled",
+    "profile_mod_ignore_changed",
+    "profile_mod_pin_changed",
+    "profile_mod_removed",
+    "profile_mods_all_disabled",
+    "profile_mods_all_enabled",
+    "profile_mods_bulk_disabled",
+    "profile_mods_bulk_enabled",
+    "profile_mods_bulk_removed",
+    "profile_renamed",
+    "profile_restored",
+    "profile_selected",
+    "profile_target_changed",
+    "settings_saved",
+    "setup_advanced",
+    "setup_installation_selected",
+    "setup_profile_selected",
+    "setup_reset",
+    "setup_resumed",
+    "setup_reviewed",
+    "setup_skipped",
+    "staged_update_recovered",
+    "standard_launch_handed_off",
+    "standard_launch_handoff_failed",
+    "steam_app_manifest_unreadable",
+    "steam_library_list_unreadable",
+    "steam_library_unreadable",
+    "steam_scan_failed",
+    "unused_packages_pruned",
+];
+
 impl Command {
     pub(crate) fn activity_metadata(&self) -> Option<(LogComponent, &'static str, &'static str)> {
         let (component, code, message) = match self {
@@ -30,6 +128,11 @@ impl Command {
                 LogComponent::Manager,
                 "game_installation_selected",
                 "The active game installation changed.",
+            ),
+            Self::SetInstallationLaunchOptions { .. } => (
+                LogComponent::Manager,
+                "installation_launch_options_saved",
+                "Installation launch options saved.",
             ),
             Self::SelectProfile { .. } => (
                 LogComponent::Profile,
@@ -72,11 +175,6 @@ impl Command {
                 "profile_code_imported",
                 "Profile share code imported.",
             ),
-            Self::ImportLocalPackage { .. } => (
-                LogComponent::Package,
-                "local_package_imported",
-                "Local package was imported into a profile.",
-            ),
             Self::SetProfileModEnabled { enabled: true, .. } => (
                 LogComponent::Profile,
                 "profile_mod_enabled",
@@ -96,6 +194,30 @@ impl Command {
                 LogComponent::Profile,
                 "profile_mods_all_disabled",
                 "All packages disabled in profile.",
+            ),
+            Self::BulkProfileMods {
+                action: BulkModAction::Enable,
+                ..
+            } => (
+                LogComponent::Profile,
+                "profile_mods_bulk_enabled",
+                "Selected packages enabled in profile.",
+            ),
+            Self::BulkProfileMods {
+                action: BulkModAction::Disable,
+                ..
+            } => (
+                LogComponent::Profile,
+                "profile_mods_bulk_disabled",
+                "Selected packages disabled in profile.",
+            ),
+            Self::BulkProfileMods {
+                action: BulkModAction::Remove,
+                ..
+            } => (
+                LogComponent::Profile,
+                "profile_mods_bulk_removed",
+                "Selected packages removed from profile.",
             ),
             Self::ReorderProfileMod { .. } => (
                 LogComponent::Profile,
@@ -206,26 +328,12 @@ impl Command {
                 "catalog_source_removed",
                 "Custom catalog source removed.",
             ),
-            Self::RefreshCatalog { .. } => (
-                LogComponent::Catalog,
-                "catalog_refreshed",
-                "Catalog index refreshed.",
-            ),
-            Self::CheckAppUpdate => (
-                LogComponent::Update,
-                "app_update_checked",
-                "Waypoint app update check completed.",
-            ),
-            Self::StageAppUpdate { .. } => (
-                LogComponent::Update,
-                "app_update_staged",
-                "Waypoint app update package was staged and verified.",
-            ),
             Self::GetOverview
             | Self::ConfigFields { .. }
             | Self::ListGameInstallations
             | Self::GetStandardLaunchUri { .. }
             | Self::InspectGameRuntime { .. }
+            | Self::GetLaunchPlan { .. }
             | Self::RecordStandardLaunchHandoff { .. }
             | Self::OpenMods
             | Self::ClearRecentActivity
@@ -242,10 +350,18 @@ impl Command {
             | Self::PreviewProfileCode { .. }
             | Self::ReviewLocalPackage { .. }
             | Self::CancelLocalPackageReview { .. }
+            | Self::ImportLocalPackage { .. }
             | Self::ListProfileMods { .. }
             | Self::AnalyzeProfileHealth { .. }
             | Self::PreviewModToggle { .. }
             | Self::ListProfileConfigFiles { .. }
+            | Self::OpenConfigFolder { .. }
+            | Self::GetDeploymentStatus { .. }
+            | Self::PreviewProfileDeployment { .. }
+            | Self::DeployProfileToInstallation { .. }
+            | Self::VerifyProfileDeployment { .. }
+            | Self::RestoreInstallationVanilla { .. }
+            | Self::RecoverInstallationDeployment { .. }
             | Self::PreviewProfileModUpdates { .. }
             | Self::GetSettings
             | Self::GetOnboarding
@@ -254,11 +370,17 @@ impl Command {
             | Self::PreviewPackageRecovery { .. }
             | Self::DiscardPackageRecovery { .. }
             | Self::RestorePackageRecovery { .. }
+            | Self::ListUnusedPackages { .. }
+            | Self::PruneUnusedPackages { .. }
             | Self::ListCatalogs
+            | Self::ListCatalogPresets
+            | Self::RefreshCatalog { .. }
             | Self::SearchCatalogs { .. }
             | Self::GetCatalogPackage { .. }
             | Self::PreviewCatalogPackageInstall { .. }
             | Self::DownloadCatalogPackage { .. }
+            | Self::CheckAppUpdate
+            | Self::StageAppUpdate { .. }
             | Self::PreviewDiagnostics => return None,
         };
         Some((component, code, message))

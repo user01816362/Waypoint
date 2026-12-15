@@ -182,6 +182,7 @@ fn migrate_v1(
             identity_status,
             identity_evidence,
             identity_adapter: None,
+            launch_options: InstallationLaunchOptions::default(),
         });
     }
     if old_selected_id.is_some() && selected_installation_id.is_none() {

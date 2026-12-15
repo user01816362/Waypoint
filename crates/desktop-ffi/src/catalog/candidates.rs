@@ -142,9 +142,7 @@ impl CatalogStore {
             value["reason_code"] = json!("platform-target-unavailable");
             return value;
         };
-        let Some(artifact) = release.artifacts.iter().find(|artifact| {
-            artifact.operating_system == operating_system && artifact.architecture == architecture
-        }) else {
+        let Some(artifact) = release.select_artifact(operating_system, architecture) else {
             value["status"] = json!("blocked");
             value["reason_code"] = json!("artifact-unavailable");
             return value;
@@ -152,7 +150,8 @@ impl CatalogStore {
         value["artifact"] = json!({
             "filename": artifact.filename,
             "size_bytes": artifact.size_bytes,
-            "sha256": artifact.sha256
+            "sha256": artifact.sha256,
+            "checksum_status": artifact_checksum_status(artifact)
         });
         let plan = resolver
             .as_ref()

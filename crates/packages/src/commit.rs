@@ -1,5 +1,16 @@
 use super::*;
 
+const MAX_STORED_PACKAGE_VERSIONS: usize = 10_000;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoredPackageSummary {
+    pub package_id: PackageId,
+    pub version: Version,
+    pub file_count: usize,
+    pub total_bytes: u64,
+}
+
 impl PackageStore {
     /// Atomically move a validated staged version into the manager-owned store.
     /// Versions are immutable and installed side by side, so rollback does not
@@ -37,7 +48,7 @@ impl PackageStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(PackageError::Io(error)),
         };
-        if parent_metadata.file_type().is_symlink() || !parent_metadata.is_dir() {
+        if !fs_atomic::is_non_symlink_directory(&parent_metadata) {
             return Err(PackageError::InvalidStorePath);
         }
         let directory = package_parent.join(version_key(version.as_str()));
@@ -46,7 +57,7 @@ impl PackageStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(PackageError::Io(error)),
         };
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        if !fs_atomic::is_non_symlink_directory(&metadata) {
             return Err(PackageError::InvalidStorePath);
         }
         let manifest = read_manifest(&directory)?;
@@ -80,7 +91,7 @@ impl PackageStore {
         let destination = package_directory.join(version_key(staged.version.as_str()));
         match fs::symlink_metadata(&destination) {
             Ok(metadata) => {
-                if !allow_reuse || metadata.file_type().is_symlink() || !metadata.is_dir() {
+                if !allow_reuse || !fs_atomic::is_non_symlink_directory(&metadata) {
                     return Err(PackageError::AlreadyInstalled);
                 }
                 let existing_manifest = read_manifest(&destination)?;
@@ -152,5 +163,115 @@ impl PackageStore {
             removed_files: manifest.files.len(),
             removed_directories,
         })
+    }
+
+    /// Walk the manager-owned package store and return bounded, sorted
+    /// summaries for every installed package version.
+    pub fn list_installed_versions(&self) -> Result<Vec<StoredPackageSummary>, PackageError> {
+        ensure_real_directory(&self.root)?;
+        let mut versions = Vec::new();
+
+        for package_entry in fs::read_dir(&self.root)? {
+            let package_entry = package_entry?;
+            let package_name_os = package_entry.file_name();
+            let Some(package_name) = package_name_os.to_str() else {
+                continue;
+            };
+            if package_name.starts_with('.') {
+                continue;
+            }
+            let package_path = package_entry.path();
+            let package_meta = fs::symlink_metadata(&package_path)?;
+            if fs_atomic::is_non_symlink_regular_file(&package_meta) {
+                continue;
+            }
+            if !fs_atomic::is_non_symlink_directory(&package_meta) {
+                return Err(PackageError::InvalidStorePath);
+            }
+
+            for version_entry in fs::read_dir(&package_path)? {
+                let version_entry = version_entry?;
+                let version_name_os = version_entry.file_name();
+                let Some(version_dir_name) = version_name_os.to_str() else {
+                    continue;
+                };
+                if version_dir_name.starts_with('.') {
+                    continue;
+                }
+                let version_path = version_entry.path();
+                let version_meta = fs::symlink_metadata(&version_path)?;
+                if fs_atomic::is_non_symlink_regular_file(&version_meta) {
+                    continue;
+                }
+                if !fs_atomic::is_non_symlink_directory(&version_meta) {
+                    return Err(PackageError::InvalidStorePath);
+                }
+
+                if versions.len() >= MAX_STORED_PACKAGE_VERSIONS {
+                    return Err(PackageError::TooManyEntries);
+                }
+
+                let manifest = read_manifest(&version_path)?;
+                if manifest.package_id.as_str() != package_name
+                    || version_key(manifest.version.as_str()) != version_dir_name
+                {
+                    return Err(PackageError::OwnershipManifestInvalid);
+                }
+                let file_count = manifest.files.len();
+                let total_bytes = manifest
+                    .files
+                    .iter()
+                    .try_fold(0_u64, |acc, file| acc.checked_add(file.size_bytes))
+                    .ok_or(PackageError::OwnershipManifestInvalid)?;
+                versions.push(StoredPackageSummary {
+                    package_id: manifest.package_id,
+                    version: manifest.version,
+                    file_count,
+                    total_bytes,
+                });
+            }
+        }
+
+        versions.sort_by(|left, right| {
+            left.package_id
+                .cmp(&right.package_id)
+                .then_with(|| left.version.cmp(&right.version))
+        });
+        Ok(versions)
+    }
+
+    /// Verify an installed package's ownership manifest and complete file tree,
+    /// then return deployment descriptors for all non-manifest owned files.
+    pub fn verified_deployment_entries(
+        &self,
+        id: &PackageId,
+        version: &Version,
+    ) -> Result<Vec<DeploymentFile>, PackageError> {
+        let parent = self.root.join(id.as_str());
+        ensure_real_directory(&parent)?;
+        let directory = parent.join(version_key(version.as_str()));
+        ensure_real_directory(&directory)?;
+        let manifest = read_manifest(&directory)?;
+        if manifest.package_id != *id || manifest.version != *version {
+            return Err(PackageError::OwnershipManifestInvalid);
+        }
+        validate_manifest(&manifest)?;
+        verify_package_tree(&directory, &manifest)?;
+
+        let mut entries = Vec::with_capacity(manifest.files.len());
+        for file in manifest.files {
+            if file.relative_path.eq_ignore_ascii_case(OWNERSHIP_FILE) {
+                continue;
+            }
+            let source_path = safe_child(&directory, &file.relative_path)?;
+            entries.push(DeploymentFile {
+                relative_path: file.relative_path,
+                source_path,
+                expected_sha256: file.sha256,
+                size_bytes: file.size_bytes,
+            });
+        }
+        entries.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+        Ok(entries)
     }
 }

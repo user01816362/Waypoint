@@ -35,7 +35,7 @@ use sync_files::validate_managed_directory;
 use sync_files::write_sync_state;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -46,9 +46,11 @@ use std::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use waypoint_domain::{
-    DomainError, IdentifierError, PROFILE_SCHEMA_VERSION, Profile, ProfileId, ProfileTarget,
-    fs_atomic,
+    DomainError, IdentifierError, PROFILE_SCHEMA_VERSION, PackageId, Profile, ProfileId,
+    ProfileTarget, Version, fs_atomic, valid_installation_id,
 };
+
+pub type PackageVersionSet = BTreeSet<(PackageId, Version)>;
 
 const PROFILE_DOCUMENT_VERSION: u32 = 1;
 const ARCHIVE_FORMAT_VERSION: u32 = 2;
@@ -291,13 +293,7 @@ fn is_valid_profile_scope_key(value: &str) -> bool {
         return true;
     }
     if let Some(installation_id) = value.strip_prefix("installation:") {
-        let Some(digest) = installation_id.strip_prefix("install-") else {
-            return false;
-        };
-        return digest.len() == 24
-            && digest
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+        return valid_installation_id(installation_id);
     }
     let Some(game_id) = value.strip_prefix("game:") else {
         return false;

@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::workspace::mods::{BulkProfileModsRequest, SaveConfigFileRequest};
+
 impl CoreState {
     pub(crate) fn dispatch(&mut self, command: Command) -> Result<Value, String> {
         match command {
@@ -38,6 +40,16 @@ impl CoreState {
             Command::InspectGameRuntime { installation_id } => {
                 self.inspect_game_runtime(&installation_id)
             }
+            Command::SetInstallationLaunchOptions {
+                installation_id,
+                custom_args,
+                proton_dll_override,
+            } => self.set_installation_launch_options(
+                installation_id,
+                custom_args,
+                proton_dll_override,
+            ),
+            Command::GetLaunchPlan { installation_id } => self.get_launch_plan(&installation_id),
             Command::RecordStandardLaunchHandoff {
                 installation_id,
                 handed_off,
@@ -199,15 +211,6 @@ impl CoreState {
                     .map_err(|error| error.to_string())?;
                 Ok(json!({"profile_id": profile_id, "revision": revision}))
             }
-            Command::ExportProfileBundle { .. }
-            | Command::PreviewProfileBundle { .. }
-            | Command::ImportProfileBundle { .. }
-            | Command::ListDownloads
-            | Command::CancelDownload { .. }
-            | Command::ListStagedUpdates
-            | Command::RecoverStagedUpdate { .. } => {
-                Err("file operation requires worker dispatch".into())
-            }
             Command::ExportProfile { profile_id } => {
                 let bytes = self
                     .profiles
@@ -283,15 +286,9 @@ impl CoreState {
                     .map_err(|error| error.to_string())?;
                 Ok(json!({"profile_id": profile_id, "revision": revision, "target": target}))
             }
-            Command::ReviewLocalPackage { .. } => {
-                Err("local package review must run outside the manager state lock".to_owned())
-            }
             Command::CancelLocalPackageReview { review_id } => {
                 let cancelled = self.pending_package_reviews.remove(&review_id).is_some();
                 Ok(json!({"review_id": review_id, "cancelled": cancelled}))
-            }
-            Command::ImportLocalPackage { .. } => {
-                Err("local package import must run outside the manager state lock".to_owned())
             }
             Command::ListProfileMods { profile_id } => self.list_profile_mods(&profile_id),
             Command::AnalyzeProfileHealth { profile_id } => {
@@ -307,6 +304,21 @@ impl CoreState {
                 enabled,
                 expected_revision,
             } => self.set_all_profile_mods_enabled(profile_id, enabled, expected_revision),
+            Command::BulkProfileMods {
+                profile_id,
+                action,
+                package_ids,
+                expected_revision,
+                cascade,
+                confirmed,
+            } => self.bulk_profile_mods(BulkProfileModsRequest {
+                profile_id,
+                action,
+                package_ids,
+                expected_revision,
+                cascade,
+                confirmed,
+            }),
             Command::ReorderProfileMod {
                 profile_id,
                 package_id,
@@ -316,7 +328,12 @@ impl CoreState {
             Command::ListProfileConfigFiles {
                 profile_id,
                 package_id,
-            } => self.list_profile_config_files(profile_id, package_id),
+                include_installation_configs,
+            } => self.list_profile_config_files(
+                profile_id,
+                package_id,
+                include_installation_configs,
+            ),
             Command::SaveProfileConfigFile {
                 profile_id,
                 package_id,
@@ -324,14 +341,16 @@ impl CoreState {
                 edits,
                 raw_text,
                 expected_revision,
-            } => self.save_profile_config_file(
+                sync_to_installation,
+            } => self.save_profile_config_file(SaveConfigFileRequest {
                 profile_id,
                 package_id,
                 relative_path,
                 edits,
                 raw_text,
                 expected_revision,
-            ),
+                sync_to_installation,
+            }),
             Command::ResetProfileConfigFile {
                 profile_id,
                 package_id,
@@ -343,6 +362,9 @@ impl CoreState {
                 relative_path,
                 expected_revision,
             ),
+            Command::OpenConfigFolder { installation_id } => {
+                self.open_config_folder(&installation_id)
+            }
             Command::PreviewProfileModUpdates {
                 profile_id,
                 expected_revision,
@@ -584,22 +606,28 @@ impl CoreState {
                     .collect::<Vec<_>>(),
             )
             .map_err(|error| error.to_string()),
-            Command::ListPackageRecovery | Command::PreviewPackageRecovery { .. } => Err(
-                "package recovery inspection must run outside the manager state lock".to_owned(),
-            ),
-            Command::DiscardPackageRecovery { .. } | Command::RestorePackageRecovery { .. } => {
-                Err("package recovery actions must run outside the manager state lock".to_owned())
-            }
             Command::ListCatalogs => self.catalogs.list(now_unix_seconds()),
+            Command::ListCatalogPresets => Ok(self.catalogs.list_presets()),
             Command::AddCustomCatalog {
                 id,
                 name,
                 index_url,
                 confirmed,
+                catalog_format,
             } => {
-                let source = CatalogSource::user_added(id, name, index_url, confirmed)
-                    .map_err(|error| error.to_string())?;
-                self.catalogs.add_custom_source(source, now_unix_seconds())
+                let source = CatalogSource::user_added_with_format(
+                    id,
+                    name,
+                    index_url,
+                    confirmed,
+                    catalog_format,
+                )
+                .map_err(|error| error.to_string())?;
+                self.catalogs.add_custom_source_with_format(
+                    source,
+                    catalog_format,
+                    now_unix_seconds(),
+                )
             }
             Command::SetCatalogEnabled { id, enabled } => {
                 self.catalogs.set_enabled(&id, enabled, now_unix_seconds())
@@ -609,9 +637,6 @@ impl CoreState {
                     return Err("confirm custom catalog removal before continuing".to_owned());
                 }
                 self.catalogs.remove_custom_source(&id)
-            }
-            Command::RefreshCatalog { .. } => {
-                Err("catalog refresh must run outside the manager state lock".to_owned())
             }
             Command::SearchCatalogs {
                 query,
@@ -665,12 +690,6 @@ impl CoreState {
                     "game_files_modified": false
                 }))
             }
-            Command::DownloadCatalogPackage { .. } => {
-                Err("catalog package downloads must run outside the manager state lock".to_owned())
-            }
-            Command::CheckAppUpdate | Command::StageAppUpdate { .. } => {
-                Err("app update commands must run outside the manager state lock".to_owned())
-            }
             Command::PreviewDiagnostics => {
                 let preview = self
                     .diagnostics
@@ -679,6 +698,33 @@ impl CoreState {
                 let bundle: Value = serde_json::from_slice(preview.save_bytes())
                     .map_err(|error| error.to_string())?;
                 Ok(bundle)
+            }
+            Command::ExportProfileBundle { .. }
+            | Command::PreviewProfileBundle { .. }
+            | Command::ImportProfileBundle { .. }
+            | Command::ListDownloads
+            | Command::CancelDownload { .. }
+            | Command::ListStagedUpdates
+            | Command::RecoverStagedUpdate { .. }
+            | Command::ReviewLocalPackage { .. }
+            | Command::ImportLocalPackage { .. }
+            | Command::ListPackageRecovery
+            | Command::PreviewPackageRecovery { .. }
+            | Command::DiscardPackageRecovery { .. }
+            | Command::RestorePackageRecovery { .. }
+            | Command::ListUnusedPackages { .. }
+            | Command::PruneUnusedPackages { .. }
+            | Command::GetDeploymentStatus { .. }
+            | Command::PreviewProfileDeployment { .. }
+            | Command::DeployProfileToInstallation { .. }
+            | Command::VerifyProfileDeployment { .. }
+            | Command::RestoreInstallationVanilla { .. }
+            | Command::RecoverInstallationDeployment { .. }
+            | Command::RefreshCatalog { .. }
+            | Command::DownloadCatalogPackage { .. }
+            | Command::CheckAppUpdate
+            | Command::StageAppUpdate { .. } => {
+                Err("operation must run outside the manager state lock".to_owned())
             }
         }
     }

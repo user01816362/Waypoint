@@ -82,6 +82,13 @@ pub(super) fn validate_record(installation: &GameInstallation) -> Result<(), Dis
         || unique_evidence.len() != installation.identity_evidence.len()
         || !valid_source_record
         || !valid_identity
+        || (!installation.launch_options.custom_args.is_empty()
+            && parse_launch_args(&installation.launch_options.custom_args).is_err())
+        || installation
+            .launch_options
+            .proton_dll_override
+            .as_deref()
+            .is_some_and(|dll| validate_dll_override(dll).is_err())
     {
         return Err(DiscoveryError::UnsafeRegistry);
     }
@@ -185,13 +192,3 @@ pub(super) fn ensure_real_directory(path: &Path) -> Result<(), DiscoveryError> {
     }
     Ok(())
 }
-
-#[cfg(unix)]
-pub(super) fn sync_directory(path: &Path) {
-    if let Ok(directory) = fs::File::open(path) {
-        let _ = directory.sync_all();
-    }
-}
-
-#[cfg(not(unix))]
-pub(super) fn sync_directory(_path: &Path) {}

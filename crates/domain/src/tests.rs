@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::*;
 
 fn package_id(value: &str) -> PackageId {
@@ -736,4 +738,292 @@ fn move_in_load_order_clamps_valid_moves_and_rejects_dependency_violations() {
         Err(DomainError::DependencyOrder)
     );
     assert_eq!(profile.load_order, before_invalid);
+}
+
+#[test]
+fn valid_installation_id_enforces_prefix_length_and_lowercase_hex() {
+    assert!(valid_installation_id("install-0123456789abcdef01234567"));
+    assert!(!valid_installation_id("install-short"));
+    assert!(!valid_installation_id(&format!("install-{}", "A".repeat(24))));
+    assert!(!valid_installation_id(&format!("other-{}", "a".repeat(24))));
+}
+
+#[test]
+fn apply_bulk_mod_action_handles_enable_disable_and_remove_atomically() {
+    let mut profile =
+        Profile::new(ProfileId::new("daily").expect("valid ID"), "Daily").expect("valid profile");
+    let core = package_id("core-lib");
+    let mid = package_id("mid-lib");
+    let top = package_id("top-mod");
+    let broken = package_id("broken-mod");
+    let missing = package_id("missing-lib");
+    let cyc_a = package_id("cycle-a");
+    let cyc_b = package_id("cycle-b");
+
+    profile
+        .upsert_mod(core.clone(), entry(false))
+        .expect("upsert core");
+    let mut mid_entry = entry(false);
+    mid_entry.dependencies.push(core.clone());
+    profile
+        .upsert_mod(mid.clone(), mid_entry)
+        .expect("upsert mid");
+    let mut top_entry = entry(false);
+    top_entry.dependencies.push(mid.clone());
+    profile
+        .upsert_mod(top.clone(), top_entry)
+        .expect("upsert top");
+    profile
+        .set_mod_config(&top, serde_json::json!({"enabled": true}))
+        .expect("set top config");
+
+    let mut broken_entry = entry(false);
+    broken_entry.dependencies.push(missing);
+    profile
+        .upsert_mod(broken.clone(), broken_entry)
+        .expect("upsert broken");
+
+    let mut cyc_a_entry = entry(false);
+    cyc_a_entry.dependencies.push(cyc_b.clone());
+    let mut cyc_b_entry = entry(false);
+    cyc_b_entry.dependencies.push(cyc_a.clone());
+    profile
+        .upsert_mod(cyc_a.clone(), cyc_a_entry)
+        .expect("upsert cyc a");
+    profile
+        .upsert_mod(cyc_b.clone(), cyc_b_entry)
+        .expect("upsert cyc b");
+
+    // Unknown package fails cleanly without mutating state.
+    let before = profile.clone();
+    assert_eq!(
+        profile.apply_bulk_mod_action(
+            BulkModAction::Enable,
+            &[core.clone(), package_id("nope")],
+            true,
+        ),
+        Err(DomainError::UnknownPackage)
+    );
+    assert_eq!(profile, before);
+
+    // Enable without cascade skips disabled dependencies, missing dependencies, and cycles.
+    let no_cascade = profile
+        .apply_bulk_mod_action(
+            BulkModAction::Enable,
+            &[
+                top.clone(),
+                broken.clone(),
+                cyc_a.clone(),
+                cyc_b.clone(),
+                top.clone(),
+            ],
+            false,
+        )
+        .expect("bulk enable without cascade");
+    assert_eq!(no_cascade.action, BulkModAction::Enable);
+    assert!(no_cascade.changed_packages.is_empty());
+    assert!(no_cascade.affected_dependencies.is_empty());
+    assert_eq!(
+        no_cascade.skipped.get(&top).map(String::as_str),
+        Some("dependency-disabled")
+    );
+    assert_eq!(
+        no_cascade.skipped.get(&broken).map(String::as_str),
+        Some("missing-dependency")
+    );
+    assert_eq!(
+        no_cascade.skipped.get(&cyc_a).map(String::as_str),
+        Some("dependency-cycle")
+    );
+    assert_eq!(
+        no_cascade.skipped.get(&cyc_b).map(String::as_str),
+        Some("dependency-cycle")
+    );
+
+    // Enable with cascade pulls in transitive dependencies in topological order.
+    let cascade_enable = profile
+        .apply_bulk_mod_action(
+            BulkModAction::Enable,
+            &[top.clone(), broken.clone(), cyc_a.clone()],
+            true,
+        )
+        .expect("bulk enable with cascade");
+    assert_eq!(
+        cascade_enable.changed_packages,
+        vec![core.clone(), mid.clone(), top.clone()]
+    );
+    assert_eq!(
+        cascade_enable.affected_dependencies,
+        vec![core.clone(), mid.clone()]
+    );
+    assert_eq!(
+        cascade_enable.skipped.get(&broken).map(String::as_str),
+        Some("missing-dependency")
+    );
+    assert_eq!(
+        cascade_enable.skipped.get(&cyc_a).map(String::as_str),
+        Some("dependency-cycle")
+    );
+    assert_eq!(
+        profile.load_order,
+        vec![core.clone(), mid.clone(), top.clone()]
+    );
+    profile.validate().expect("valid after bulk enable");
+
+    // Disable without cascade skips mods required by unselected enabled dependants.
+    let pair = [core.clone(), mid.clone()];
+    let blocked_disable = profile
+        .apply_bulk_mod_action(BulkModAction::Disable, &pair, false)
+        .expect("bulk disable without cascade");
+    assert!(blocked_disable.changed_packages.is_empty());
+    assert_eq!(
+        blocked_disable.skipped.get(&core).map(String::as_str),
+        Some("required-by-dependent")
+    );
+    assert_eq!(
+        blocked_disable.skipped.get(&mid).map(String::as_str),
+        Some("required-by-dependent")
+    );
+
+    // Disable with cascade disables dependants before dependencies.
+    let cascade_disable = profile
+        .apply_bulk_mod_action(BulkModAction::Disable, &[core.clone()], true)
+        .expect("bulk disable with cascade");
+    assert_eq!(
+        cascade_disable.changed_packages,
+        vec![top.clone(), mid.clone(), core.clone()]
+    );
+    assert_eq!(
+        cascade_disable.affected_dependencies,
+        vec![top.clone(), mid.clone()]
+    );
+    assert!(profile.load_order.is_empty());
+    profile.validate().expect("valid after bulk disable");
+
+    // Remove without cascade skips core when mid still depends on it.
+    let blocked_remove = profile
+        .apply_bulk_mod_action(BulkModAction::Remove, &[core.clone()], false)
+        .expect("bulk remove blocked");
+    assert!(blocked_remove.changed_packages.is_empty());
+    assert_eq!(
+        blocked_remove.skipped.get(&core).map(String::as_str),
+        Some("required-by-dependent")
+    );
+
+    // Removing a full selected chain (plus a closed cycle) cleans mods, config, and load_order.
+    let removed = profile
+        .apply_bulk_mod_action(
+            BulkModAction::Remove,
+            &[
+                core.clone(),
+                mid.clone(),
+                top.clone(),
+                cyc_a.clone(),
+                cyc_b.clone(),
+            ],
+            false,
+        )
+        .expect("bulk remove chain and cycle");
+    assert!(removed.skipped.is_empty());
+    assert!(removed.affected_dependencies.is_empty());
+    assert_eq!(
+        removed.changed_packages,
+        vec![
+            top.clone(),
+            mid.clone(),
+            core.clone(),
+            cyc_a.clone(),
+            cyc_b.clone(),
+        ]
+    );
+    assert!(!profile.mods.contains_key(&core));
+    assert!(!profile.mods.contains_key(&mid));
+    assert!(!profile.mods.contains_key(&top));
+    assert!(!profile.mods.contains_key(&cyc_a));
+    assert!(!profile.mods.contains_key(&cyc_b));
+    assert!(!profile.mod_config.contains_key(&top));
+    assert!(profile.mods.contains_key(&broken));
+    profile.validate().expect("valid after bulk remove");
+}
+
+#[test]
+fn fs_atomic_nofollow_and_write_atomic_with_protect_targets_and_cleanup() {
+    use std::{
+        io::{Read, Write},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "waypoint-domain-nofollow-{}-{unique}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&root).expect("create temp root");
+
+    let dir_meta = std::fs::symlink_metadata(&root).expect("stat temp root");
+    assert!(fs_atomic::is_non_symlink_directory(&dir_meta));
+    assert!(!fs_atomic::is_non_symlink_regular_file(&dir_meta));
+
+    let target = root.join("payload.bin");
+    let written = fs_atomic::write_atomic_with(&target, |file| -> std::io::Result<usize> {
+        file.write_all(b"streamed-payload")?;
+        Ok(16)
+    })
+    .expect("write_atomic_with succeeds");
+    assert_eq!(written, 16);
+
+    let file_meta = std::fs::symlink_metadata(&target).expect("stat payload");
+    assert!(fs_atomic::is_non_symlink_regular_file(&file_meta));
+    assert!(!fs_atomic::is_non_symlink_directory(&file_meta));
+
+    let mut opened = fs_atomic::open_regular_file_nofollow(&target).expect("open nofollow");
+    let mut buf = Vec::new();
+    opened.read_to_end(&mut buf).expect("read opened file");
+    assert_eq!(buf, b"streamed-payload");
+
+    // Failed closure leaves original file intact and cleans temp files.
+    let failed: Result<(), std::io::Error> = fs_atomic::write_atomic_with(&target, |file| {
+        file.write_all(b"partial-bad")?;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "simulated failure",
+        ))
+    });
+    assert!(failed.is_err());
+    assert_eq!(
+        fs_atomic::read_bounded_regular_file(&target, 64).expect("original intact"),
+        b"streamed-payload"
+    );
+    let temp_leftovers: Vec<_> = std::fs::read_dir(&root)
+        .expect("read temp dir")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(temp_leftovers.is_empty());
+
+    // Directory is rejected by open_regular_file_nofollow.
+    assert_eq!(
+        fs_atomic::open_regular_file_nofollow(&root)
+            .expect_err("reject directory")
+            .kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let link = root.join("link.bin");
+        symlink(&target, &link).expect("create symlink");
+        assert_eq!(
+            fs_atomic::open_regular_file_nofollow(&link)
+                .expect_err("reject symlink")
+                .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+    }
+
+    std::fs::remove_dir_all(root).expect("clean temp root");
 }
