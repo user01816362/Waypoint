@@ -19,8 +19,8 @@ namespace winrt::WaypointWindows::implementation
         auto const active_profile = ActiveProfile();
         auto const selected_profile = SelectedProfile();
         auto const busy = m_profile_folder_sync_running || m_profile_mod_operation_running
-            || m_profile_mod_update_confirmation_open || m_catalog_package_operation_running
-            || m_catalog_package_confirmation_open;
+            || m_profile_mod_toggle_running || m_profile_mod_update_confirmation_open
+            || m_catalog_package_operation_running || m_catalog_package_confirmation_open;
         auto const conflict_exists = m_profile_folder_sync_conflict.has_value();
         auto const manager_available = m_core != nullptr;
         auto const conflict_matches_active = m_profile_folder_sync_conflict
@@ -88,7 +88,8 @@ namespace winrt::WaypointWindows::implementation
         std::string folder_path,
         std::optional<std::string> resolution)
     {
-        if (!m_core || m_profile_folder_sync_running || profile_id.empty() || folder_path.empty())
+        if (!m_core || m_profile_folder_sync_running || m_profile_mod_operation_running
+            || m_profile_mod_toggle_running || profile_id.empty() || folder_path.empty())
         {
             return;
         }
@@ -107,7 +108,7 @@ namespace winrt::WaypointWindows::implementation
         }
         m_profile_folder_sync_running = true;
         ProfileFolderSyncStatusText().Text(Text(resolution ? L"ProfileFolderSyncResolvingStatus" : L"ProfileFolderSyncRunningStatus"));
-        UpdateProfileFolderSyncControls();
+        UpdateProfileModControls();
         ProfileFolderSyncAsync(std::move(profile_id), std::move(folder_path), std::move(resolution), profile->revision);
     }
 
@@ -142,7 +143,7 @@ namespace winrt::WaypointWindows::implementation
         {
             auto const result = m_core->Request(command).GetObject();
             auto const returned_profile_id = Utf8(result.GetNamedString(L"profile_id", L""));
-            auto const sync = result.GetNamedObject(L"sync", nullptr);
+            auto const sync = TryGetObject(result, L"sync");
             if (returned_profile_id == profile_id && sync)
             {
                 outcome = Utf8(sync.GetNamedString(L"status", L""));
@@ -190,13 +191,13 @@ namespace winrt::WaypointWindows::implementation
             ProfileFolderSyncStatusText().Text(
                 Text(resolution ? L"ProfileFolderSyncResolveFailedStatus" : L"ProfileFolderSyncFailedStatus")
                 + L" " + error_message);
-            UpdateProfileFolderSyncControls();
+            UpdateProfileModControls();
             co_return;
         }
         if (!valid_result)
         {
             ProfileFolderSyncStatusText().Text(Text(L"ProfileFolderSyncInvalidResponseStatus"));
-            UpdateProfileFolderSyncControls();
+            UpdateProfileModControls();
             co_return;
         }
 
@@ -258,12 +259,13 @@ namespace winrt::WaypointWindows::implementation
             }
             ProfileFolderSyncStatusText().Text(status);
         }
-        UpdateProfileFolderSyncControls();
+        UpdateProfileModControls();
     }
 
     void MainWindow::SyncProfileFolder_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        if (!m_core || m_profile_folder_sync_running)
+        if (!m_core || m_profile_folder_sync_running || m_profile_mod_operation_running
+            || m_profile_mod_toggle_running)
         {
             return;
         }
@@ -291,7 +293,8 @@ namespace winrt::WaypointWindows::implementation
     winrt::fire_and_forget MainWindow::ResolveProfileFolderSync_Click(IInspectable const& sender, RoutedEventArgs const&)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        if (m_profile_folder_sync_running || !m_profile_folder_sync_conflict)
+        if (m_profile_folder_sync_running || m_profile_mod_operation_running
+            || m_profile_mod_toggle_running || !m_profile_folder_sync_conflict)
         {
             co_return;
         }
@@ -310,15 +313,18 @@ namespace winrt::WaypointWindows::implementation
         }
 
         ContentDialog confirm;
-        confirm.XamlRoot(MainRoot().XamlRoot());
         auto const use_local = resolution == "use-local";
         confirm.Title(winrt::box_value(Text(use_local ? L"ProfileFolderSyncUseLocalTitle" : L"ProfileFolderSyncUseSharedTitle")));
         confirm.Content(winrt::box_value(Text(use_local ? L"ProfileFolderSyncUseLocalDescription" : L"ProfileFolderSyncUseSharedDescription")
             + L"\n\n" + Text(L"ProfileFolderSyncFolderLabel") + L": " + FromUtf8(conflict.folder_path)));
-        confirm.PrimaryButtonText(Text(use_local ? L"UseLocalProfileCopyButton.Content" : L"UseSharedProfileCopyButton.Content"));
+        confirm.PrimaryButtonText(Text(use_local ? L"UseLocalProfileCopyLabel" : L"UseSharedProfileCopyLabel"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
-        if (co_await confirm.ShowAsync() != ContentDialogResult::Primary)
+        if (co_await ShowDialogSafelyAsync(confirm) != ContentDialogResult::Primary)
+        {
+            co_return;
+        }
+        if (m_profile_folder_sync_running || m_profile_mod_operation_running || m_profile_mod_toggle_running)
         {
             co_return;
         }

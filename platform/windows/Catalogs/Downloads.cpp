@@ -29,7 +29,8 @@ namespace winrt::WaypointWindows::implementation
         }
         auto const profile = ActiveProfile();
         if (!profile || profile->id != m_profile_mods_profile_id || m_profile_mods_loading
-            || m_profile_mod_operation_running)
+            || m_profile_mod_operation_running || m_profile_mod_toggle_running
+            || m_profile_folder_sync_running)
         {
             CatalogPackageOperationStatusText().Text(Text(L"CatalogPackageProfileRequiredStatus"));
             co_return;
@@ -51,7 +52,7 @@ namespace winrt::WaypointWindows::implementation
                 }
                 auto const artifact = value.GetObject();
                 if (artifact.GetNamedString(L"operating_system", L"") == L"windows"
-                    && artifact.GetNamedString(L"architecture", L"") == L"x86-64")
+                    && artifact.GetNamedString(L"architecture", L"") == CurrentCatalogArchitecture())
                 {
                     has_platform_artifact = true;
                     break;
@@ -205,7 +206,8 @@ namespace winrt::WaypointWindows::implementation
                     + Text(L"CatalogPackagePlanEnabledPrefix") + L" "
                     + Text(enabled_value.GetBoolean() ? L"CatalogPackagePlanEnabledYes" : L"CatalogPackagePlanEnabledNo") + L"\n"
                     + L"  " + Text(L"CatalogPackagePlanDependenciesPrefix") + L" " + dependency_text + L"\n"
-                    + L"  " + *filename + L" · " + to_hstring(*artifact_size) + L" bytes · SHA-256 " + *artifact_sha + L"\n";
+                    + L"  " + *filename + L" · " + to_hstring(*artifact_size) + L" "
+                    + Text(L"LocalPackageBytesSuffix") + L" · " + Text(L"CatalogArtifactHashLabel") + L" " + *artifact_sha + L"\n";
                 planned_package_text.append(line.c_str());
             }
             valid_preview = valid_preview && root_found;
@@ -244,35 +246,12 @@ namespace winrt::WaypointWindows::implementation
         m_catalog_package_confirmation_open = true;
         UpdateCatalogReleaseControls();
         ContentDialog confirmation;
-        confirmation.XamlRoot(MainRoot().XamlRoot());
         confirmation.Title(winrt::box_value(Text(L"CatalogPackageReviewTitle")));
         confirmation.Content(review_scroll);
         confirmation.PrimaryButtonText(Text(L"CatalogPackageDownloadConfirmAction"));
         confirmation.CloseButtonText(Text(L"CancelButton"));
         confirmation.DefaultButton(ContentDialogButton::Close);
-        ContentDialogResult decision{ ContentDialogResult::None };
-        try
-        {
-            decision = co_await confirmation.ShowAsync();
-        }
-        catch (hresult_error const& error)
-        {
-            m_catalog_package_confirmation_open = false;
-            UpdateCatalogControls();
-            UpdateCatalogReleaseControls();
-            CatalogPackageOperationStatusText().Text(
-                Text(L"CatalogPackageActionFailedStatus") + L" " + error.message());
-            co_return;
-        }
-        catch (std::exception const& error)
-        {
-            m_catalog_package_confirmation_open = false;
-            UpdateCatalogControls();
-            UpdateCatalogReleaseControls();
-            CatalogPackageOperationStatusText().Text(
-                Text(L"CatalogPackageActionFailedStatus") + L" " + to_hstring(error.what()));
-            co_return;
-        }
+        auto const decision = co_await ShowDialogSafelyAsync(confirmation);
         m_catalog_package_confirmation_open = false;
         if (decision != ContentDialogResult::Primary)
         {
@@ -318,6 +297,7 @@ namespace winrt::WaypointWindows::implementation
         std::uint64_t downloaded_count{};
         std::uint64_t reused_count{};
         bool valid_result{};
+        bool invalid_response{};
         co_await winrt::resume_background();
         try
         {
@@ -375,7 +355,7 @@ namespace winrt::WaypointWindows::implementation
                 && valid_counts && valid_flags;
             if (!valid_result)
             {
-                error_message = Text(L"CatalogPackageInvalidResponseStatus");
+                invalid_response = true;
             }
             else
             {
@@ -396,7 +376,11 @@ namespace winrt::WaypointWindows::implementation
         co_await ui_thread;
         SetCatalogPackageOperationBusy(false);
         hstring completion_status;
-        if (!error_message.empty())
+        if (invalid_response)
+        {
+            completion_status = Text(L"CatalogPackageActionFailedStatus") + L" " + Text(L"CatalogPackageInvalidResponseStatus");
+        }
+        else if (!error_message.empty())
         {
             completion_status = Text(L"CatalogPackageActionFailedStatus") + L" " + error_message;
         }

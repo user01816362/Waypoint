@@ -14,13 +14,12 @@ namespace winrt::WaypointWindows::implementation
             co_return;
         }
         ContentDialog confirm;
-        confirm.XamlRoot(MainRoot().XamlRoot());
         confirm.Title(winrt::box_value(Text(L"ConfigurationSaveConfirmTitle")));
         confirm.Content(winrt::box_value(Text(L"ConfigurationSaveConfirmDescription") + L"\n\n" + FromUtf8(m_configuration_package_id)));
         confirm.PrimaryButtonText(Text(L"ConfigurationSaveAction"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
-        if (co_await confirm.ShowAsync() == ContentDialogResult::Primary)
+        if (co_await ShowDialogSafelyAsync(confirm) == ContentDialogResult::Primary)
         {
             co_await PersistProfileConfigurationAsync(false);
         }
@@ -34,7 +33,6 @@ namespace winrt::WaypointWindows::implementation
             co_return;
         }
         ContentDialog confirm;
-        confirm.XamlRoot(MainRoot().XamlRoot());
         confirm.Title(winrt::box_value(Text(L"ConfigurationClearConfirmTitle")));
         confirm.Content(winrt::box_value(Text(m_configuration_dirty
             ? L"ConfigurationClearConfirmWithDraftDescription" : L"ConfigurationClearConfirmDescription")
@@ -42,7 +40,7 @@ namespace winrt::WaypointWindows::implementation
         confirm.PrimaryButtonText(Text(L"ConfigurationClearAction"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
-        if (co_await confirm.ShowAsync() == ContentDialogResult::Primary)
+        if (co_await ShowDialogSafelyAsync(confirm) == ContentDialogResult::Primary)
         {
             co_await PersistProfileConfigurationAsync(true);
         }
@@ -57,13 +55,12 @@ namespace winrt::WaypointWindows::implementation
             co_return;
         }
         ContentDialog confirm;
-        confirm.XamlRoot(MainRoot().XamlRoot());
         confirm.Title(winrt::box_value(Text(L"ConfigurationReloadConfirmTitle")));
         confirm.Content(winrt::box_value(Text(L"ConfigurationReloadConfirmDescription")));
         confirm.PrimaryButtonText(Text(L"ConfigurationReloadAction"));
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
-        if (co_await confirm.ShowAsync() != ContentDialogResult::Primary)
+        if (co_await ShowDialogSafelyAsync(confirm) != ContentDialogResult::Primary)
         {
             co_return;
         }
@@ -82,7 +79,6 @@ namespace winrt::WaypointWindows::implementation
         m_configuration_transition_running = true;
         UpdateConfigurationControls();
         ContentDialog dialog;
-        dialog.XamlRoot(MainRoot().XamlRoot());
         dialog.Title(winrt::box_value(Text(L"ConfigurationUnsavedTitle")));
         dialog.Content(winrt::box_value(Text(m_configuration_stale
             ? L"ConfigurationUnsavedStaleDescription" : L"ConfigurationUnsavedDescription")));
@@ -93,7 +89,7 @@ namespace winrt::WaypointWindows::implementation
         dialog.SecondaryButtonText(Text(L"ConfigurationDiscardAction"));
         dialog.CloseButtonText(Text(L"ConfigurationKeepEditingAction"));
         dialog.DefaultButton(ContentDialogButton::Close);
-        auto const result = co_await dialog.ShowAsync();
+        auto const result = co_await ShowDialogSafelyAsync(dialog);
         bool proceed{};
         if (result == ContentDialogResult::Primary)
         {
@@ -124,7 +120,6 @@ namespace winrt::WaypointWindows::implementation
         m_configuration_transition_running = true;
         UpdateConfigurationControls();
         ContentDialog dialog;
-        dialog.XamlRoot(MainRoot().XamlRoot());
         dialog.Title(winrt::box_value(Text(L"ConfigurationUnsavedTitle")));
         dialog.Content(winrt::box_value(Text(m_configuration_stale
             ? L"ConfigurationUnsavedStaleDescription" : L"ConfigurationUnsavedDescription")));
@@ -135,7 +130,7 @@ namespace winrt::WaypointWindows::implementation
         dialog.SecondaryButtonText(Text(L"ConfigurationDiscardAction"));
         dialog.CloseButtonText(Text(L"ConfigurationKeepEditingAction"));
         dialog.DefaultButton(ContentDialogButton::Close);
-        auto const result = co_await dialog.ShowAsync();
+        auto const result = co_await ShowDialogSafelyAsync(dialog);
         bool proceed{};
         if (result == ContentDialogResult::Primary)
         {

@@ -49,7 +49,7 @@ namespace winrt::WaypointWindows::implementation
                 && count < static_cast<double>(std::numeric_limits<std::int64_t>::max()))
             {
                 package_count = static_cast<std::uint64_t>(count);
-                auto const catalog = result.GetNamedObject(L"catalog", nullptr);
+                auto const catalog = TryGetObject(result, L"catalog");
                 if (catalog)
                 {
                     auto const refresh_status = TryGetString(catalog, L"last_refresh_status");
@@ -76,8 +76,7 @@ namespace winrt::WaypointWindows::implementation
         SetCatalogOperationBusy(false);
         if (!error_message.empty())
         {
-            RefreshCatalogs();
-            CatalogOperationStatusText().Text(Text(L"CatalogRefreshFailedStatus") + L" " + error_message);
+            RefreshCatalogs(Text(L"CatalogRefreshFailedStatus") + L" " + error_message, false);
             co_return;
         }
         if (!valid_result)
@@ -85,12 +84,7 @@ namespace winrt::WaypointWindows::implementation
             CatalogOperationStatusText().Text(Text(L"CatalogRefreshInvalidResponseStatus"));
             co_return;
         }
-        RefreshCatalogs();
-        CatalogOperationStatusText().Text(FormatCount(Text(L"CatalogRefreshedStatus"), package_count));
-        if (m_catalog_search_has_run)
-        {
-            BeginCatalogSearch();
-        }
+        RefreshCatalogs(FormatCount(Text(L"CatalogRefreshedStatus"), package_count), true);
     }
 
     void MainWindow::SearchCatalogs_Click(IInspectable const&, RoutedEventArgs const&)
@@ -120,10 +114,19 @@ namespace winrt::WaypointWindows::implementation
             ? Utf8(unbox_value<hstring>(selected_filter.Tag()))
             : std::string{"all"};
         ++m_catalog_detail_generation;
+        m_catalog_detail_id.clear();
+        m_catalog_detail_package_id.clear();
+        m_catalog_detail_package_name.clear();
+        m_catalog_releases.clear();
+        m_updating_catalog_release_selection = true;
+        CatalogPackageVersionCombo().Items().Clear();
+        CatalogPackageVersionCombo().SelectedIndex(-1);
+        m_updating_catalog_release_selection = false;
         m_updating_catalog_results = true;
         CatalogResultsList().Items().Clear();
         m_catalog_results.clear();
         CatalogPackageDetailsText().Text(Text(L"CatalogSelectPackageStatus"));
+        CatalogPackageOperationStatusText().Text(Text(L"CatalogPackageSelectReleaseStatus"));
         m_updating_catalog_results = false;
         SetCatalogOperationBusy(true);
         CatalogSearchStatusText().Text(Text(L"CatalogSearchingStatus"));
@@ -167,7 +170,7 @@ namespace winrt::WaypointWindows::implementation
                         continue;
                     }
                     auto const hit = value.GetObject();
-                    auto const package = hit.GetNamedObject(L"package", nullptr);
+                    auto const package = TryGetObject(hit, L"package");
                     if (!package)
                     {
                         continue;
@@ -328,7 +331,7 @@ namespace winrt::WaypointWindows::implementation
         try
         {
             CatalogPackageDetailsText().Text(FormatCatalogPackageDetails(result));
-            auto const package = result.GetNamedObject(L"package", nullptr);
+            auto const package = TryGetObject(result, L"package");
             auto const releases = package
                 ? TryGetArray(package, L"releases")
                 : std::optional<JsonArray>{};
@@ -393,21 +396,25 @@ namespace winrt::WaypointWindows::implementation
     {
         auto const profile = ActiveProfile();
         auto const profile_loaded = profile && m_profile_mods_profile_id == profile->id
-            && !m_profile_mods_loading && !m_profile_mod_operation_running;
+            && !m_profile_mods_loading && !m_profile_mod_operation_running
+            && !m_profile_mod_toggle_running && !m_profile_folder_sync_running;
         auto const selected_index = CatalogPackageVersionCombo().SelectedIndex();
         auto const has_release = selected_index >= 0
             && static_cast<std::size_t>(selected_index) < m_catalog_releases.size();
         auto const busy = m_catalog_package_operation_running || m_catalog_package_confirmation_open
             || m_catalog_operation_running || m_profile_mod_operation_running
+            || m_profile_mod_toggle_running || m_profile_folder_sync_running
             || m_profile_mod_update_confirmation_open;
+        auto const search_busy = m_catalog_package_operation_running || m_catalog_operation_running
+            || m_profile_mod_operation_running || m_profile_mod_toggle_running
+            || m_profile_folder_sync_running || m_profile_mod_update_confirmation_open;
         CatalogPackageVersionCombo().IsEnabled(!busy && !m_catalog_releases.empty());
-        CatalogResultsList().IsEnabled(!m_catalog_package_operation_running && !m_profile_mod_operation_running);
-        SearchCatalogsButton().IsEnabled(!m_catalog_package_operation_running && !m_catalog_operation_running
-            && !m_profile_mod_operation_running && !m_profile_mod_update_confirmation_open);
-        CatalogSearchBox().IsEnabled(!m_catalog_package_operation_running && !m_catalog_operation_running
-            && !m_profile_mod_operation_running && !m_profile_mod_update_confirmation_open);
-        CatalogSearchSourceCombo().IsEnabled(!m_catalog_package_operation_running && !m_catalog_operation_running
-            && !m_profile_mod_operation_running && !m_profile_mod_update_confirmation_open);
+        CatalogResultsList().IsEnabled(!m_catalog_package_operation_running && !m_profile_mod_operation_running
+            && !m_profile_mod_toggle_running && !m_profile_folder_sync_running);
+        SearchCatalogsButton().IsEnabled(!search_busy);
+        CatalogSearchBox().IsEnabled(!search_busy);
+        CatalogSearchSourceCombo().IsEnabled(!search_busy);
+        CatalogProfileFilterCombo().IsEnabled(!search_busy);
 
         bool resolution_ready{};
         bool has_platform_artifact{};
@@ -429,7 +436,7 @@ namespace winrt::WaypointWindows::implementation
                     }
                     auto const artifact = value.GetObject();
                     if (artifact.GetNamedString(L"operating_system", L"") == L"windows"
-                        && artifact.GetNamedString(L"architecture", L"") == L"x86-64")
+                        && artifact.GetNamedString(L"architecture", L"") == CurrentCatalogArchitecture())
                     {
                         has_platform_artifact = true;
                         break;
@@ -462,7 +469,11 @@ namespace winrt::WaypointWindows::implementation
         }
         else if (!has_platform_artifact)
         {
+#if defined(_M_ARM64)
+            CatalogPackageOperationStatusText().Text(Text(L"CatalogPackageNoArtifactArm64Status"));
+#else
             CatalogPackageOperationStatusText().Text(Text(L"CatalogPackageNoArtifactStatus"));
+#endif
         }
         else
         {

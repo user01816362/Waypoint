@@ -11,6 +11,10 @@
   <data name="LibrarySummaryControl.Text" xml:space="preserve"><value>Add and inspect game installations, review support, and choose an available launch route.</value></data>
   <data name="ActiveProfileSummaryControl.Text" xml:space="preserve"><value>No active profile selected.</value></data>
   <data name="ActiveProfilePrefix" xml:space="preserve"><value>Active profile:</value></data>
+  <data name="ActiveGamePrefix" xml:space="preserve"><value>Active game:</value></data>
+  <data name="NoActiveGameStatus" xml:space="preserve"><value>No active game selected</value></data>
+  <data name="ActiveWorkspaceSummaryProfilePrefix" xml:space="preserve"><value>Profile:</value></data>
+  <data name="CloseButton" xml:space="preserve"><value>Close</value></data>
   <data name="ReadyStatusControl.Text" xml:space="preserve"><value>Ready</value></data>
   <data name="GameInstallationsHeadingControl.Text" xml:space="preserve"><value>Game installations</value></data>
   <data name="GameInstallationsDescriptionControl.Text" xml:space="preserve"><value>Find games through a store or choose a folder containing one or more games.</value></data>
@@ -25,6 +29,16 @@
   <data name="SelectGameInstallationButton.Content" xml:space="preserve"><value>Manage Mods</value></data>
   <data name="LaunchStandardGameButton.Content" xml:space="preserve"><value>Play via Steam</value></data>
   <data name="RemoveGameInstallationButton.Content" xml:space="preserve"><value>Remove from Waypoint</value></data>
+  <data name="GameCardManageModsLabel" xml:space="preserve"><value>Manage Mods</value></data>
+  <data name="GameCardPlaySteamLabel" xml:space="preserve"><value>Play via Steam</value></data>
+  <data name="GameCardRemoveLabel" xml:space="preserve"><value>Remove from Waypoint</value></data>
+  <data name="GameCardSetActiveLabel" xml:space="preserve"><value>Set active</value></data>
+  <data name="GameCardDetailsLabel" xml:space="preserve"><value>Installation details</value></data>
+  <data name="GameCardActiveBadge" xml:space="preserve"><value>Active</value></data>
+  <data name="GameCardMoreActionsAutomationName" xml:space="preserve"><value>More actions</value></data>
+  <data name="GameCardProfileCountOneLabel" xml:space="preserve"><value>1 profile</value></data>
+  <data name="GameCardProfileCountLabel" xml:space="preserve"><value>{count} profiles</value></data>
+  <data name="GameCardNoProfilesLabel" xml:space="preserve"><value>No profiles yet</value></data>
   <data name="GameInstallationSourceSteam" xml:space="preserve"><value>Steam</value></data>
   <data name="GameInstallationSourceHeroicEpic" xml:space="preserve"><value>Heroic · Epic Games Store</value></data>
   <data name="GameInstallationSourceHeroicGog" xml:space="preserve"><value>Heroic · GOG</value></data>
@@ -146,6 +160,8 @@
   <data name="ProfileFolderSyncConflictControl.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profile folder conflict details and preserved copies</value></data>
   <data name="UseLocalProfileCopyButton.Content" xml:space="preserve"><value>Use local profile</value></data>
   <data name="UseSharedProfileCopyButton.Content" xml:space="preserve"><value>Use shared profile</value></data>
+  <data name="UseLocalProfileCopyLabel" xml:space="preserve"><value>Use local profile</value></data>
+  <data name="UseSharedProfileCopyLabel" xml:space="preserve"><value>Use shared profile</value></data>
   <data name="ProfileFolderSyncPickerTitle" xml:space="preserve"><value>Choose a folder for profile sync</value></data>
   <data name="ProfileFolderSyncProfileUnavailableStatus" xml:space="preserve"><value>Select a profile before syncing.</value></data>
   <data name="ProfileFolderSyncRunningStatus" xml:space="preserve"><value>Checking the selected folder…</value></data>
@@ -176,7 +192,8 @@
   <data name="ProfileFolderSyncUseSharedDescription" xml:space="preserve"><value>Waypoint will replace this profile’s contents with the selected shared copy and publish a resolved revision. This device keeps its own installation scope; installation IDs are not transferred between devices. The local and shared conflict copies remain preserved.</value></data>
   <data name="ProfileModsHeadingControl.Text" xml:space="preserve"><value>Installed mods</value></data>
   <data name="ProfileModsDescriptionControl.Text" xml:space="preserve"><value>Review packages in the active profile and update catalog packages when a verified candidate is available. Package changes stay in Waypoint's private store and profile; game files are not changed.</value></data>
-  <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Choose a mod file or drop it here (ZIP, DLL, dylib, SO)</value></data>
+  <data name="ImportLocalPackageButton.Content" xml:space="preserve"><value>Import local mod…</value></data>
+  <data name="ImportLocalPackageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Import local mod file (ZIP, DLL, dylib, or SO), or drop a file on this page</value></data>
   <data name="RefreshProfileModsButton.Content" xml:space="preserve"><value>Refresh profile mods</value></data>
   <data name="UpdateAllProfileModsButton.Content" xml:space="preserve"><value>Update all available</value></data>
   <data name="UpdateAllProfileModsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review and update every profile package with an available candidate</value></data>
@@ -352,6 +369,7 @@
   <data name="CatalogSearchSourceCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Filter by catalog source</value></data>
   <data name="CatalogProfileFilterCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Filter by active profile</value></data>
   <data name="AllCatalogsOption.Content" xml:space="preserve"><value>All enabled catalogs</value></data>
+  <data name="AllCatalogsOptionLabel" xml:space="preserve"><value>All enabled catalogs</value></data>
   <data name="AllPackagesOption.Content" xml:space="preserve"><value>All packages</value></data>
   <data name="ProfileMemberPackagesOption.Content" xml:space="preserve"><value>In active profile</value></data>
   <data name="PackagesNotInProfileOption.Content" xml:space="preserve"><value>Not in active profile</value></data>
@@ -493,6 +511,7 @@
   <data name="CatalogPackagePlanDependenciesPrefix" xml:space="preserve"><value>dependencies</value></data>
   <data name="CatalogPackagePlanFingerprintPrefix" xml:space="preserve"><value>Reviewed plan SHA-256:</value></data>
   <data name="CatalogPackageNoArtifactStatus" xml:space="preserve"><value>This release has no Windows x64 archive.</value></data>
+  <data name="CatalogPackageNoArtifactArm64Status" xml:space="preserve"><value>This release has no Windows ARM64 archive.</value></data>
   <data name="CatalogPackageReadyStatus" xml:space="preserve"><value>Review this release and its complete dependency plan before downloading.</value></data>
   <data name="CatalogPackageReviewTitle" xml:space="preserve"><value>Review package download</value></data>
   <data name="CatalogPackageReviewIntro" xml:space="preserve"><value>Waypoint will download and verify the package archive and its dependencies:</value></data>
@@ -565,6 +584,8 @@
   <data name="RenameProfileButton" xml:space="preserve"><value>Rename</value></data>
   <data name="DeleteProfileButtonControl.Content" xml:space="preserve"><value>Delete</value></data>
   <data name="ExportProfileButton.Content" xml:space="preserve"><value>Export</value></data>
+  <data name="ExportProfileLabel" xml:space="preserve"><value>Export</value></data>
+  <data name="DefaultProfileBundleFileName" xml:space="preserve"><value>Waypoint.zip</value></data>
   <data name="RestoreProfileButtonControl.Content" xml:space="preserve"><value>Restore</value></data>
   <data name="ChangeProfileTargetButton.Content" xml:space="preserve"><value>Change profile scope</value></data>
   <data name="MoveProfileToUnassignedButton.Content" xml:space="preserve"><value>Move to unassigned</value></data>
@@ -807,17 +828,17 @@
   <data name="NavigationShortcutsExpander.Header" xml:space="preserve"><value>Navigation shortcuts</value></data>
   <data name="NavigationShortcutsDescription.Text" xml:space="preserve"><value>Choose a number for each section. The shortcut uses Control+Alt; duplicate assignments are blocked.</value></data>
   <data name="LibraryShortcutLabel.Text" xml:space="preserve"><value>Library</value></data>
-  <data name="LibraryShortcutCombo.AutomationProperties.Name" xml:space="preserve"><value>Library navigation shortcut</value></data>
+  <data name="LibraryShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Library navigation shortcut</value></data>
   <data name="ProfilesShortcutLabel.Text" xml:space="preserve"><value>Profiles</value></data>
-  <data name="ProfilesShortcutCombo.AutomationProperties.Name" xml:space="preserve"><value>Profiles navigation shortcut</value></data>
+  <data name="ProfilesShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Profiles navigation shortcut</value></data>
   <data name="ModsShortcutLabel.Text" xml:space="preserve"><value>Mods</value></data>
-  <data name="ModsShortcutCombo.AutomationProperties.Name" xml:space="preserve"><value>Mods navigation shortcut</value></data>
+  <data name="ModsShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mods navigation shortcut</value></data>
   <data name="ConfigurationShortcutLabel.Text" xml:space="preserve"><value>Configuration</value></data>
-  <data name="ConfigurationShortcutCombo.AutomationProperties.Name" xml:space="preserve"><value>Configuration navigation shortcut</value></data>
+  <data name="ConfigurationShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Configuration navigation shortcut</value></data>
   <data name="ActivityShortcutLabel.Text" xml:space="preserve"><value>Activity</value></data>
-  <data name="ActivityShortcutCombo.AutomationProperties.Name" xml:space="preserve"><value>Activity navigation shortcut</value></data>
+  <data name="ActivityShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Activity navigation shortcut</value></data>
   <data name="SettingsShortcutLabel.Text" xml:space="preserve"><value>Settings</value></data>
-  <data name="SettingsShortcutCombo.AutomationProperties.Name" xml:space="preserve"><value>Settings navigation shortcut</value></data>
+  <data name="SettingsShortcutCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings navigation shortcut</value></data>
   <data name="ShortcutOff" xml:space="preserve"><value>Off</value></data>
   <data name="NavigationShortcutStatusControl.Text" xml:space="preserve"><value></value></data>
   <data name="ShortcutConflictStatus" xml:space="preserve"><value>Two sections use the same shortcut. Choose a different number for each section.</value></data>
@@ -877,6 +898,30 @@
   <data name="ModsInstalledOption.Content" xml:space="preserve"><value>Installed</value></data>
   <data name="ModsBrowseOption.Content" xml:space="preserve"><value>Browse</value></data>
   <data name="ModsSourcesOption.Content" xml:space="preserve"><value>Sources</value></data>
+  <data name="ModsInstalledItem.Text" xml:space="preserve"><value>Installed</value></data>
+  <data name="ModsBrowseItem.Text" xml:space="preserve"><value>Browse</value></data>
+  <data name="ModsSourcesItem.Text" xml:space="preserve"><value>Sources</value></data>
+  <data name="ProfileModsFilterCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Filter installed packages by state</value></data>
+  <data name="ProfileModsFilterAllOption.Content" xml:space="preserve"><value>All</value></data>
+  <data name="ProfileModsFilterEnabledOption.Content" xml:space="preserve"><value>Enabled</value></data>
+  <data name="ProfileModsFilterDisabledOption.Content" xml:space="preserve"><value>Disabled</value></data>
+  <data name="ProfileModsSortCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Sort installed packages</value></data>
+  <data name="ProfileModsSortNameOption.Content" xml:space="preserve"><value>Name</value></data>
+  <data name="ProfileModsSortEnabledFirstOption.Content" xml:space="preserve"><value>Enabled first</value></data>
+  <data name="ProfileModsSortVersionOption.Content" xml:space="preserve"><value>Version</value></data>
+  <data name="ProfileModToggleOn" xml:space="preserve"><value>Enabled</value></data>
+  <data name="ProfileModToggleOff" xml:space="preserve"><value>Disabled</value></data>
+  <data name="ProfileModPinnedBadge" xml:space="preserve"><value>Pinned</value></data>
+  <data name="ProfileModIgnoredBadge" xml:space="preserve"><value>Ignored</value></data>
+  <data name="ProfileModMenuPinLabel" xml:space="preserve"><value>Pin version</value></data>
+  <data name="ProfileModMenuClearPinLabel" xml:space="preserve"><value>Clear pin</value></data>
+  <data name="ProfileModMenuIgnoreLabel" xml:space="preserve"><value>Ignore version</value></data>
+  <data name="ProfileModMenuClearIgnoreLabel" xml:space="preserve"><value>Clear ignored version</value></data>
+  <data name="ProfileModMenuDetailsLabel" xml:space="preserve"><value>Details</value></data>
+  <data name="ProfileModMenuRemoveLabel" xml:space="preserve"><value>Remove from profile</value></data>
+  <data name="ProfileModMoreActionsAutomationName" xml:space="preserve"><value>More actions</value></data>
+  <data name="ProfileModPinDialogTitle" xml:space="preserve"><value>Pin package version</value></data>
+  <data name="ProfileModIgnoreDialogTitle" xml:space="preserve"><value>Ignore package version</value></data>
   <data name="DropOneMod" xml:space="preserve"><value>Drop one local mod on the active profile.</value></data>
   <data name="ModEnabledLabel" xml:space="preserve"><value>Enabled in profile</value></data>
   <data name="ClearActivityButton.Content" xml:space="preserve"><value>Clear recent activity</value></data>

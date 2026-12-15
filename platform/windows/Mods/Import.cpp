@@ -44,7 +44,10 @@ namespace winrt::WaypointWindows::implementation
     winrt::fire_and_forget MainWindow::ReviewModFile(hstring dropped)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        if (!m_core || m_profile_mods_loading || m_profile_mod_operation_running)
+        if (!m_core || m_profile_mods_loading || m_profile_mod_operation_running
+            || m_profile_mod_toggle_running || m_profile_folder_sync_running
+            || m_profile_mod_update_confirmation_open || m_catalog_operation_running
+            || m_catalog_package_operation_running || m_catalog_package_confirmation_open)
         {
             co_return;
         }
@@ -96,7 +99,7 @@ namespace winrt::WaypointWindows::implementation
                 auto const result = m_core->Request(review_command).GetObject();
                 preview.review_id = Utf8(result.GetNamedString(L"review_id", L""));
                 pending_review_id = preview.review_id;
-                if (auto const fields = result.GetNamedObject(L"suggestions", nullptr))
+                if (auto const fields = TryGetObject(result, L"suggestions"))
                 {
                     preview.suggested_id = fields.GetNamedString(L"package_id", L"");
                     preview.suggested_version = fields.GetNamedString(L"version", L"");
@@ -234,13 +237,12 @@ namespace winrt::WaypointWindows::implementation
             review_scroll.MaxHeight(480);
 
             ContentDialog review_dialog;
-            review_dialog.XamlRoot(MainRoot().XamlRoot());
             review_dialog.Title(winrt::box_value(Text(L"LocalPackageReviewTitle")));
             review_dialog.Content(review_scroll);
             review_dialog.PrimaryButtonText(Text(L"LocalPackageImportConfirmAction"));
             review_dialog.CloseButtonText(Text(L"CancelButton"));
             review_dialog.DefaultButton(ContentDialogButton::Close);
-            if (co_await review_dialog.ShowAsync() != ContentDialogResult::Primary)
+            if (co_await ShowDialogSafelyAsync(review_dialog) != ContentDialogResult::Primary)
             {
                 CancelLocalPackageReviewAsync(std::move(pending_review_id));
                 SetProfileModOperationBusy(false);
@@ -343,7 +345,8 @@ namespace winrt::WaypointWindows::implementation
                     std::wstring normalized_error(import_error.c_str());
                     std::transform(normalized_error.begin(), normalized_error.end(), normalized_error.begin(),
                         [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
-                    auto const stale = normalized_error.find(L"revision") != std::wstring::npos
+                    auto const stale = import_error == Text(L"ManagerError_review_changed")
+                        || normalized_error.find(L"revision") != std::wstring::npos
                         || normalized_error.find(L"stale") != std::wstring::npos;
                     m_profile_mod_refresh_notice = (stale ? Text(L"LocalPackageStaleRevisionStatus") : Text(L"LocalPackageImportFailedStatus"))
                         + L" " + import_error;

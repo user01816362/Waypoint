@@ -26,6 +26,7 @@ namespace winrt::WaypointWindows::implementation
     {
         [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_profile_mods_loading || m_profile_mod_operation_running
+            || m_profile_mod_toggle_running || m_profile_folder_sync_running
             || m_profile_mod_update_confirmation_open || m_catalog_operation_running
             || m_catalog_package_operation_running || m_catalog_package_confirmation_open)
         {
@@ -129,38 +130,14 @@ namespace winrt::WaypointWindows::implementation
                 failed_package_id = candidate.package_id;
                 break;
             }
-            auto const row_index = static_cast<std::size_t>(row - m_profile_mods.begin());
-            if (row_index >= ProfileModsList().Items().Size())
+            auto const plan_entry = m_profile_mod_update_plan_sha256.find(candidate.package_id);
+            if (plan_entry == m_profile_mod_update_plan_sha256.end() || !IsSha256Hex(plan_entry->second))
             {
                 invalid_response = true;
                 failed_package_id = candidate.package_id;
                 break;
             }
-            auto const item = ProfileModsList().Items().GetAt(static_cast<std::uint32_t>(row_index)).try_as<ListViewItem>();
-            if (!item || !item.Tag())
-            {
-                invalid_response = true;
-                failed_package_id = candidate.package_id;
-                break;
-            }
-            hstring plan_sha256;
-            try
-            {
-                plan_sha256 = unbox_value<hstring>(item.Tag());
-            }
-            catch (hresult_error const&)
-            {
-                invalid_response = true;
-                failed_package_id = candidate.package_id;
-                break;
-            }
-            auto const expected_plan_sha256 = Utf8(plan_sha256);
-            if (!IsSha256Hex(expected_plan_sha256))
-            {
-                invalid_response = true;
-                failed_package_id = candidate.package_id;
-                break;
-            }
+            auto const plan_sha256 = FromUtf8(plan_entry->second);
 
             JsonObject update;
             update.Insert(L"catalog_id", JsonValue::CreateStringValue(FromUtf8(candidate.catalog_id)));
@@ -509,32 +486,13 @@ namespace winrt::WaypointWindows::implementation
         m_profile_mod_update_confirmation_open = true;
         UpdateProfileModControls();
         ContentDialog confirmation;
-        confirmation.XamlRoot(MainRoot().XamlRoot());
         confirmation.Title(winrt::box_value(Text(candidates.size() == 1
             ? L"ProfileModUpdateReviewTitle" : L"ProfileModUpdateAllReviewTitle")));
         confirmation.Content(review_scroll);
         confirmation.PrimaryButtonText(Text(L"ProfileModUpdateConfirmAction"));
         confirmation.CloseButtonText(Text(L"CancelButton"));
         confirmation.DefaultButton(ContentDialogButton::Close);
-        ContentDialogResult decision{ ContentDialogResult::None };
-        try
-        {
-            decision = co_await confirmation.ShowAsync();
-        }
-        catch (hresult_error const& error)
-        {
-            m_profile_mod_update_confirmation_open = false;
-            SetProfileModOperationBusy(false);
-            ProfileModsStatusText().Text(Text(L"ProfileModUpdateReviewFailedStatus") + L" " + error.message());
-            co_return;
-        }
-        catch (std::exception const& error)
-        {
-            m_profile_mod_update_confirmation_open = false;
-            SetProfileModOperationBusy(false);
-            ProfileModsStatusText().Text(Text(L"ProfileModUpdateReviewFailedStatus") + L" " + to_hstring(error.what()));
-            co_return;
-        }
+        auto const decision = co_await ShowDialogSafelyAsync(confirmation);
         m_profile_mod_update_confirmation_open = false;
         UpdateProfileModControls();
         if (decision != ContentDialogResult::Primary)

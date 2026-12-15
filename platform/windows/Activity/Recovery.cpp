@@ -114,16 +114,24 @@ namespace winrt::WaypointWindows::implementation
         PackageRecoveryStatusText().Text(Text(L"PackageRecoveryPendingCountStatus") + L" "
             + to_hstring(m_pending_package_operations.size()));
 
+        auto const recovery_card_style = LookupStyle(L"WaypointRecoveryCardStyle");
         for (auto const& operation : m_pending_package_operations)
         {
             auto const title_text = operation.package_id && operation.version
                 ? FromUtf8(*operation.package_id) + L" · " + FromUtf8(*operation.version)
                 : FromUtf8(operation.operation_id);
             Border card;
-            card.Padding(Thickness{ 12, 12, 12, 12 });
-            card.CornerRadius(CornerRadius{ 8, 8, 8, 8 });
-            card.BorderThickness(Thickness{ 1, 1, 1, 1 });
-            card.Margin(Thickness{ 0, 6, 0, 6 });
+            if (recovery_card_style)
+            {
+                card.Style(recovery_card_style);
+            }
+            else
+            {
+                card.Padding(Thickness{ 12, 12, 12, 12 });
+                card.CornerRadius(CornerRadius{ 8, 8, 8, 8 });
+                card.BorderThickness(Thickness{ 1, 1, 1, 1 });
+                card.Margin(Thickness{ 0, 6, 0, 6 });
+            }
             StackPanel body;
             body.Spacing(6);
             TextBlock title;
@@ -172,8 +180,11 @@ namespace winrt::WaypointWindows::implementation
                 Button restore;
                 restore.Content(winrt::box_value(Text(L"PackageRecoveryRestoreAction")));
                 auto const id = operation.operation_id;
-                restore.Click([this, id](IInspectable const&, RoutedEventArgs const&) {
-                    PackageRecoveryActionAsync(id, true);
+                restore.Click([weak = get_weak(), id](IInspectable const&, RoutedEventArgs const&) {
+                    if (auto self = weak.get())
+                    {
+                        self->PackageRecoveryActionAsync(id, true);
+                    }
                 });
                 actions.Children().Append(restore);
             }
@@ -182,8 +193,11 @@ namespace winrt::WaypointWindows::implementation
                 Button discard;
                 discard.Content(winrt::box_value(Text(L"PackageRecoveryDiscardAction")));
                 auto const id = operation.operation_id;
-                discard.Click([this, id](IInspectable const&, RoutedEventArgs const&) {
-                    PackageRecoveryActionAsync(id, false);
+                discard.Click([weak = get_weak(), id](IInspectable const&, RoutedEventArgs const&) {
+                    if (auto self = weak.get())
+                    {
+                        self->PackageRecoveryActionAsync(id, false);
+                    }
                 });
                 actions.Children().Append(discard);
             }
@@ -275,13 +289,12 @@ namespace winrt::WaypointWindows::implementation
         }
 
         ContentDialog confirm;
-        confirm.XamlRoot(MainRoot().XamlRoot());
         confirm.Title(winrt::box_value(Text(restore ? L"PackageRecoveryConfirmRestoreTitle" : L"PackageRecoveryConfirmDiscardTitle")));
         confirm.Content(box_value(confirmation.str()));
         confirm.PrimaryButtonText(Text(restore ? L"PackageRecoveryRestoreAction" : L"PackageRecoveryDiscardAction"));
         confirm.CloseButtonText(Text(L"CancelAction"));
         confirm.DefaultButton(ContentDialogButton::Close);
-        if (co_await confirm.ShowAsync() != ContentDialogResult::Primary)
+        if (co_await ShowDialogSafelyAsync(confirm) != ContentDialogResult::Primary)
         {
             co_return;
         }

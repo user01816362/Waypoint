@@ -5,8 +5,135 @@ namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
+    void MainWindow::ApplyAppearanceTheme(hstring const& appearance)
+    {
+        auto const theme = appearance == L"light" ? ElementTheme::Light
+            : appearance == L"dark" ? ElementTheme::Dark
+            : ElementTheme::Default;
+        auto const titlebar_theme = appearance == L"light"
+            ? Microsoft::UI::Windowing::TitleBarTheme::Light
+            : appearance == L"dark"
+                ? Microsoft::UI::Windowing::TitleBarTheme::Dark
+                : Microsoft::UI::Windowing::TitleBarTheme::UseDefaultAppMode;
+        if (ThemeRoot())
+        {
+            ThemeRoot().RequestedTheme(theme);
+        }
+        if (RootNavigation())
+        {
+            RootNavigation().RequestedTheme(theme);
+        }
+        if (MainRoot())
+        {
+            MainRoot().RequestedTheme(theme);
+        }
+        if (Microsoft::UI::Windowing::AppWindowTitleBar::IsCustomizationSupported())
+        {
+            if (auto const app_window = AppWindow())
+            {
+                if (auto const title_bar = app_window.TitleBar())
+                {
+                    title_bar.PreferredTheme(titlebar_theme);
+                }
+            }
+        }
+    }
+
+    void MainWindow::UpdateSettingsSaveControls()
+    {
+        if (SaveSettingsButton())
+        {
+            SaveSettingsButton().IsEnabled(m_core != nullptr && !m_settings_save_in_flight);
+        }
+    }
+
+    void MainWindow::AppearanceCombo_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
+    {
+        if (m_updating_settings)
+        {
+            return;
+        }
+        auto const item = AppearanceCombo().SelectedItem().try_as<ComboBoxItem>();
+        if (!item || !item.Tag())
+        {
+            return;
+        }
+        auto const appearance = unbox_value<hstring>(item.Tag());
+        ApplyAppearanceTheme(appearance);
+        if (!m_settings_json || !m_core)
+        {
+            return;
+        }
+        if (m_settings_save_in_flight)
+        {
+            m_pending_appearance_save = appearance;
+            return;
+        }
+        m_pending_appearance_save.reset();
+        PersistAppearanceAsync(appearance);
+    }
+
+    winrt::fire_and_forget MainWindow::PersistAppearanceAsync(hstring appearance)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core || m_settings_save_in_flight)
+        {
+            co_return;
+        }
+        m_settings_save_in_flight = true;
+        UpdateSettingsSaveControls();
+
+        winrt::apartment_context ui_thread;
+        hstring next_appearance = std::move(appearance);
+        for (;;)
+        {
+            JsonObject updated_settings{ nullptr };
+            hstring error_message;
+            co_await winrt::resume_background();
+            try
+            {
+                auto const settings = m_core->Request(MakeCommand(L"get-settings")).GetObject();
+                settings.SetNamedValue(L"appearance", JsonValue::CreateStringValue(next_appearance));
+                auto command = MakeCommand(L"save-settings");
+                command.Insert(L"settings", settings);
+                (void)m_core->Request(command);
+                updated_settings = settings;
+            }
+            catch (hresult_error const& error)
+            {
+                error_message = error.message();
+            }
+            catch (std::exception const& error)
+            {
+                error_message = to_hstring(error.what());
+            }
+
+            co_await ui_thread;
+            if (updated_settings)
+            {
+                m_settings_json = updated_settings;
+            }
+            if (m_pending_appearance_save)
+            {
+                next_appearance = std::move(*m_pending_appearance_save);
+                m_pending_appearance_save.reset();
+                continue;
+            }
+            if (!error_message.empty())
+            {
+                SetStatus(Text(L"OperationFailedPrefix") + L" " + error_message);
+            }
+            break;
+        }
+
+        m_settings_save_in_flight = false;
+        UpdateSettingsSaveControls();
+    }
+
     void MainWindow::SetSettingsControls(JsonObject const& settings)
     {
+        BoolGuard guard{ m_updating_settings };
+
         auto const appearance = settings.GetNamedString(L"appearance", L"system");
         auto const appearance_index = appearance == L"light" ? 1 : appearance == L"dark" ? 2 : 0;
         AppearanceCombo().SelectedIndex(appearance_index);
@@ -18,48 +145,52 @@ namespace winrt::WaypointWindows::implementation
         DownloadUpdatesAutomaticallyToggle().IsOn(m_download_updates_automatically);
         auto const locale = settings.GetNamedString(L"locale", L"system");
         auto const rtl = locale == L"system" ? SystemLanguageIsRightToLeft() : IsRightToLeftLanguage(locale.c_str());
-        RootNavigation().FlowDirection(rtl ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
-        MainRoot().FlowDirection(rtl ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
-        auto const theme = appearance == L"light" ? ElementTheme::Light : appearance == L"dark" ? ElementTheme::Dark : ElementTheme::Default;
-        RootNavigation().RequestedTheme(theme);
-        MainRoot().RequestedTheme(theme);
+        auto const direction = rtl ? FlowDirection::RightToLeft : FlowDirection::LeftToRight;
+        if (ThemeRoot())
+        {
+            ThemeRoot().FlowDirection(direction);
+        }
+        RootNavigation().FlowDirection(direction);
+        MainRoot().FlowDirection(direction);
+        ApplyAppearanceTheme(appearance);
         SetNavigationShortcutControls(settings);
     }
 
     void MainWindow::SetNavigationShortcutControls(JsonObject const& settings)
     {
-        m_updating_navigation_shortcuts = true;
-        auto const shortcuts = settings.GetNamedObject(L"shortcuts", JsonObject());
-        auto const controls = std::array{
-            std::pair{ L"open-library", LibraryShortcutCombo() },
-            std::pair{ L"open-profiles", ProfilesShortcutCombo() },
-            std::pair{ L"open-mods", ModsShortcutCombo() },
-            std::pair{ L"open-configuration", ConfigurationShortcutCombo() },
-            std::pair{ L"open-activity", ActivityShortcutCombo() },
-            std::pair{ L"open-settings", SettingsShortcutCombo() },
-        };
-        for (auto const& [action, combo] : controls)
         {
-            std::uint32_t selected{};
-            auto const value = shortcuts.GetNamedValue(action, nullptr);
-            if (value && value.ValueType() == JsonValueType::Object)
+            BoolGuard guard{ m_updating_navigation_shortcuts };
+            auto const shortcuts = TryGetObject(settings, L"shortcuts");
+            auto const controls = std::array{
+                std::pair{ L"open-library", LibraryShortcutCombo() },
+                std::pair{ L"open-profiles", ProfilesShortcutCombo() },
+                std::pair{ L"open-mods", ModsShortcutCombo() },
+                std::pair{ L"open-configuration", ConfigurationShortcutCombo() },
+                std::pair{ L"open-activity", ActivityShortcutCombo() },
+                std::pair{ L"open-settings", SettingsShortcutCombo() },
+            };
+            for (auto const& [action, combo] : controls)
             {
-                auto const key = value.GetObject().GetNamedString(L"key", L"");
-                if (key.size() == 1 && key[0] >= L'1' && key[0] <= L'9')
+                std::uint32_t selected{};
+                auto const value = shortcuts ? shortcuts.GetNamedValue(action, nullptr) : nullptr;
+                if (value && value.ValueType() == JsonValueType::Object)
                 {
-                    selected = static_cast<std::uint32_t>(key[0] - L'0');
+                    auto const key = value.GetObject().GetNamedString(L"key", L"");
+                    if (key.size() == 1 && key[0] >= L'1' && key[0] <= L'9')
+                    {
+                        selected = static_cast<std::uint32_t>(key[0] - L'0');
+                    }
                 }
+                combo.SelectedIndex(static_cast<std::int32_t>(selected));
             }
-            combo.SelectedIndex(selected);
         }
-        m_updating_navigation_shortcuts = false;
         ConfigureNavigationAccelerators(settings);
         UpdateNavigationShortcutConflict();
     }
 
     JsonObject MainWindow::NavigationShortcutsFromControls(JsonObject const& settings)
     {
-        auto shortcuts = settings.GetNamedObject(L"shortcuts", JsonObject());
+        auto shortcuts = settings ? CloneOrEmptyObject(settings, L"shortcuts") : JsonObject{};
         auto const controls = std::array{
             std::pair{ L"open-library", LibraryShortcutCombo() },
             std::pair{ L"open-profiles", ProfilesShortcutCombo() },
@@ -71,7 +202,7 @@ namespace winrt::WaypointWindows::implementation
         for (auto const& [action, combo] : controls)
         {
             auto const selected = combo.SelectedIndex();
-            if (selected == 0 || selected > 9)
+            if (selected <= 0 || selected > 9)
             {
                 shortcuts.Remove(action);
                 continue;
@@ -95,27 +226,18 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::UpdateNavigationShortcutConflict()
     {
-        if (!m_core)
+        if (!NavigationShortcutStatusText())
         {
-            NavigationShortcutStatusText().Text({});
             return;
         }
-        try
+        auto const shortcuts = NavigationShortcutsFromControls(m_settings_json);
+        if (FindNavigationShortcutConflict(shortcuts))
         {
-            auto const settings = m_core->Request(MakeCommand(L"get-settings")).GetObject();
-            auto shortcuts = NavigationShortcutsFromControls(settings);
-            if (auto const conflict = FindNavigationShortcutConflict(shortcuts))
-            {
-                NavigationShortcutStatusText().Text(Text(L"ShortcutConflictStatus"));
-            }
-            else
-            {
-                NavigationShortcutStatusText().Text({});
-            }
+            NavigationShortcutStatusText().Text(Text(L"ShortcutConflictStatus"));
         }
-        catch (hresult_error const& error)
+        else
         {
-            NavigationShortcutStatusText().Text(Text(L"OperationFailedPrefix") + L" " + error.message());
+            NavigationShortcutStatusText().Text({});
         }
     }
 
@@ -123,7 +245,11 @@ namespace winrt::WaypointWindows::implementation
     {
         auto const accelerators = RootNavigation().KeyboardAccelerators();
         accelerators.Clear();
-        auto const shortcuts = settings.GetNamedObject(L"shortcuts", JsonObject());
+        auto const shortcuts = TryGetObject(settings, L"shortcuts");
+        if (!shortcuts)
+        {
+            return;
+        }
         for (auto const& [action, page] : NavigationShortcutActions)
         {
             auto const value = shortcuts.GetNamedValue(action, nullptr);
@@ -215,63 +341,191 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
+        auto const generation = ++m_settings_generation;
+        RefreshSettingsAsync(generation);
+    }
+
+    winrt::fire_and_forget MainWindow::RefreshSettingsAsync(std::uint64_t generation)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core)
+        {
+            co_return;
+        }
+        winrt::apartment_context ui_thread;
+        JsonObject loaded_settings{ nullptr };
+        hstring error_message;
+        co_await winrt::resume_background();
         try
         {
-            SetSettingsControls(m_core->Request(MakeCommand(L"get-settings")).GetObject());
-            if (CheckForUpdatesToggle().IsOn())
-            {
-                if (!m_startup_update_check_started)
-                {
-                    m_startup_update_check_started = true;
-                    BeginAppUpdateCheck(true);
-                }
-            }
-            else
-            {
-                AppUpdateStatusText().Text(Text(L"AppUpdateNoStartupCheckStatus"));
-            }
+            loaded_settings = m_core->Request(MakeCommand(L"get-settings")).GetObject();
         }
         catch (hresult_error const& error)
         {
-            ReportFailure(error);
+            error_message = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            error_message = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        if (generation != m_settings_generation)
+        {
+            co_return;
+        }
+        if (!error_message.empty() || !loaded_settings)
+        {
+            if (!error_message.empty())
+            {
+                SetStatus(Text(L"OperationFailedPrefix") + L" " + error_message);
+            }
+            co_return;
+        }
+
+        m_settings_json = loaded_settings;
+        SetSettingsControls(loaded_settings);
+        UpdateSettingsSaveControls();
+        if (CheckForUpdatesToggle().IsOn())
+        {
+            if (!m_startup_update_check_started)
+            {
+                m_startup_update_check_started = true;
+                BeginAppUpdateCheck(true);
+            }
+        }
+        else
+        {
+            AppUpdateStatusText().Text(Text(L"AppUpdateNoStartupCheckStatus"));
         }
     }
 
-    bool MainWindow::SaveSettingsFromControls()
+    winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::SaveSettingsFromControlsAsync()
     {
+        [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core)
         {
             SetStatus(Text(L"CoreUnavailableStatus"));
-            return false;
+            co_return false;
         }
+        if (m_settings_save_in_flight)
+        {
+            co_return false;
+        }
+
+        hstring appearance = L"system";
+        if (auto const appearance_item = AppearanceCombo().SelectedItem().try_as<ComboBoxItem>();
+            appearance_item && appearance_item.Tag())
+        {
+            appearance = unbox_value<hstring>(appearance_item.Tag());
+        }
+        hstring channel = L"stable";
+        if (auto const channel_item = UpdateChannelCombo().SelectedItem().try_as<ComboBoxItem>();
+            channel_item && channel_item.Tag())
+        {
+            channel = unbox_value<hstring>(channel_item.Tag());
+        }
+        auto const check_on_start = CheckForUpdatesToggle().IsOn();
+        auto const auto_download = check_on_start && DownloadUpdatesAutomaticallyToggle().IsOn();
+        auto const shortcuts = NavigationShortcutsFromControls(m_settings_json);
+        if (FindNavigationShortcutConflict(shortcuts))
+        {
+            NavigationShortcutStatusText().Text(Text(L"ShortcutConflictStatus"));
+            SetStatus(Text(L"ShortcutConflictStatus"));
+            co_return false;
+        }
+
+        m_settings_save_in_flight = true;
+        m_pending_appearance_save.reset();
+        UpdateSettingsSaveControls();
+
+        winrt::apartment_context ui_thread;
+        JsonObject saved_settings{ nullptr };
+        hstring error_message;
+        co_await winrt::resume_background();
         try
         {
             auto const settings = m_core->Request(MakeCommand(L"get-settings")).GetObject();
-            auto const appearance_item = AppearanceCombo().SelectedItem().as<ComboBoxItem>();
-            settings.SetNamedValue(L"appearance", JsonValue::CreateStringValue(unbox_value<hstring>(appearance_item.Tag())));
-            auto const channel_item = UpdateChannelCombo().SelectedItem().as<ComboBoxItem>();
-            settings.SetNamedValue(L"update_channel", JsonValue::CreateStringValue(unbox_value<hstring>(channel_item.Tag())));
-            settings.SetNamedValue(L"check_for_updates_on_start", JsonValue::CreateBooleanValue(CheckForUpdatesToggle().IsOn()));
-            settings.SetNamedValue(L"download_updates_automatically", JsonValue::CreateBooleanValue(DownloadUpdatesAutomaticallyToggle().IsOn()));
-            auto const shortcuts = NavigationShortcutsFromControls(settings);
-            if (FindNavigationShortcutConflict(shortcuts))
-            {
-                NavigationShortcutStatusText().Text(Text(L"ShortcutConflictStatus"));
-                SetStatus(Text(L"ShortcutConflictStatus"));
-                return false;
-            }
+            settings.SetNamedValue(L"appearance", JsonValue::CreateStringValue(appearance));
+            settings.SetNamedValue(L"update_channel", JsonValue::CreateStringValue(channel));
+            settings.SetNamedValue(L"check_for_updates_on_start", JsonValue::CreateBooleanValue(check_on_start));
+            settings.SetNamedValue(L"download_updates_automatically", JsonValue::CreateBooleanValue(auto_download));
             settings.SetNamedValue(L"shortcuts", shortcuts);
             auto command = MakeCommand(L"save-settings");
             command.Insert(L"settings", settings);
-            m_core->Request(command);
-            SetSettingsControls(settings);
-            SetStatus(Text(L"SettingsSavedStatus"));
-            return true;
+            (void)m_core->Request(command);
+            saved_settings = settings;
         }
         catch (hresult_error const& error)
         {
-            ReportFailure(error);
-            return false;
+            error_message = error.message();
         }
+        catch (std::exception const& error)
+        {
+            error_message = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        bool const primary_succeeded = error_message.empty() && static_cast<bool>(saved_settings);
+        if (primary_succeeded)
+        {
+            m_settings_json = saved_settings;
+        }
+
+        hstring pending_appearance_error;
+        while (m_pending_appearance_save)
+        {
+            auto next_appearance = std::move(*m_pending_appearance_save);
+            m_pending_appearance_save.reset();
+            JsonObject updated_settings{ nullptr };
+            pending_appearance_error = {};
+            co_await winrt::resume_background();
+            try
+            {
+                auto const settings = m_core->Request(MakeCommand(L"get-settings")).GetObject();
+                settings.SetNamedValue(L"appearance", JsonValue::CreateStringValue(next_appearance));
+                auto command = MakeCommand(L"save-settings");
+                command.Insert(L"settings", settings);
+                (void)m_core->Request(command);
+                updated_settings = settings;
+            }
+            catch (hresult_error const& error)
+            {
+                pending_appearance_error = error.message();
+            }
+            catch (std::exception const& error)
+            {
+                pending_appearance_error = to_hstring(error.what());
+            }
+
+            co_await ui_thread;
+            if (updated_settings)
+            {
+                m_settings_json = updated_settings;
+                saved_settings = updated_settings;
+            }
+        }
+
+        m_settings_save_in_flight = false;
+        UpdateSettingsSaveControls();
+
+        if (!primary_succeeded)
+        {
+            if (!error_message.empty())
+            {
+                SetStatus(Text(L"OperationFailedPrefix") + L" " + error_message);
+            }
+            co_return false;
+        }
+        SetSettingsControls(saved_settings);
+        if (!pending_appearance_error.empty())
+        {
+            SetStatus(Text(L"OperationFailedPrefix") + L" " + pending_appearance_error);
+        }
+        else
+        {
+            SetStatus(Text(L"SettingsSavedStatus"));
+        }
+        co_return true;
     }
 }

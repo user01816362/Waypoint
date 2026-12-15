@@ -164,13 +164,97 @@ namespace winrt::WaypointWindows::implementation
         RefreshGameInstallationsAsync(Text(L"GameInstallationAddedStatus"));
     }
 
-    winrt::fire_and_forget MainWindow::SelectGameInstallation_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::ShowGameInstallationDetailsAsync(std::string installation_id)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        auto const selected = SelectedGameInstallation();
+        auto const found = FindGameInstallation(installation_id);
+        if (!found)
+        {
+            co_return;
+        }
+        auto const& row = *found;
+
+        auto const source = row.source == "steam" ? Text(L"GameInstallationSourceSteam")
+            : row.source == "heroic-epic" ? Text(L"GameInstallationSourceHeroicEpic")
+            : row.source == "heroic-gog" ? Text(L"GameInstallationSourceHeroicGog")
+            : row.source == "epic-launcher" ? Text(L"GameInstallationSourceEpicLauncher")
+            : row.source == "manual" ? Text(L"GameInstallationSourceManual")
+            : Text(L"GameInstallationSourceProvider");
+        auto const presence = row.present ? Text(L"GameInstallationPresent") : Text(L"GameInstallationMissing");
+        auto const active = row.selected ? Text(L"GameInstallationActive") : Text(L"GameInstallationInactive");
+        auto const build = row.provider_build_id
+            ? Text(row.source == "steam" ? L"GameInstallationBuildPrefix" : L"GameInstallationVersionPrefix") + L": " + FromUtf8(*row.provider_build_id)
+            : Text(L"GameInstallationBuildUnknown");
+        auto const identity = row.identity_status == "provider-reported"
+            ? Text(L"GameInstallationIdentityProviderReported")
+            : row.identity_status == "game-validated" ? Text(L"GameInstallationIdentityGameValidated")
+            : Text(L"GameInstallationIdentityUnidentified");
+        auto const compatibility = row.compatibility_status == "unsupported"
+            ? Text(L"GameInstallationModdedLaunchUnavailable")
+            : Text(L"GameInstallationCompatibilityNotVerified");
+        auto const standard_launch = !row.present
+            ? Text(L"GameInstallationStandardLaunchUnavailable")
+            : row.standard_launch_available
+                ? Text(L"GameInstallationStandardLaunchAvailable")
+                : row.standard_launch_unavailable_reason == "multiple-steam-installations"
+                    ? Text(L"GameInstallationStandardLaunchAmbiguous")
+                    : row.standard_launch_unavailable_reason == "launcher-route-unavailable"
+                        ? Text(L"GameInstallationStandardLaunchRouteUnavailable")
+                        : Text(L"GameInstallationStandardLaunchUnavailable");
+
+        hstring evidence_text;
+        for (auto const& evidence : row.identity_evidence)
+        {
+            auto const label = evidence == "provider-product-id" ? Text(L"GameEvidenceProviderProductId")
+                : evidence == "provider-display-name" ? Text(L"GameEvidenceProviderDisplayName")
+                : evidence == "user-selected-folder" ? Text(L"GameEvidenceUserSelectedFolder")
+                : evidence == "game-adapter-match" ? Text(L"GameEvidenceGameAdapterMatch")
+                : FromUtf8(evidence);
+            if (!evidence_text.empty()) evidence_text = evidence_text + L" · ";
+            evidence_text = evidence_text + label;
+        }
+
+        hstring details = FromUtf8(row.path) + L"\n\n"
+            + source + L" · " + build + L" · " + presence + L" · " + active + L"\n"
+            + identity;
+        if (row.provider_product_id)
+        {
+            details = details + L"\n" + Text(L"GameInstallationProductIdPrefix") + L": " + FromUtf8(*row.provider_product_id);
+        }
+        details = details + L"\n" + Text(L"GameInstallationIdentityEvidence") + L": " + evidence_text
+            + L"\n" + standard_launch + L" · " + compatibility;
+
+        TextBlock body;
+        body.Text(details);
+        body.TextWrapping(TextWrapping::Wrap);
+        body.IsTextSelectionEnabled(true);
+        ScrollViewer scroll;
+        scroll.Content(body);
+        scroll.MaxHeight(420);
+
+        ContentDialog dialog;
+        dialog.Title(winrt::box_value(FromUtf8(row.display_name) + L" — " + Text(L"GameInstallationDetails")));
+        dialog.Content(scroll);
+        dialog.CloseButtonText(Text(L"CloseButton"));
+        dialog.DefaultButton(ContentDialogButton::Close);
+        (void)co_await ShowDialogSafelyAsync(dialog);
+    }
+
+    winrt::fire_and_forget MainWindow::SelectGameInstallationByIdAsync(std::string installation_id, bool open_mods)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        auto const selected = FindGameInstallation(installation_id);
         if (!m_core || m_game_installation_operation_running || !selected || !selected->present)
         {
             GameInstallationsStatusText().Text(Text(L"GameInstallationSelectRequiredStatus"));
+            co_return;
+        }
+        if (selected->selected)
+        {
+            if (open_mods)
+            {
+                RequestNavigationToPage(L"mods");
+            }
             co_return;
         }
         SetGameInstallationBusy(true);
@@ -218,39 +302,34 @@ namespace winrt::WaypointWindows::implementation
             GameInstallationsStatusText().Text(Text(L"GameInstallationInvalidResponseStatus"));
             co_return;
         }
-        RefreshGameInstallationsAsync(Text(L"GameInstallationSelectedStatus"), true);
+        RefreshGameInstallationsAsync(Text(L"GameInstallationSelectedStatus"), open_mods);
     }
 
-    winrt::fire_and_forget MainWindow::RemoveGameInstallation_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::RemoveGameInstallationByIdAsync(std::string installation_id)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        auto const selected = SelectedGameInstallation();
+        auto const selected = FindGameInstallation(installation_id);
         if (!m_core || m_game_installation_operation_running || !selected)
         {
             GameInstallationsStatusText().Text(Text(L"GameInstallationSelectRequiredStatus"));
             co_return;
         }
         ContentDialog confirmation;
-        confirmation.XamlRoot(MainRoot().XamlRoot());
         confirmation.Title(winrt::box_value(Text(L"GameInstallationRemoveConfirmTitle")));
         confirmation.Content(winrt::box_value(Text(L"GameInstallationRemoveConfirmDescription") + L"\n\n"
             + FromUtf8(selected->display_name) + L"\n" + FromUtf8(selected->path)));
         confirmation.PrimaryButtonText(Text(L"GameInstallationRemoveConfirmAction"));
         confirmation.CloseButtonText(Text(L"CancelButton"));
         confirmation.DefaultButton(ContentDialogButton::Close);
-        ContentDialogResult decision{ ContentDialogResult::None };
-        try
-        {
-            decision = co_await confirmation.ShowAsync();
-        }
-        catch (hresult_error const& error)
-        {
-            GameInstallationsStatusText().Text(Text(L"GameInstallationRemoveFailedStatus") + L" " + error.message());
-            co_return;
-        }
+        auto const decision = co_await ShowDialogSafelyAsync(confirmation);
         if (decision != ContentDialogResult::Primary)
         {
             GameInstallationsStatusText().Text(Text(L"GameInstallationRemoveCancelledStatus"));
+            co_return;
+        }
+        if (!m_core || m_game_installation_operation_running || !FindGameInstallation(selected->id))
+        {
+            GameInstallationsStatusText().Text(Text(L"GameInstallationSelectRequiredStatus"));
             co_return;
         }
 
@@ -305,11 +384,11 @@ namespace winrt::WaypointWindows::implementation
         RefreshGameInstallationsAsync(Text(L"GameInstallationRemovedStatus"));
     }
 
-    winrt::fire_and_forget MainWindow::LaunchStandardGame_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::LaunchStandardGameByIdAsync(std::string installation_id)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        auto const selected = SelectedGameInstallation();
-        if (!m_core || m_game_installation_operation_running || !selected || !selected->selected || !selected->present
+        auto const selected = FindGameInstallation(installation_id);
+        if (!m_core || m_game_installation_operation_running || !selected || !selected->present
             || !selected->standard_launch_available || !selected->provider_product_id)
         {
             GameInstallationsStatusText().Text(Text(L"StandardLaunchUnavailableStatus"));
@@ -319,13 +398,20 @@ namespace winrt::WaypointWindows::implementation
         SetGameInstallationBusy(true);
         GameInstallationsStatusText().Text(Text(L"StandardLaunchStartingStatus"));
         winrt::apartment_context ui_thread;
-        auto command = MakeCommand(L"get-standard-launch-uri");
-        command.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(selected->id)));
-        auto const installation_id = selected->id;
-        auto const expected_uri = std::string("steam://rungameid/") + *selected->provider_product_id;
+        auto const needs_select = !selected->selected;
+        auto const target_id = selected->id;
+        auto const provider_product_id = *selected->provider_product_id;
+        auto const expected_uri = std::string("steam://rungameid/") + provider_product_id;
+        auto select_command = MakeCommand(L"select-game-installation");
+        select_command.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(target_id)));
+        auto launch_command = MakeCommand(L"get-standard-launch-uri");
+        launch_command.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(target_id)));
+
         hstring error_message;
         std::string uri;
         bool invalid_response{};
+        bool select_failed{};
+        bool auto_selected{};
         bool launch_attempted{};
         bool handed_off{};
         bool record_failed{};
@@ -333,29 +419,52 @@ namespace winrt::WaypointWindows::implementation
         co_await winrt::resume_background();
         try
         {
-            auto const response = m_core->Request(command).GetObject();
-            auto const raw_uri = response.GetNamedValue(L"uri", nullptr);
-            auto const raw_provider_product_id = response.GetNamedValue(L"provider_product_id", nullptr);
-            auto const raw_handoff_only = response.GetNamedValue(L"handoff_only", nullptr);
-            auto const raw_process_tracked = response.GetNamedValue(L"game_process_tracked", nullptr);
-            auto const raw_modded_launch = response.GetNamedValue(L"modded_launch_available", nullptr);
-            bool const valid_response = raw_uri && raw_uri.ValueType() == JsonValueType::String
-                && Utf8(raw_uri.GetString()) == expected_uri
-                && raw_provider_product_id && raw_provider_product_id.ValueType() == JsonValueType::String
-                && Utf8(raw_provider_product_id.GetString()) == *selected->provider_product_id
-                && raw_handoff_only && raw_handoff_only.ValueType() == JsonValueType::Boolean
-                && raw_handoff_only.GetBoolean()
-                && raw_process_tracked && raw_process_tracked.ValueType() == JsonValueType::Boolean
-                && !raw_process_tracked.GetBoolean()
-                && raw_modded_launch && raw_modded_launch.ValueType() == JsonValueType::Boolean
-                && !raw_modded_launch.GetBoolean();
-            if (!valid_response)
+            if (needs_select)
             {
-                invalid_response = true;
+                auto const select_response = m_core->Request(select_command).GetObject();
+                auto const raw_id = select_response.GetNamedValue(L"installation_id", nullptr);
+                auto const raw_selected = select_response.GetNamedValue(L"selected", nullptr);
+                auto const select_valid = raw_id && raw_id.ValueType() == JsonValueType::String
+                    && Utf8(raw_id.GetString()) == target_id
+                    && raw_selected && raw_selected.ValueType() == JsonValueType::Boolean
+                    && raw_selected.GetBoolean();
+                if (!select_valid)
+                {
+                    invalid_response = true;
+                    select_failed = true;
+                }
+                else
+                {
+                    auto_selected = true;
+                }
             }
-            else
+
+            if (!select_failed)
             {
-                uri = Utf8(raw_uri.GetString());
+                auto const response = m_core->Request(launch_command).GetObject();
+                auto const raw_uri = response.GetNamedValue(L"uri", nullptr);
+                auto const raw_provider_product_id = response.GetNamedValue(L"provider_product_id", nullptr);
+                auto const raw_handoff_only = response.GetNamedValue(L"handoff_only", nullptr);
+                auto const raw_process_tracked = response.GetNamedValue(L"game_process_tracked", nullptr);
+                auto const raw_modded_launch = response.GetNamedValue(L"modded_launch_available", nullptr);
+                bool const valid_response = raw_uri && raw_uri.ValueType() == JsonValueType::String
+                    && Utf8(raw_uri.GetString()) == expected_uri
+                    && raw_provider_product_id && raw_provider_product_id.ValueType() == JsonValueType::String
+                    && Utf8(raw_provider_product_id.GetString()) == provider_product_id
+                    && raw_handoff_only && raw_handoff_only.ValueType() == JsonValueType::Boolean
+                    && raw_handoff_only.GetBoolean()
+                    && raw_process_tracked && raw_process_tracked.ValueType() == JsonValueType::Boolean
+                    && !raw_process_tracked.GetBoolean()
+                    && raw_modded_launch && raw_modded_launch.ValueType() == JsonValueType::Boolean
+                    && !raw_modded_launch.GetBoolean();
+                if (!valid_response)
+                {
+                    invalid_response = true;
+                }
+                else
+                {
+                    uri = Utf8(raw_uri.GetString());
+                }
             }
         }
         catch (hresult_error const& error)
@@ -391,7 +500,7 @@ namespace winrt::WaypointWindows::implementation
             try
             {
                 auto record_command = MakeCommand(L"record-standard-launch-handoff");
-                record_command.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(installation_id)));
+                record_command.Insert(L"installation_id", JsonValue::CreateStringValue(FromUtf8(target_id)));
                 record_command.Insert(L"handed_off", JsonValue::CreateBooleanValue(handed_off));
                 auto const record = m_core->Request(record_command).GetObject();
                 auto const raw_recorded = record.GetNamedValue(L"recorded", nullptr);
@@ -406,22 +515,22 @@ namespace winrt::WaypointWindows::implementation
 
         co_await ui_thread;
         SetGameInstallationBusy(false);
+        hstring status;
         if (invalid_response)
         {
-            GameInstallationsStatusText().Text(Text(L"GameInstallationInvalidResponseStatus"));
+            status = Text(L"GameInstallationInvalidResponseStatus");
         }
         else if (!uri.empty() && handed_off)
         {
-            auto status = Text(L"StandardLaunchHandoffSuccessStatus");
+            status = Text(L"StandardLaunchHandoffSuccessStatus");
             if (record_failed)
             {
                 status = status + L" " + Text(L"StandardLaunchRecordFailedSuffix");
             }
-            GameInstallationsStatusText().Text(status);
         }
         else
         {
-            auto status = uri.empty()
+            status = uri.empty()
                 ? Text(L"StandardLaunchPrepareFailedStatus")
                 : Text(L"StandardLaunchHandoffFailedStatus");
             if (!error_message.empty())
@@ -432,7 +541,11 @@ namespace winrt::WaypointWindows::implementation
             {
                 status = status + L" " + Text(L"StandardLaunchRecordFailedSuffix");
             }
-            GameInstallationsStatusText().Text(status);
+        }
+        GameInstallationsStatusText().Text(status);
+        if (auto_selected)
+        {
+            RefreshGameInstallationsAsync(status, false);
         }
     }
 }

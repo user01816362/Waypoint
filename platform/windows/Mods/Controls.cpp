@@ -18,12 +18,16 @@ namespace winrt::WaypointWindows::implementation
         {
             ++m_profile_mod_generation;
             m_profile_mods.clear();
+            m_profile_mod_update_plan_sha256.clear();
+            m_displayed_profile_mod_indices.clear();
+            m_selected_profile_mod_id.clear();
             m_profile_mods_profile_id.clear();
             m_profile_mods_revision = 0;
             m_profile_mod_refresh_notice = {};
-            m_updating_profile_mods = true;
-            ProfileModsList().Items().Clear();
-            m_updating_profile_mods = false;
+            {
+                BoolGuard guard{ m_updating_profile_mods };
+                ProfileModsList().Items().Clear();
+            }
             ProfileModDetailsText().Text(Text(L"ProfileModNoSelectionStatus"));
             ProfileModsStatusText().Text(Text(L"ProfileModsNoActiveProfileStatus"));
             ConfigurationProfileContextText().Text(Text(L"ConfigurationNoActiveProfileStatus"));
@@ -38,7 +42,6 @@ namespace winrt::WaypointWindows::implementation
             return;
         }
 
-
         auto const generation = ++m_profile_mod_generation;
         m_profile_mods_loading = true;
         UpdateProfileModControls();
@@ -46,16 +49,95 @@ namespace winrt::WaypointWindows::implementation
         RefreshProfileModsAsync(profile->id, generation);
     }
 
+    std::optional<MainWindow::ProfileModRow> MainWindow::SelectedProfileMod() const
+    {
+        if (!ProfileModsList())
+        {
+            return std::nullopt;
+        }
+        auto const selection_index = ProfileModsList().SelectedIndex();
+        if (selection_index < 0 || static_cast<std::size_t>(selection_index) >= m_displayed_profile_mod_indices.size())
+        {
+            return std::nullopt;
+        }
+        auto const actual_index = m_displayed_profile_mod_indices[static_cast<std::size_t>(selection_index)];
+        if (actual_index >= m_profile_mods.size())
+        {
+            return std::nullopt;
+        }
+        return m_profile_mods[actual_index];
+    }
+
+    std::optional<MainWindow::ProfileModRow> MainWindow::FindProfileMod(std::string const& package_id) const
+    {
+        auto const found = std::find_if(m_profile_mods.begin(), m_profile_mods.end(),
+            [&package_id](auto const& mod) { return mod.package_id == package_id; });
+        if (found == m_profile_mods.end())
+        {
+            return std::nullopt;
+        }
+        return *found;
+    }
+
+    hstring MainWindow::FormatProfileModDetails(ProfileModRow const& mod) const
+    {
+        auto const first_newline = mod.source.find('\n');
+        auto const source_kind = mod.source.substr(0, first_newline);
+        auto const source_label = source_kind == "local" ? Text(L"ProfileModSourceLocal")
+            : source_kind == "catalog" ? Text(L"ProfileModSourceCatalog") : Text(L"ProfileModSourceUnknown");
+        auto const source_rest = first_newline == std::string::npos
+            ? std::string{}
+            : mod.source.substr(first_newline + 1);
+
+        auto details = Text(L"ProfileModPackageIdLabel") + L": " + FromUtf8(mod.package_id) + L"\n"
+            + Text(L"ProfileModVersionLabel") + L": " + FromUtf8(mod.version) + L"\n"
+            + Text(L"ProfileModStateLabel") + L": "
+            + Text(mod.enabled ? L"ProfileModEnabledInProfile" : L"ProfileModDisabledInProfile") + L"\n"
+            + Text(L"ProfileModSourceLabel") + L": " + source_label;
+        if (source_kind == "local" && !source_rest.empty())
+        {
+            auto const hash_sep = source_rest.find('\n');
+            auto const filename = source_rest.substr(0, hash_sep);
+            auto const sha256 = hash_sep == std::string::npos ? std::string{} : source_rest.substr(hash_sep + 1);
+            if (!filename.empty())
+            {
+                details = details + L" · " + FromUtf8(filename);
+            }
+            if (!sha256.empty())
+            {
+                details = details + L"\n" + Text(L"LocalPackageSha256Label") + L": " + FromUtf8(sha256);
+            }
+        }
+        else if (!source_rest.empty())
+        {
+            details = details + L" · " + FromUtf8(source_rest);
+        }
+        details = details + L"\n" + Text(L"ProfileModDependenciesLabel") + L": "
+            + (mod.dependencies.empty() ? Text(L"ProfileModNoDependencies") : FromUtf8(mod.dependencies)) + L"\n"
+            + Text(L"ProfileModPinnedVersionLabel") + L": "
+            + (mod.pinned_version ? FromUtf8(*mod.pinned_version) : Text(L"ProfileModNotSet")) + L"\n"
+            + Text(L"ProfileModIgnoredVersionLabel") + L": "
+            + (mod.ignored_version ? FromUtf8(*mod.ignored_version) : Text(L"ProfileModNotSet")) + L"\n"
+            + Text(L"ProfileModLoadOrderLabel") + L": "
+            + (mod.load_order_index ? to_hstring(*mod.load_order_index + 1) : Text(L"ProfileModOrderUnavailable")) + L"\n"
+            + Text(L"ProfileModUpdateLabel") + L": "
+            + (mod.update_candidate
+                ? FormatProfileModUpdateStatus(*mod.update_candidate)
+                : Text(L"ProfileModLocalUpdateUnavailableStatus"));
+        return details;
+    }
+
     void MainWindow::UpdateProfileModControls()
     {
         auto const profile = ActiveProfile();
         auto const profile_loaded = profile && m_profile_mods_profile_id == profile->id;
-        auto const busy = m_profile_mods_loading || m_profile_mod_operation_running
+        auto const heavy_busy = m_profile_mods_loading || m_profile_mod_operation_running
             || m_profile_mod_update_confirmation_open || m_catalog_operation_running
-            || m_catalog_package_operation_running || m_catalog_package_confirmation_open;
-        auto const selection_index = ProfileModsList().SelectedIndex();
-        auto const has_selection = profile_loaded && selection_index >= 0
-            && static_cast<std::size_t>(selection_index) < m_profile_mods.size();
+            || m_catalog_package_operation_running || m_catalog_package_confirmation_open
+            || m_profile_folder_sync_running;
+        auto const busy = heavy_busy || m_profile_mod_toggle_running;
+        auto const selected_mod = profile_loaded ? SelectedProfileMod() : std::optional<ProfileModRow>{};
+        auto const has_selection = selected_mod.has_value();
         auto const available_update_count = std::count_if(m_profile_mods.begin(), m_profile_mods.end(), [](auto const& mod)
         {
             return mod.update_candidate && mod.update_candidate->status == "available";
@@ -63,14 +145,43 @@ namespace winrt::WaypointWindows::implementation
         ImportLocalPackageButton().IsEnabled(profile_loaded && !busy);
         RefreshProfileModsButton().IsEnabled(profile.has_value() && !busy);
         UpdateAllProfileModsButton().IsEnabled(profile_loaded && available_update_count > 0 && !busy);
-        ProfileModsList().IsEnabled(profile_loaded && !busy);
-        ProfilesList().IsEnabled(!m_profile_mod_operation_running
+        ProfileModsList().IsEnabled(profile_loaded && !heavy_busy);
+        for (auto const& entry : ProfileModsList().Items())
+        {
+            auto const item = entry.try_as<ListViewItem>();
+            auto const card = item ? item.Content().try_as<Border>() : nullptr;
+            auto const row_grid = card ? card.Child().try_as<Grid>() : nullptr;
+            if (!row_grid)
+            {
+                continue;
+            }
+            for (auto const& child : row_grid.Children())
+            {
+                if (auto const actions = child.try_as<StackPanel>();
+                    actions && actions.Orientation() == Orientation::Horizontal)
+                {
+                    for (auto const& action_child : actions.Children())
+                    {
+                        if (auto const button = action_child.try_as<Button>(); button && button.Tag())
+                        {
+                            button.IsEnabled(profile_loaded && !busy);
+                        }
+                    }
+                }
+            }
+        }
+        if (ProfileModsSearchBox()) ProfileModsSearchBox().IsEnabled(profile_loaded && !busy);
+        if (ProfileModsFilterCombo()) ProfileModsFilterCombo().IsEnabled(profile_loaded && !busy);
+        if (ProfileModsSortCombo()) ProfileModsSortCombo().IsEnabled(profile_loaded && !busy);
+        ProfilesList().IsEnabled(!m_profile_mod_operation_running && !m_profile_mod_toggle_running
             && !m_profile_mod_update_confirmation_open && !m_profile_folder_sync_running);
         ProfileModVersionBox().IsEnabled(profile_loaded && has_selection && !busy);
         PinProfileModButton().IsEnabled(profile_loaded && has_selection && !busy);
-        ClearProfileModPinButton().IsEnabled(profile_loaded && has_selection && !busy);
+        ClearProfileModPinButton().IsEnabled(
+            profile_loaded && has_selection && selected_mod->pinned_version.has_value() && !busy);
         IgnoreProfileModButton().IsEnabled(profile_loaded && has_selection && !busy);
-        ClearProfileModIgnoreButton().IsEnabled(profile_loaded && has_selection && !busy);
+        ClearProfileModIgnoreButton().IsEnabled(
+            profile_loaded && has_selection && selected_mod->ignored_version.has_value() && !busy);
         RemoveProfileModButton().IsEnabled(profile_loaded && has_selection && !busy);
         ProfileModsProgressRing().IsActive(busy);
         ProfileModsProgressRing().Visibility(busy ? Visibility::Visible : Visibility::Collapsed);
@@ -140,88 +251,47 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
-        auto const index = ProfileModsList().SelectedIndex();
-        if (index < 0 || static_cast<std::size_t>(index) >= m_profile_mods.size())
+        auto const selected = SelectedProfileMod();
+        if (!selected)
         {
+            m_selected_profile_mod_id.clear();
             ProfileModDetailsText().Text(Text(L"ProfileModNoSelectionStatus"));
             UpdateProfileModControls();
             return;
         }
-        auto const& mod = m_profile_mods[static_cast<std::size_t>(index)];
-        auto const source_kind = mod.source.substr(0, mod.source.find('\n'));
-        auto const source_label = source_kind == "local" ? Text(L"ProfileModSourceLocal")
-            : source_kind == "catalog" ? Text(L"ProfileModSourceCatalog") : Text(L"ProfileModSourceUnknown");
-        auto source_detail = mod.source.substr(mod.source.find('\n') == std::string::npos ? mod.source.size() : mod.source.find('\n') + 1);
-        auto details = Text(L"ProfileModPackageIdLabel") + L": " + FromUtf8(mod.package_id) + L"\n"
-            + Text(L"ProfileModVersionLabel") + L": " + FromUtf8(mod.version) + L"\n"
-            + Text(L"ProfileModStateLabel") + L": " + Text(mod.enabled ? L"ProfileModEnabledInProfile" : L"ProfileModDisabledInProfile") + L"\n"
-            + Text(L"ProfileModSourceLabel") + L": " + source_label;
-        if (!source_detail.empty()) details = details + L" · " + FromUtf8(source_detail);
-        details = details + L"\n" + Text(L"ProfileModDependenciesLabel") + L": "
-            + (mod.dependencies.empty() ? Text(L"ProfileModNoDependencies") : FromUtf8(mod.dependencies)) + L"\n"
-            + Text(L"ProfileModPinnedVersionLabel") + L": "
-            + (mod.pinned_version ? FromUtf8(*mod.pinned_version) : Text(L"ProfileModNotSet")) + L"\n"
-            + Text(L"ProfileModIgnoredVersionLabel") + L": "
-            + (mod.ignored_version ? FromUtf8(*mod.ignored_version) : Text(L"ProfileModNotSet")) + L"\n"
-            + Text(L"ProfileModLoadOrderLabel") + L": "
-            + (mod.load_order_index ? to_hstring(*mod.load_order_index + 1) : Text(L"ProfileModOrderUnavailable"));
-        details = details + L"\n" + Text(L"ProfileModUpdateLabel") + L": "
-            + (mod.update_candidate
-                ? FormatProfileModUpdateStatus(*mod.update_candidate)
-                : Text(L"ProfileModLocalUpdateUnavailableStatus"));
-        ProfileModDetailsText().Text(details);
-        ProfileModVersionBox().Text(FromUtf8(mod.version));
+        m_selected_profile_mod_id = selected->package_id;
+        ProfileModDetailsText().Text(FormatProfileModDetails(*selected));
+        ProfileModVersionBox().Text(FromUtf8(selected->version));
         UpdateProfileModControls();
     }
 
     void MainWindow::ProfileModsSearch_TextChanged(IInspectable const&, TextChangedEventArgs const&)
     {
-        ApplyProfileModsFilter();
+        if (!m_updating_profile_mods && !m_profile_mod_toggle_running)
+        {
+            ApplyProfileModsFilter();
+        }
+    }
+
+    void MainWindow::ProfileModsFilter_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
+    {
+        if (!m_updating_profile_mods && !m_profile_mod_toggle_running)
+        {
+            ApplyProfileModsFilter();
+        }
+    }
+
+    void MainWindow::ProfileModsSort_SelectionChanged(IInspectable const&, SelectionChangedEventArgs const&)
+    {
+        if (!m_updating_profile_mods && !m_profile_mod_toggle_running)
+        {
+            ApplyProfileModsFilter();
+        }
     }
 
     void MainWindow::ApplyProfileModsFilter()
     {
-        if (!ProfileModsSearchBox() || !ProfileModsList() || !ProfileModsNoSearchResultsText())
-        {
-            return;
-        }
-
-        auto const query = SearchKey(ProfileModsSearchBox().Text());
-        std::size_t visible_count{};
-        auto const item_count = std::min<std::size_t>(m_profile_mods.size(), ProfileModsList().Items().Size());
-        for (std::size_t index = 0; index < item_count; ++index)
-        {
-            auto const& mod = m_profile_mods[index];
-            std::wstring searchable = std::wstring(FromUtf8(mod.package_id)) + L"\n"
-                + std::wstring(FromUtf8(mod.version)) + L"\n" + std::wstring(FromUtf8(mod.source));
-            std::transform(searchable.begin(), searchable.end(), searchable.begin(), [](wchar_t value)
-            {
-                return static_cast<wchar_t>(std::towlower(value));
-            });
-            auto const matches = query.empty() || searchable.find(query) != std::wstring::npos;
-            auto const item = ProfileModsList().Items().GetAt(static_cast<std::uint32_t>(index)).try_as<ListViewItem>();
-            if (item)
-            {
-                item.Visibility(matches ? Visibility::Visible : Visibility::Collapsed);
-                visible_count += matches ? 1u : 0u;
-            }
-        }
-
-        auto const no_matches = !query.empty() && !m_profile_mods.empty() && visible_count == 0;
-        ProfileModsNoSearchResultsText().Visibility(no_matches ? Visibility::Visible : Visibility::Collapsed);
-        auto const selected_index = ProfileModsList().SelectedIndex();
-        if (selected_index >= 0 && static_cast<std::size_t>(selected_index) < item_count)
-        {
-            auto const selected = ProfileModsList().Items().GetAt(static_cast<std::uint32_t>(selected_index)).try_as<ListViewItem>();
-            if (selected && selected.Visibility() == Visibility::Collapsed)
-            {
-                m_updating_profile_mods = true;
-                ProfileModsList().SelectedIndex(-1);
-                m_updating_profile_mods = false;
-                ProfileModDetailsText().Text(Text(L"ProfileModNoSelectionStatus"));
-            }
-        }
-        UpdateProfileModControls();
+        RebuildProfileModsList();
     }
 
     void MainWindow::RefreshProfileMods_Click(IInspectable const&, RoutedEventArgs const&)

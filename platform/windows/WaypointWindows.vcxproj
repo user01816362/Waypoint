@@ -136,10 +136,19 @@
   <PropertyGroup Condition="'$(DisableHasPackageAndPublishMenuAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
     <HasPackageAndPublishMenu>true</HasPackageAndPublishMenu>
   </PropertyGroup>
-  <Target Name="CopyWaypointRustCore" AfterTargets="Build">
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="StageWaypointRustCoreForPackaging" BeforeTargets="GetPackagingOutputs;AfterBuild">
     <Error Condition="'$(WaypointRustLibrary)'==''" Text="Set WaypointRustLibrary to the target-matched waypoint_desktop_ffi.dll produced by the Rust workspace." />
     <Error Condition="!Exists('$(WaypointRustLibrary)')" Text="WaypointRustLibrary was not found: $(WaypointRustLibrary)" />
-    <Copy SourceFiles="$(WaypointRustLibrary)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <MakeDir Directories="$(OutDir)" Condition="!Exists('$(OutDir)')" />
+    <Copy SourceFiles="$(WaypointRustLibrary)" DestinationFiles="$(OutDir)waypoint_desktop_ffi.dll" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <PackagingOutputs Include="$(OutDir)waypoint_desktop_ffi.dll">
+        <OutputGroup>CopyWaypointRustCore</OutputGroup>
+        <ProjectName>$(ProjectName)</ProjectName>
+        <TargetPath>waypoint_desktop_ffi.dll</TargetPath>
+      </PackagingOutputs>
+    </ItemGroup>
   </Target>
-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="CopyWaypointRustCore" AfterTargets="Build" DependsOnTargets="StageWaypointRustCoreForPackaging" />
 </Project>

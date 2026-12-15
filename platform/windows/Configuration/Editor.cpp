@@ -160,7 +160,10 @@ namespace winrt::WaypointWindows::implementation
         {
             auto command = MakeCommand(L"config-fields");
             command.Insert(L"config_json", JsonValue::CreateStringValue(draft));
-            auto const fields = m_core->Request(command).GetObject().GetNamedArray(L"fields");
+            auto const fields_response = (co_await CoreRequestAsync(command)).GetObject();
+            auto const fields = fields_response.GetNamedArray(L"fields");
+            if (draft != ConfigurationJsonEditor().Text() || package != m_configuration_package_id
+                || profile != m_configuration_profile_id || !EditConfigFields().IsEnabled()) co_return;
             StackPanel rows;
             rows.Spacing(8);
             for (std::uint32_t i = 0; i < fields.Size(); ++i)
@@ -187,12 +190,11 @@ namespace winrt::WaypointWindows::implementation
             scroll.Content(rows);
             scroll.MaxHeight(420);
             ContentDialog dialog;
-            dialog.XamlRoot(MainRoot().XamlRoot());
             dialog.Title(EditConfigFields().Content());
             dialog.Content(scroll);
             dialog.PrimaryButtonText(Text(L"ConfigApplyFields"));
             dialog.CloseButtonText(Text(L"CancelButton"));
-            while ((co_await dialog.ShowAsync()) == ContentDialogResult::Primary)
+            while ((co_await ShowDialogSafelyAsync(dialog)) == ContentDialogResult::Primary)
             {
                 if (draft != ConfigurationJsonEditor().Text() || package != m_configuration_package_id
                     || profile != m_configuration_profile_id || !EditConfigFields().IsEnabled()) co_return;
@@ -207,7 +209,9 @@ namespace winrt::WaypointWindows::implementation
                 command.Insert(L"values", values);
                 try
                 {
-                    auto const result = m_core->Request(command).GetObject();
+                    auto const result = (co_await CoreRequestAsync(command)).GetObject();
+                    if (draft != ConfigurationJsonEditor().Text() || package != m_configuration_package_id
+                        || profile != m_configuration_profile_id || !EditConfigFields().IsEnabled()) co_return;
                     ConfigurationJsonEditor().Text(result.GetNamedString(L"config_json"));
                     co_return;
                 }
@@ -263,10 +267,12 @@ namespace winrt::WaypointWindows::implementation
             && m_profile_mods[static_cast<std::size_t>(index)].package_id == m_configuration_package_id
             && m_configuration_profile_id == profile->id;
         auto const busy = m_profile_mods_loading || m_profile_mod_operation_running
+            || m_profile_mod_toggle_running || m_profile_folder_sync_running
             || m_configuration_operation_running || m_configuration_transition_running;
         auto const stale = m_configuration_stale || (has_selection && m_configuration_revision != m_profile_mods_revision);
         ConfigurationModsList().IsEnabled(profile_loaded && !busy);
-        ConfigurationJsonEditor().IsEnabled(has_selection && !m_configuration_operation_running && !m_profile_mod_operation_running);
+        ConfigurationJsonEditor().IsEnabled(has_selection && !m_configuration_operation_running
+            && !m_profile_mod_operation_running && !m_profile_mod_toggle_running);
         EditConfigFields().IsEnabled(has_selection && !stale && !busy);
         SaveProfileConfigButton().IsEnabled(has_selection && m_configuration_dirty && m_configuration_size_valid && !stale && !busy);
         ClearProfileConfigButton().IsEnabled(has_selection && m_configuration_has_override && !stale && !busy);
@@ -341,6 +347,7 @@ namespace winrt::WaypointWindows::implementation
 
     winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::PersistProfileConfigurationAsync(bool clear_override)
     {
+        [[maybe_unused]] auto lifetime = get_strong();
         if (!m_core || m_configuration_package_id.empty() || m_configuration_profile_id.empty())
         {
             co_return false;
@@ -425,7 +432,9 @@ namespace winrt::WaypointWindows::implementation
         {
             std::wstring lower(error_message.c_str());
             std::transform(lower.begin(), lower.end(), lower.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
-            auto const stale = lower.find(L"revision") != std::wstring::npos || lower.find(L"stale") != std::wstring::npos;
+            auto const stale = error_message == Text(L"ManagerError_review_changed")
+                || lower.find(L"revision") != std::wstring::npos
+                || lower.find(L"stale") != std::wstring::npos;
             m_configuration_stale = stale;
             ConfigurationEditorStatusText().Text((stale ? Text(L"ConfigurationStaleDraftStatus") : Text(L"ConfigurationSaveFailedStatus"))
                 + L" " + error_message);
@@ -455,11 +464,12 @@ namespace winrt::WaypointWindows::implementation
         m_configuration_size_valid = true;
         m_configuration_stale = false;
         m_configuration_dirty = false;
-        for (auto& profile : m_profiles)
+        for (std::size_t profile_index = 0; profile_index < m_profiles.size(); ++profile_index)
         {
-            if (profile.id == profile_id)
+            if (m_profiles[profile_index].id == profile_id)
             {
-                profile.revision = new_revision;
+                m_profiles[profile_index].revision = new_revision;
+                UpdateProfileListItemDetails(profile_index);
                 break;
             }
         }

@@ -7,7 +7,7 @@ namespace winrt::WaypointWindows::implementation
 
     hstring MainWindow::FormatCatalogPackageDetails(JsonObject const& result) const
     {
-        auto const package = result.GetNamedObject(L"package", nullptr);
+        auto const package = TryGetObject(result, L"package");
         if (!package)
         {
             return Text(L"CatalogPackageDetailsUnavailableStatus");

@@ -11,16 +11,44 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
+        RefreshLibraryAsync();
+        RefreshGameInstallations();
+    }
+
+    winrt::fire_and_forget MainWindow::RefreshLibraryAsync()
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core)
+        {
+            co_return;
+        }
+        winrt::apartment_context ui_thread;
+        hstring app_version;
+        hstring error_message;
+        co_await winrt::resume_background();
         try
         {
             auto const overview = m_core->Request(MakeCommand(L"get-overview")).GetObject();
-            SetStatus(Text(L"AppVersionPrefix") + L" " + overview.GetNamedString(L"app_version", L""));
+            app_version = overview.GetNamedString(L"app_version", L"");
         }
         catch (hresult_error const& error)
         {
-            ReportFailure(error);
+            error_message = error.message();
         }
-        RefreshGameInstallations();
+        catch (std::exception const& error)
+        {
+            error_message = to_hstring(error.what());
+        }
+        co_await ui_thread;
+        if (!error_message.empty())
+        {
+            SetStatus(Text(L"OperationFailedPrefix") + L" " + error_message);
+            co_return;
+        }
+        if (!app_version.empty())
+        {
+            SetStatus(Text(L"AppVersionPrefix") + L" " + app_version);
+        }
     }
 
     bool MainWindow::ParseGameInstallation(JsonObject const& value, GameInstallationRow& row) const
@@ -253,13 +281,18 @@ namespace winrt::WaypointWindows::implementation
         return true;
     }
 
-    std::optional<MainWindow::GameInstallationRow> MainWindow::SelectedGameInstallation()
+    std::optional<MainWindow::GameInstallationRow> MainWindow::FindGameInstallation(
+        std::string const& installation_id) const
     {
-        auto const selected_index = GameInstallationsList().SelectedIndex();
-        if (selected_index < 0 || static_cast<std::size_t>(selected_index) >= m_game_installations.size())
+        auto const found = std::find_if(m_game_installations.begin(), m_game_installations.end(),
+            [&installation_id](auto const& row)
+            {
+                return row.id == installation_id;
+            });
+        if (found == m_game_installations.end())
         {
             return std::nullopt;
         }
-        return m_game_installations[static_cast<std::size_t>(selected_index)];
+        return *found;
     }
 }

@@ -30,6 +30,26 @@ using namespace winrt::Microsoft::Windows::ApplicationModel::Resources;
 
 namespace waypoint_window_support
 {
+    struct BoolGuard
+    {
+        bool& flag;
+        bool previous;
+
+        explicit BoolGuard(bool& target) noexcept
+            : flag(target), previous(target)
+        {
+            flag = true;
+        }
+
+        BoolGuard(BoolGuard const&) = delete;
+        BoolGuard& operator=(BoolGuard const&) = delete;
+
+        ~BoolGuard() noexcept
+        {
+            flag = previous;
+        }
+    };
+
     inline std::wstring SearchKey(hstring const& input)
     {
         std::wstring text(input);
@@ -170,6 +190,60 @@ namespace waypoint_window_support
             return nullptr;
         }
         return value.GetObject();
+    }
+
+    inline JsonObject CloneOrEmptyObject(JsonObject const& object, wchar_t const* name)
+    {
+        auto const existing = TryGetObject(object, name);
+        if (!existing)
+        {
+            return JsonObject{};
+        }
+        JsonObject copy{ nullptr };
+        if (JsonObject::TryParse(existing.Stringify(), copy) && copy)
+        {
+            return copy;
+        }
+        return JsonObject{};
+    }
+
+    inline winrt::Microsoft::UI::Xaml::Style LookupStyle(wchar_t const* key)
+    {
+        if (auto const app = winrt::Microsoft::UI::Xaml::Application::Current())
+        {
+            if (auto const value = app.Resources().TryLookup(winrt::box_value(key)))
+            {
+                return value.try_as<winrt::Microsoft::UI::Xaml::Style>();
+            }
+        }
+        return nullptr;
+    }
+
+    inline constexpr wchar_t const* CurrentCatalogArchitecture() noexcept
+    {
+#if defined(_M_ARM64)
+        return L"aarch64";
+#else
+        return L"x86-64";
+#endif
+    }
+
+    inline constexpr wchar_t const* CurrentUpdatePlatformTarget() noexcept
+    {
+#if defined(_M_ARM64)
+        return L"windows-arm64";
+#else
+        return L"windows-x86_64";
+#endif
+    }
+
+    inline constexpr wchar_t const* CurrentUpdateAssetName() noexcept
+    {
+#if defined(_M_ARM64)
+        return L"Waypoint-windows-arm64.zip";
+#else
+        return L"Waypoint-windows-x86_64.zip";
+#endif
     }
 
     inline std::optional<hstring> TryGetString(JsonObject const& object, wchar_t const* name)

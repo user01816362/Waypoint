@@ -5,55 +5,75 @@
 #include "MainWindow.g.cpp"
 #endif
 
-
 namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
     MainWindow::MainWindow()
     {
-        InitializeComponent();
         m_resources = ResourceLoader();
-        CheckForUpdatesToggle().Toggled([weak = get_weak()](auto const&, auto const&) {
-            if (auto self = weak.get())
-            {
-                auto const enabled = self->CheckForUpdatesToggle().IsOn();
-                self->DownloadUpdatesAutomaticallyToggle().IsEnabled(enabled);
-                if (!enabled) self->DownloadUpdatesAutomaticallyToggle().IsOn(false);
-            }
-        });
-        auto const shortcut_combos = std::array{
-            LibraryShortcutCombo(), ProfilesShortcutCombo(), ModsShortcutCombo(),
-            ConfigurationShortcutCombo(), ActivityShortcutCombo(), SettingsShortcutCombo()
-        };
-        for (auto const& combo : shortcut_combos)
         {
-            ComboBoxItem off;
-            off.Content(winrt::box_value(Text(L"ShortcutOff")));
-            combo.Items().Append(off);
-            for (std::uint32_t digit = 1; digit <= 9; ++digit)
+            BoolGuard settings_guard{ m_updating_settings };
+            BoolGuard shortcut_guard{ m_updating_navigation_shortcuts };
+            BoolGuard navigation_guard{ m_navigation_selection_guard };
+            BoolGuard profile_mods_guard{ m_updating_profile_mods };
+
+            InitializeComponent();
+            CheckForUpdatesToggle().Toggled([weak = get_weak()](auto const&, auto const&) {
+                if (auto self = weak.get())
+                {
+                    auto const enabled = self->CheckForUpdatesToggle().IsOn();
+                    self->DownloadUpdatesAutomaticallyToggle().IsEnabled(enabled);
+                    if (!enabled) self->DownloadUpdatesAutomaticallyToggle().IsOn(false);
+                }
+            });
+            auto const shortcut_combos = std::array{
+                LibraryShortcutCombo(), ProfilesShortcutCombo(), ModsShortcutCombo(),
+                ConfigurationShortcutCombo(), ActivityShortcutCombo(), SettingsShortcutCombo()
+            };
+            for (auto const& combo : shortcut_combos)
             {
-                ComboBoxItem number;
-                number.Content(winrt::box_value(to_hstring(digit)));
-                combo.Items().Append(number);
+                ComboBoxItem off;
+                off.Content(winrt::box_value(Text(L"ShortcutOff")));
+                combo.Items().Append(off);
+                for (std::uint32_t digit = 1; digit <= 9; ++digit)
+                {
+                    ComboBoxItem number;
+                    number.Content(winrt::box_value(to_hstring(digit)));
+                    combo.Items().Append(number);
+                }
+                combo.SelectedIndex(0);
             }
-            combo.SelectedIndex(0);
+            if (auto const app_window = AppWindow())
+            {
+                app_window.Closing([weak = get_weak()](
+                    Microsoft::UI::Windowing::AppWindow const& sender,
+                    Microsoft::UI::Windowing::AppWindowClosingEventArgs const& args)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->AppWindow_Closing(sender, args);
+                    }
+                });
+            }
+            Title(Text(L"AppDisplayName"));
+            ApplyAppearanceTheme(L"system");
+            RootNavigation().SelectedItem(RootNavigation().MenuItems().GetAt(0));
+            m_current_navigation_item = RootNavigation().SelectedItem().try_as<NavigationViewItem>();
+            ShowPage(L"library");
         }
-        AppWindow().Closing({ this, &MainWindow::AppWindow_Closing });
-        Title(Text(L"AppDisplayName"));
-        RootNavigation().SelectedItem(RootNavigation().MenuItems().GetAt(0));
-        m_current_navigation_item = RootNavigation().SelectedItem().try_as<NavigationViewItem>();
-        ShowPage(L"library");
 
         try
         {
             m_core = std::make_unique<CoreClient>();
+            UpdateSettingsSaveControls();
             RefreshLibrary();
             RefreshProfiles();
             RefreshSettings();
         }
         catch (hresult_error const& error)
         {
+            UpdateSettingsSaveControls();
             ReportFailure(error);
         }
     }
@@ -93,6 +113,89 @@ namespace winrt::WaypointWindows::implementation
         StatusText().Text(value);
     }
 
+    void MainWindow::PrepareDialog(ContentDialog const& dialog) const
+    {
+        if (auto const root = ThemeRoot())
+        {
+            dialog.XamlRoot(root.XamlRoot());
+            dialog.RequestedTheme(root.ActualTheme());
+        }
+        else if (auto const main = MainRoot())
+        {
+            dialog.XamlRoot(main.XamlRoot());
+            dialog.RequestedTheme(main.ActualTheme());
+        }
+    }
+
+    winrt::Windows::Foundation::IAsyncOperation<ContentDialogResult> MainWindow::ShowDialogSafelyAsync(ContentDialog dialog)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (m_dialog_open)
+        {
+            co_return ContentDialogResult::None;
+        }
+        PrepareDialog(dialog);
+        if (!dialog.XamlRoot())
+        {
+            co_return ContentDialogResult::None;
+        }
+        struct DialogGuard
+        {
+            bool& flag;
+            ~DialogGuard() { flag = false; }
+        };
+        m_dialog_open = true;
+        DialogGuard guard{ m_dialog_open };
+        try
+        {
+            co_return co_await dialog.ShowAsync();
+        }
+        catch (hresult_error const&)
+        {
+            co_return ContentDialogResult::None;
+        }
+        catch (std::exception const&)
+        {
+            co_return ContentDialogResult::None;
+        }
+    }
+
+    winrt::Windows::Foundation::IAsyncOperation<IJsonValue> MainWindow::CoreRequestAsync(JsonObject command)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core)
+        {
+            throw hresult_error(E_FAIL, Text(L"ErrorTheWaypointRustCoreIsNotAvailable"));
+        }
+        co_await winrt::resume_background();
+        try
+        {
+            co_return m_core->Request(command);
+        }
+        catch (std::exception const& error)
+        {
+            throw hresult_error(E_FAIL, to_hstring(error.what()));
+        }
+    }
+
+    void MainWindow::UpdateWorkspaceHeaderSummary()
+    {
+        if (!ActiveProfileSummary())
+        {
+            return;
+        }
+        auto const active_game = std::find_if(m_game_installations.begin(), m_game_installations.end(),
+            [](auto const& row) { return row.selected; });
+        auto const active_profile = ActiveProfile();
+        auto const game_summary = active_game != m_game_installations.end()
+            ? Text(L"ActiveGamePrefix") + L" " + FromUtf8(active_game->display_name)
+            : Text(L"NoActiveGameStatus");
+        auto const profile_summary = active_profile
+            ? Text(L"ActiveWorkspaceSummaryProfilePrefix") + L" " + FromUtf8(active_profile->name)
+            : Text(L"NoActiveProfileStatus");
+        ActiveProfileSummary().Text(game_summary + L" · " + profile_summary);
+    }
+
     void MainWindow::EnableProfileActions(bool enabled)
     {
         CloneProfileButton().IsEnabled(enabled);
@@ -101,8 +204,11 @@ namespace winrt::WaypointWindows::implementation
         ExportProfileButton().IsEnabled(enabled);
         ExportBundleButton().IsEnabled(enabled);
         RestoreProfileButton().IsEnabled(enabled);
-        ChangeProfileTargetButton().IsEnabled(false);
-        MoveProfileToUnassignedButton().IsEnabled(false);
+        if (!enabled)
+        {
+            ChangeProfileTargetButton().IsEnabled(false);
+            MoveProfileToUnassignedButton().IsEnabled(false);
+        }
     }
 
     void MainWindow::ReportFailure(hresult_error const& error)
@@ -146,8 +252,7 @@ namespace winrt::WaypointWindows::implementation
             ModsPanel().Visibility(Visibility::Visible);
             PageTitle().Text(Text(L"ModsHeading"));
             PageSummary().Text(Text(L"ModsSummary"));
-            RefreshProfiles(true);
-            BeginProfileModsRefresh();
+            RefreshProfiles(true, {}, true);
             RefreshCatalogs();
         }
         else if (page == L"configuration")
@@ -202,9 +307,10 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
-        m_navigation_selection_guard = true;
-        RootNavigation().SelectedItem(target);
-        m_navigation_selection_guard = false;
+        {
+            BoolGuard guard{ m_navigation_selection_guard };
+            RootNavigation().SelectedItem(target);
+        }
         m_current_navigation_item = target;
         ShowPage(page);
     }
@@ -253,16 +359,16 @@ namespace winrt::WaypointWindows::implementation
         if (m_current_page == L"configuration" && page != m_current_page
             && (m_configuration_operation_running || m_configuration_transition_running))
         {
-            m_navigation_selection_guard = true;
+            BoolGuard guard{ m_navigation_selection_guard };
             RootNavigation().SelectedItem(m_current_navigation_item);
-            m_navigation_selection_guard = false;
             co_return;
         }
         if (m_current_page == L"configuration" && page != m_current_page && m_configuration_dirty)
         {
-            m_navigation_selection_guard = true;
-            RootNavigation().SelectedItem(m_current_navigation_item);
-            m_navigation_selection_guard = false;
+            {
+                BoolGuard guard{ m_navigation_selection_guard };
+                RootNavigation().SelectedItem(m_current_navigation_item);
+            }
             ResolveUnsavedConfigurationNavigationAsync(page);
             co_return;
         }

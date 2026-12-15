@@ -49,8 +49,10 @@ namespace winrt::WaypointWindows::implementation
         [[maybe_unused]] auto lifetime = get_strong();
         winrt::apartment_context ui_thread;
         auto command = MakeCommand(L"check-app-update");
-        auto const channel_item = UpdateChannelCombo().SelectedItem().as<ComboBoxItem>();
-        auto const expected_channel = Utf8(unbox_value<hstring>(channel_item.Tag()));
+        auto const channel_item = UpdateChannelCombo().SelectedItem().try_as<ComboBoxItem>();
+        auto const expected_channel = (channel_item && channel_item.Tag())
+            ? Utf8(unbox_value<hstring>(channel_item.Tag()))
+            : std::string{ "stable" };
         bool update_available{};
         bool up_to_date{};
         bool malformed_response{};
@@ -136,7 +138,7 @@ namespace winrt::WaypointWindows::implementation
                     && release_notes && release_notes->size() <= 512U * 1024U
                     && published_at && !published_at->empty() && published_at->size() <= 128
                     && source && *source == L"GitHub Releases"
-                    && asset_name && *asset_name == L"Waypoint-windows-x86_64.zip"
+                    && asset_name && *asset_name == CurrentUpdateAssetName()
                     && download_url && IsTrustedGithubReleaseUrl(std::wstring_view(download_url_text))
                     && size && *size <= MaxUpdateAssetBytes
                     && sha256 && IsSha256Hex(Utf8(*sha256))
@@ -241,11 +243,12 @@ namespace winrt::WaypointWindows::implementation
         StageAppUpdateButton().IsEnabled(!m_app_update_operation_running);
     }
 
-    void MainWindow::CheckForUpdates_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::CheckForUpdates_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        if (!SaveSettingsFromControls())
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!co_await SaveSettingsFromControlsAsync())
         {
-            return;
+            co_return;
         }
         BeginAppUpdateCheck();
     }
@@ -257,13 +260,16 @@ namespace winrt::WaypointWindows::implementation
         {
             co_return;
         }
-        if (!SaveSettingsFromControls())
+        if (!co_await SaveSettingsFromControlsAsync())
+        {
+            co_return;
+        }
+        if (!m_availableAppUpdate || m_app_update_operation_running)
         {
             co_return;
         }
 
         ContentDialog confirm;
-        confirm.XamlRoot(MainRoot().XamlRoot());
         confirm.Title(winrt::box_value(Text(L"AppUpdateConfirmTitle")));
         confirm.Content(winrt::box_value(Text(L"AppUpdateConfirmDescription") + L"\n\n" + Text(L"AppUpdateTagLabel")
             + L": " + FromUtf8(m_availableAppUpdate->tag)));
@@ -271,7 +277,7 @@ namespace winrt::WaypointWindows::implementation
         confirm.CloseButtonText(Text(L"CancelButton"));
         confirm.DefaultButton(ContentDialogButton::Close);
         auto const expected_tag = m_availableAppUpdate->tag;
-        if (co_await confirm.ShowAsync() != ContentDialogResult::Primary)
+        if (co_await ShowDialogSafelyAsync(confirm) != ContentDialogResult::Primary)
         {
             co_return;
         }
@@ -338,7 +344,7 @@ namespace winrt::WaypointWindows::implementation
                 && Utf8(*raw_hash) == selected_update->expected_sha256
                 && raw_integrity && *raw_integrity == L"sha256-verified"
                 && raw_tag && Utf8(*raw_tag) == expected_tag
-                && raw_platform_target && *raw_platform_target == L"windows-x86_64"
+                && raw_platform_target && *raw_platform_target == CurrentUpdatePlatformTarget()
                 && raw_signature && *raw_signature == L"unsigned"
                 && size && std::to_string(*size) == selected_update->size_bytes)
             {
@@ -403,8 +409,9 @@ namespace winrt::WaypointWindows::implementation
         AppUpdateStatusText().Text(Text(automatic ? L"AppUpdateAutoStagedStatus" : L"AppUpdateStagedStatus"));
     }
 
-    void MainWindow::SaveSettings_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::SaveSettings_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        SaveSettingsFromControls();
+        [[maybe_unused]] auto lifetime = get_strong();
+        (void)co_await SaveSettingsFromControlsAsync();
     }
 }

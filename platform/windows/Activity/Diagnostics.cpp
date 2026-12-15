@@ -5,17 +5,22 @@ namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
-    void MainWindow::ClearActivity_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::ClearActivity_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        if (!m_core) return;
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core) co_return;
         try
         {
-            (void)m_core->Request(MakeCommand(L"clear-recent-activity"));
+            (void)co_await CoreRequestAsync(MakeCommand(L"clear-recent-activity"));
             RefreshActivity();
         }
         catch (hresult_error const& error)
         {
             ReportFailure(error);
+        }
+        catch (std::exception const&)
+        {
+            SetStatus(Text(L"OperationFailedPrefix"));
         }
     }
 
@@ -74,105 +79,197 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::RefreshActivity()
     {
-        ActivityEvents().Children().Clear();
         if (!m_core)
         {
+            ActivityEvents().Children().Clear();
             SetStatus(Text(L"CoreUnavailableStatus"));
             return;
         }
+        auto const generation = ++m_activity_generation;
+        RefreshActivityAsync(generation);
+    }
+
+    winrt::fire_and_forget MainWindow::CancelDownloadAsync(std::uint64_t download_id)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core) co_return;
         try
         {
-            auto const downloads = m_core->Request(MakeCommand(L"list-downloads")).GetObject().GetNamedArray(L"downloads");
-            for (auto const& value : downloads)
-            {
-                auto const row = value.GetObject();
-                auto const id = TryGetUnsigned(row, L"id");
-                if (!id) continue;
-                TextBlock bytes;
-                bytes.Text((row.GetNamedString(L"kind") == L"manager" ? hstring(L"Waypoint") : Text(L"DownloadMods"))
-                    + L" · " + to_hstring(TryGetUnsigned(row, L"completed_bytes").value_or(0))
-                    + L" / " + FormatCount(Text(L"DownloadBytes"), TryGetUnsigned(row, L"total_bytes").value_or(0)));
-                ActivityEvents().Children().Append(bytes);
-                Button cancel;
-                cancel.Content(box_value(Text(L"DownloadCancel")));
-                cancel.IsEnabled(!row.GetNamedBoolean(L"cancel_requested"));
-                cancel.Click([weak = get_weak(), id = *id](auto const&, auto const&) {
-                    if (auto self = weak.get())
-                    {
-                        try
-                        {
-                            auto request = self->MakeCommand(L"cancel-download");
-                            request.Insert(L"id", JsonValue::CreateNumberValue(static_cast<double>(id)));
-                            self->m_core->Request(request);
-                            self->RefreshActivity();
-                        }
-                        catch (...) { self->SetStatus(self->Text(L"DownloadEnded")); }
-                    }
-                });
-                ActivityEvents().Children().Append(cancel);
-            }
-            auto command = MakeCommand(L"list-recent-activity");
-            command.Insert(L"limit", JsonValue::CreateNumberValue(100));
-            auto const events = m_core->Request(command).GetArray();
-            if (events.Size() == 0)
-            {
-                TextBlock empty;
-                empty.Text(Text(L"NoRecentActivityStatus"));
-                empty.TextWrapping(TextWrapping::Wrap);
-                ActivityEvents().Children().Append(empty);
-                return;
-            }
+            auto request = MakeCommand(L"cancel-download");
+            request.Insert(L"id", JsonValue::CreateNumberValue(static_cast<double>(download_id)));
+            (void)co_await CoreRequestAsync(request);
+            RefreshActivity();
+        }
+        catch (...)
+        {
+            SetStatus(Text(L"DownloadEnded"));
+        }
+    }
 
+    winrt::fire_and_forget MainWindow::RefreshActivityAsync(std::uint64_t generation)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!m_core)
+        {
+            co_return;
+        }
+
+        struct DownloadRow
+        {
+            std::uint64_t id{};
+            std::string kind;
+            std::uint64_t completed_bytes{};
+            std::uint64_t total_bytes{};
+            bool cancel_requested{};
+        };
+        struct EventRow
+        {
+            double timestamp_unix_millis{};
+            std::string code;
+            std::string component;
+            std::string level;
+        };
+
+        auto list_downloads_command = MakeCommand(L"list-downloads");
+        auto list_activity_command = MakeCommand(L"list-recent-activity");
+        list_activity_command.Insert(L"limit", JsonValue::CreateNumberValue(100));
+
+        winrt::apartment_context ui_thread;
+        std::vector<DownloadRow> download_rows;
+        std::vector<EventRow> event_rows;
+        hstring error_message;
+
+        co_await winrt::resume_background();
+        try
+        {
+            auto const downloads_obj = m_core->Request(list_downloads_command).GetObject();
+            if (auto const downloads = TryGetArray(downloads_obj, L"downloads"))
+            {
+                for (std::uint32_t index = 0; index < downloads->Size(); ++index)
+                {
+                    auto const value = downloads->GetAt(index);
+                    if (value.ValueType() != JsonValueType::Object) continue;
+                    auto const row = value.GetObject();
+                    auto const id = TryGetUnsigned(row, L"id");
+                    if (!id) continue;
+                    download_rows.push_back(DownloadRow{
+                        *id,
+                        Utf8(row.GetNamedString(L"kind", L"")),
+                        TryGetUnsigned(row, L"completed_bytes").value_or(0),
+                        TryGetUnsigned(row, L"total_bytes").value_or(0),
+                        row.GetNamedBoolean(L"cancel_requested", false)
+                    });
+                }
+            }
+            auto const events = m_core->Request(list_activity_command).GetArray();
+            event_rows.reserve(events.Size());
             for (std::uint32_t index = 0; index < events.Size(); ++index)
             {
-                auto const event = events.GetAt(index).GetObject();
-                auto const timestamp = event.GetNamedNumber(L"timestamp_unix_millis", 0);
-                constexpr double latest_supported_timestamp = 253402300799999.0;
-                auto const valid_timestamp = std::isfinite(timestamp)
-                    && timestamp > 0
-                    && timestamp <= latest_supported_timestamp;
-                auto const milliseconds = valid_timestamp
-                    ? static_cast<std::int64_t>(timestamp)
-                    : std::int64_t{};
-                auto const point = std::chrono::system_clock::time_point{
-                    std::chrono::milliseconds{milliseconds}};
-                auto const time = std::chrono::system_clock::to_time_t(point);
-                std::tm utc{};
-                std::wostringstream formatted_time;
-                if (valid_timestamp && gmtime_s(&utc, &time) == 0)
-                {
-                    formatted_time << std::put_time(&utc, L"%Y-%m-%d %H:%M UTC");
-                }
-                else
-                {
-                    formatted_time << Text(L"UnknownActivityTime").c_str();
-                }
-
-                auto const code = event.GetNamedString(L"code", L"");
-                auto const component = ActivityComponent(event.GetNamedString(L"component", L""));
-                auto const level = ActivityLevel(event.GetNamedString(L"level", L""));
-                StackPanel row;
-                row.Spacing(3);
-                TextBlock title;
-                auto title_text = formatted_time.str();
-                title_text += L" · ";
-                title_text += ActivityTitle(code).c_str();
-                title.Text(title_text);
-                title.TextWrapping(TextWrapping::Wrap);
-                TextBlock details;
-                std::wstring details_text{component.c_str()};
-                details_text += L" · ";
-                details_text += level.c_str();
-                details.Text(details_text);
-                details.TextWrapping(TextWrapping::Wrap);
-                row.Children().Append(title);
-                row.Children().Append(details);
-                ActivityEvents().Children().Append(row);
+                auto const value = events.GetAt(index);
+                if (value.ValueType() != JsonValueType::Object) continue;
+                auto const event = value.GetObject();
+                event_rows.push_back(EventRow{
+                    event.GetNamedNumber(L"timestamp_unix_millis", 0.0),
+                    Utf8(event.GetNamedString(L"code", L"")),
+                    Utf8(event.GetNamedString(L"component", L"")),
+                    Utf8(event.GetNamedString(L"level", L""))
+                });
             }
         }
         catch (hresult_error const& error)
         {
-            ReportFailure(error);
+            error_message = error.message();
+        }
+        catch (std::exception const& error)
+        {
+            error_message = to_hstring(error.what());
+        }
+
+        co_await ui_thread;
+        if (generation != m_activity_generation)
+        {
+            co_return;
+        }
+        ActivityEvents().Children().Clear();
+        if (!error_message.empty())
+        {
+            SetStatus(Text(L"OperationFailedPrefix") + L" " + error_message);
+            co_return;
+        }
+
+        for (auto const& row : download_rows)
+        {
+            TextBlock bytes;
+            bytes.Text((row.kind == "manager" ? Text(L"AppDisplayName") : Text(L"DownloadMods"))
+                + L" · " + to_hstring(row.completed_bytes)
+                + L" / " + FormatCount(Text(L"DownloadBytes"), row.total_bytes));
+            bytes.TextWrapping(TextWrapping::Wrap);
+            ActivityEvents().Children().Append(bytes);
+            Button cancel;
+            cancel.Content(box_value(Text(L"DownloadCancel")));
+            cancel.IsEnabled(!row.cancel_requested);
+            cancel.Click([weak = get_weak(), id = row.id](auto const&, auto const&) {
+                if (auto self = weak.get())
+                {
+                    self->CancelDownloadAsync(id);
+                }
+            });
+            ActivityEvents().Children().Append(cancel);
+        }
+
+        if (event_rows.empty())
+        {
+            TextBlock empty;
+            empty.Text(Text(L"NoRecentActivityStatus"));
+            empty.TextWrapping(TextWrapping::Wrap);
+            ActivityEvents().Children().Append(empty);
+            co_return;
+        }
+
+        for (auto const& event : event_rows)
+        {
+            auto const timestamp = event.timestamp_unix_millis;
+            constexpr double latest_supported_timestamp = 253402300799999.0;
+            auto const valid_timestamp = std::isfinite(timestamp)
+                && timestamp > 0
+                && timestamp <= latest_supported_timestamp;
+            auto const milliseconds = valid_timestamp
+                ? static_cast<std::int64_t>(timestamp)
+                : std::int64_t{};
+            auto const point = std::chrono::system_clock::time_point{
+                std::chrono::milliseconds{milliseconds}};
+            auto const time = std::chrono::system_clock::to_time_t(point);
+            std::tm utc{};
+            std::wostringstream formatted_time;
+            if (valid_timestamp && gmtime_s(&utc, &time) == 0)
+            {
+                formatted_time << std::put_time(&utc, L"%Y-%m-%d %H:%M UTC");
+            }
+            else
+            {
+                formatted_time << Text(L"UnknownActivityTime").c_str();
+            }
+
+            auto const code = FromUtf8(event.code);
+            auto const component = ActivityComponent(FromUtf8(event.component));
+            auto const level = ActivityLevel(FromUtf8(event.level));
+            StackPanel row;
+            row.Spacing(3);
+            TextBlock title;
+            auto title_text = formatted_time.str();
+            title_text += L" · ";
+            title_text += ActivityTitle(code).c_str();
+            title.Text(title_text);
+            title.TextWrapping(TextWrapping::Wrap);
+            TextBlock details;
+            std::wstring details_text{component.c_str()};
+            details_text += L" · ";
+            details_text += level.c_str();
+            details.Text(details_text);
+            details.TextWrapping(TextWrapping::Wrap);
+            row.Children().Append(title);
+            row.Children().Append(details);
+            ActivityEvents().Children().Append(row);
         }
     }
 
@@ -189,7 +286,7 @@ namespace winrt::WaypointWindows::implementation
         }
         try
         {
-            auto const preview = m_core->Request(MakeCommand(L"preview-diagnostics")).Stringify();
+            auto const preview = (co_await CoreRequestAsync(MakeCommand(L"preview-diagnostics"))).Stringify();
             DiagnosticsPreview().Text(preview);
             m_diagnosticPreview = Utf8(preview);
             SaveDiagnosticsButton().IsEnabled(true);
@@ -198,6 +295,10 @@ namespace winrt::WaypointWindows::implementation
         catch (hresult_error const& error)
         {
             ReportFailure(error);
+        }
+        catch (std::exception const&)
+        {
+            SetStatus(Text(L"OperationFailedPrefix"));
         }
     }
 

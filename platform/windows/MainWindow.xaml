@@ -3,6 +3,10 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:WaypointWindows">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid x:Name="ThemeRoot" Background="Transparent">
     <NavigationView x:Name="RootNavigation"
                     IsBackButtonVisible="Collapsed"
                     IsSettingsVisible="False"
@@ -15,7 +19,7 @@
                 <NavigationViewItem.Icon><SymbolIcon Symbol="Library" /></NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem AutomationProperties.AutomationId="NavConfiguration" x:Uid="ConfigurationNavigationItem" Content="Configuration" Tag="configuration">
-                <NavigationViewItem.Icon><SymbolIcon Symbol="Setting" /></NavigationViewItem.Icon>
+                <NavigationViewItem.Icon><SymbolIcon Symbol="Edit" /></NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem AutomationProperties.AutomationId="NavActivity" x:Uid="ActivityNavigationItem" Content="Activity" Tag="activity">
                 <NavigationViewItem.Icon><SymbolIcon Symbol="Clock" /></NavigationViewItem.Icon>
@@ -89,7 +93,9 @@
                                 <TextBlock x:Name="GameInstallationsEmptyText" x:Uid="GameInstallationsEmptyControl" Text="No game installations have been added." TextWrapping="Wrap" />
                                 <TextBox x:Name="GameSearchBox" x:Uid="GameSearchBox" PlaceholderText="Search games or folders" AutomationProperties.Name="Search games or folders" TextChanged="GameSearch_TextChanged" Visibility="Collapsed" />
                                 <TextBlock x:Name="GameSearchEmpty" x:Uid="GameSearchEmpty" Text="No matching games" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
-                                <ListView x:Name="GameInstallationsList" x:Uid="GameInstallationsList" SelectionMode="Single" SelectionChanged="GameInstallationsList_SelectionChanged" MinHeight="120" />
+                                <ContentControl x:Name="GameInstallationsHost" HorizontalContentAlignment="Stretch" IsTabStop="False">
+                                    <StackPanel x:Name="GameInstallationsList" x:Uid="GameInstallationsList" Spacing="12" />
+                                </ContentControl>
                             </StackPanel>
                         </Border>
                         <Button x:Uid="ManageProfilesButton" Content="Manage profiles" Click="ManageProfiles_Click" HorizontalAlignment="Left" />
@@ -136,27 +142,50 @@
                 </ScrollViewer>
                 <ScrollViewer x:Name="ModsPanel" AllowDrop="True" DragOver="Mods_DragOver" Drop="Mods_Drop" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="16" MaxWidth="1120" HorizontalAlignment="Left">
-                        <ComboBox x:Name="ModsPage" x:Uid="ModsPage" AutomationProperties.Name="Mods" SelectedIndex="0" SelectionChanged="ModsPage_SelectionChanged">
-                            <ComboBoxItem x:Uid="ModsInstalledOption" Content="Installed" />
-                            <ComboBoxItem x:Uid="ModsBrowseOption" Content="Browse" />
-                            <ComboBoxItem x:Uid="ModsSourcesOption" Content="Sources" />
-                        </ComboBox>
-                        <StackPanel x:Name="CatalogOperationStatusRow" Orientation="Vertical" Spacing="8" VerticalAlignment="Center">
+                        <SelectorBar x:Name="ModsPage" x:Uid="ModsPage" AutomationProperties.Name="Mods" SelectionChanged="ModsPage_SelectionChanged">
+                            <SelectorBarItem x:Name="ModsInstalledItem" x:Uid="ModsInstalledItem" Text="Installed" Tag="installed" IsSelected="True">
+                                <SelectorBarItem.Icon><SymbolIcon Symbol="Library" /></SelectorBarItem.Icon>
+                            </SelectorBarItem>
+                            <SelectorBarItem x:Name="ModsBrowseItem" x:Uid="ModsBrowseItem" Text="Browse" Tag="browse">
+                                <SelectorBarItem.Icon><SymbolIcon Symbol="Find" /></SelectorBarItem.Icon>
+                            </SelectorBarItem>
+                            <SelectorBarItem x:Name="ModsSourcesItem" x:Uid="ModsSourcesItem" Text="Sources" Tag="sources">
+                                <SelectorBarItem.Icon><SymbolIcon Symbol="Globe" /></SelectorBarItem.Icon>
+                            </SelectorBarItem>
+                        </SelectorBar>
+                        <StackPanel x:Name="CatalogOperationStatusRow" Orientation="Vertical" Spacing="8" VerticalAlignment="Center" Visibility="Collapsed">
                             <ProgressRing x:Name="CatalogProgressRing" x:Uid="CatalogProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" />
                             <TextBlock x:Name="CatalogOperationStatusText" x:Uid="CatalogOperationStatusControl" Text="Catalogs have not been loaded." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                         <Border x:Name="ModsInstalled" Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                             <StackPanel Spacing="10">
                                 <TextBlock x:Uid="ProfileModsHeadingControl" Text="Current profile mods" Style="{StaticResource SubtitleTextBlockStyle}" />
-                                <Button x:Name="ImportLocalPackageButton" x:Uid="ImportLocalPackageButton" Content="Choose a mod file or drop it here" HorizontalAlignment="Stretch" MinHeight="84" Click="ImportLocalPackage_Click" IsEnabled="False" />
                                 <StackPanel x:Name="ProfileModImportActions" Orientation="Vertical" Spacing="8">
+                                    <Button x:Name="ImportLocalPackageButton" x:Uid="ImportLocalPackageButton" Content="Import local mod…" Style="{StaticResource AccentButtonStyle}" Click="ImportLocalPackage_Click" IsEnabled="False" />
                                     <Button x:Name="RefreshProfileModsButton" x:Uid="RefreshProfileModsButton" Content="Refresh profile mods" Click="RefreshProfileMods_Click" IsEnabled="False" />
                                     <Button x:Name="UpdateAllProfileModsButton" x:Uid="UpdateAllProfileModsButton" Content="Update all" Click="UpdateAllProfileMods_Click" IsEnabled="False" />
                                     <ProgressRing x:Name="ProfileModsProgressRing" x:Uid="ProfileModsProgressRing" IsActive="False" Visibility="Collapsed" Width="20" Height="20" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <TextBlock x:Name="ProfileModsStatusText" x:Uid="ProfileModsStatusControl" Text="Loading installed mods…" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                <TextBox x:Name="ProfileModsSearchBox" x:Uid="ProfileModsSearchControl" PlaceholderText="Search installed packages" TextChanged="ProfileModsSearch_TextChanged" />
-                                <ListView x:Name="ProfileModsList" x:Uid="ProfileModsList" SelectionMode="Single" SelectionChanged="ProfileModsList_SelectionChanged" MinHeight="130" MaxHeight="300" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ProfileModsSearchBox" x:Uid="ProfileModsSearchControl" PlaceholderText="Search installed packages" TextChanged="ProfileModsSearch_TextChanged" />
+                                    <ComboBox x:Name="ProfileModsFilterCombo" x:Uid="ProfileModsFilterCombo" Grid.Column="1" MinWidth="130" SelectedIndex="0" SelectionChanged="ProfileModsFilter_SelectionChanged">
+                                        <ComboBoxItem x:Uid="ProfileModsFilterAllOption" Content="All" Tag="all" />
+                                        <ComboBoxItem x:Uid="ProfileModsFilterEnabledOption" Content="Enabled" Tag="enabled" />
+                                        <ComboBoxItem x:Uid="ProfileModsFilterDisabledOption" Content="Disabled" Tag="disabled" />
+                                    </ComboBox>
+                                    <ComboBox x:Name="ProfileModsSortCombo" x:Uid="ProfileModsSortCombo" Grid.Column="2" MinWidth="150" SelectedIndex="0" SelectionChanged="ProfileModsSort_SelectionChanged">
+                                        <ComboBoxItem x:Uid="ProfileModsSortNameOption" Content="Name" Tag="name" />
+                                        <ComboBoxItem x:Uid="ProfileModsSortEnabledFirstOption" Content="Enabled first" Tag="enabled" />
+                                        <ComboBoxItem x:Uid="ProfileModsSortVersionOption" Content="Version" Tag="version" />
+                                    </ComboBox>
+                                </Grid>
+                                <ListView x:Name="ProfileModsList" x:Uid="ProfileModsList" SelectionMode="Single" SelectionChanged="ProfileModsList_SelectionChanged" MinHeight="130" MaxHeight="380" />
                                 <TextBlock x:Name="ProfileModsNoSearchResultsText" x:Uid="ProfileModsNoSearchResultsControl" Text="No installed packages match this search." TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
                                 <TextBlock x:Name="ProfileModDetailsText" x:Uid="ProfileModDetailsControl" Text="Select a profile mod to review its source, dependency, pin, ignore, and order state." TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 <TextBox x:Name="ProfileModVersionBox" x:Uid="ProfileModVersionBox" Header="Version for pin or ignore" PlaceholderText="Leave empty to use the installed version" />
@@ -259,7 +288,7 @@
                     <StackPanel Spacing="18" MaxWidth="960" HorizontalAlignment="Left">
                         <StackPanel Spacing="8">
                             <TextBlock x:Uid="AppearanceLabel" Text="Appearance" />
-                            <ComboBox x:Name="AppearanceCombo" x:Uid="AppearanceCombo" SelectedIndex="0" MinWidth="220">
+                            <ComboBox x:Name="AppearanceCombo" x:Uid="AppearanceCombo" SelectedIndex="0" MinWidth="220" SelectionChanged="AppearanceCombo_SelectionChanged">
                                 <ComboBoxItem x:Uid="SystemAppearance" Content="System" Tag="system" />
                                 <ComboBoxItem x:Uid="LightAppearance" Content="Light" Tag="light" />
                                 <ComboBoxItem x:Uid="DarkAppearance" Content="Dark" Tag="dark" />
@@ -320,10 +349,11 @@
                                 <TextBlock x:Name="NavigationShortcutStatusText" x:Uid="NavigationShortcutStatusControl" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
                         </Expander>
-                        <Button x:Uid="SaveSettingsButton" Content="Save settings" Click="SaveSettings_Click" HorizontalAlignment="Left" />
+                        <Button x:Name="SaveSettingsButton" x:Uid="SaveSettingsButton" Content="Save settings" Click="SaveSettings_Click" HorizontalAlignment="Left" />
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
         </Grid>
     </NavigationView>
+    </Grid>
 </Window>

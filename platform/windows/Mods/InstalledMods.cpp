@@ -5,6 +5,415 @@ namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
+    void MainWindow::RebuildProfileModsList()
+    {
+        if (!ProfileModsList() || !ProfileModsSearchBox() || !ProfileModsNoSearchResultsText())
+        {
+            return;
+        }
+
+        auto const query = SearchKey(ProfileModsSearchBox().Text());
+        std::string filter_tag = "all";
+        if (ProfileModsFilterCombo())
+        {
+            if (auto const item = ProfileModsFilterCombo().SelectedItem().try_as<ComboBoxItem>(); item && item.Tag())
+            {
+                filter_tag = Utf8(unbox_value<hstring>(item.Tag()));
+            }
+        }
+        std::string sort_tag = "name";
+        if (ProfileModsSortCombo())
+        {
+            if (auto const item = ProfileModsSortCombo().SelectedItem().try_as<ComboBoxItem>(); item && item.Tag())
+            {
+                sort_tag = Utf8(unbox_value<hstring>(item.Tag()));
+            }
+        }
+
+        std::vector<std::size_t> indices;
+        indices.reserve(m_profile_mods.size());
+        for (std::size_t index = 0; index < m_profile_mods.size(); ++index)
+        {
+            auto const& mod = m_profile_mods[index];
+            if (filter_tag == "enabled" && !mod.enabled) continue;
+            if (filter_tag == "disabled" && mod.enabled) continue;
+            if (!query.empty())
+            {
+                auto const searchable = SearchKey(FromUtf8(mod.package_id + "\n" + mod.version + "\n" + mod.source));
+                if (searchable.find(query) == std::wstring::npos)
+                {
+                    continue;
+                }
+            }
+            indices.push_back(index);
+        }
+
+        auto compare_names = [this](std::size_t lhs, std::size_t rhs)
+        {
+            auto const left = SearchKey(FromUtf8(m_profile_mods[lhs].package_id));
+            auto const right = SearchKey(FromUtf8(m_profile_mods[rhs].package_id));
+            if (left != right) return left < right;
+            return m_profile_mods[lhs].package_id < m_profile_mods[rhs].package_id;
+        };
+
+        if (sort_tag == "enabled")
+        {
+            std::stable_sort(indices.begin(), indices.end(), [this, &compare_names](std::size_t lhs, std::size_t rhs)
+            {
+                if (m_profile_mods[lhs].enabled != m_profile_mods[rhs].enabled)
+                {
+                    return m_profile_mods[lhs].enabled && !m_profile_mods[rhs].enabled;
+                }
+                return compare_names(lhs, rhs);
+            });
+        }
+        else if (sort_tag == "version")
+        {
+            std::stable_sort(indices.begin(), indices.end(), [this, &compare_names](std::size_t lhs, std::size_t rhs)
+            {
+                auto const left = SearchKey(FromUtf8(m_profile_mods[lhs].version));
+                auto const right = SearchKey(FromUtf8(m_profile_mods[rhs].version));
+                if (left != right) return left < right;
+                return compare_names(lhs, rhs);
+            });
+        }
+        else
+        {
+            std::stable_sort(indices.begin(), indices.end(), compare_names);
+        }
+
+        auto const card_style = LookupStyle(L"WaypointCardStyle");
+        auto const muted_badge_style = LookupStyle(L"WaypointMutedBadgeStyle");
+        auto const secondary_text_style = LookupStyle(L"WaypointSecondaryTextStyle");
+        auto const accent_button_style = LookupStyle(L"AccentButtonStyle");
+
+        {
+            BoolGuard guard{ m_updating_profile_mods };
+            m_displayed_profile_mod_indices = std::move(indices);
+            ProfileModsList().Items().Clear();
+
+            std::int32_t restored_selection{ -1 };
+            for (std::size_t display_index = 0; display_index < m_displayed_profile_mod_indices.size(); ++display_index)
+            {
+                auto const& mod = m_profile_mods[m_displayed_profile_mod_indices[display_index]];
+                auto const package_id = mod.package_id;
+
+                if (!m_selected_profile_mod_id.empty() && mod.package_id == m_selected_profile_mod_id)
+                {
+                    restored_selection = static_cast<std::int32_t>(display_index);
+                }
+
+                auto const source_kind = mod.source.substr(0, mod.source.find('\n'));
+                auto const source = source_kind == "local" ? Text(L"ProfileModSourceLocal")
+                    : source_kind == "catalog" ? Text(L"ProfileModSourceCatalog") : Text(L"ProfileModSourceUnknown");
+
+                Border card;
+                if (card_style)
+                {
+                    card.Style(card_style);
+                }
+                else
+                {
+                    card.CornerRadius(CornerRadius{ 8, 8, 8, 8 });
+                    card.BorderThickness(Thickness{ 1, 1, 1, 1 });
+                }
+                card.Padding(Thickness{ 14, 10, 14, 10 });
+
+                Grid row_grid;
+                row_grid.ColumnSpacing(12);
+                ColumnDefinition info_col;
+                info_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+                ColumnDefinition toggle_col;
+                toggle_col.Width(GridLengthHelper::Auto());
+                ColumnDefinition actions_col;
+                actions_col.Width(GridLengthHelper::Auto());
+                row_grid.ColumnDefinitions().Append(info_col);
+                row_grid.ColumnDefinitions().Append(toggle_col);
+                row_grid.ColumnDefinitions().Append(actions_col);
+
+                StackPanel info_panel;
+                info_panel.Spacing(3);
+                info_panel.VerticalAlignment(VerticalAlignment::Center);
+
+                Grid title_line;
+                title_line.ColumnSpacing(8);
+                ColumnDefinition title_col;
+                title_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+                ColumnDefinition badges_col;
+                badges_col.Width(GridLengthHelper::Auto());
+                title_line.ColumnDefinitions().Append(title_col);
+                title_line.ColumnDefinitions().Append(badges_col);
+
+                TextBlock title;
+                title.Text(FromUtf8(mod.package_id));
+                title.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+                title.TextWrapping(TextWrapping::Wrap);
+                title.VerticalAlignment(VerticalAlignment::Center);
+                Grid::SetColumn(title, 0);
+                title_line.Children().Append(title);
+
+                StackPanel badges_panel;
+                badges_panel.Orientation(Orientation::Horizontal);
+                badges_panel.Spacing(8);
+                badges_panel.VerticalAlignment(VerticalAlignment::Center);
+
+                TextBlock version_text;
+                version_text.Text(FromUtf8(mod.version));
+                if (secondary_text_style) version_text.Style(secondary_text_style);
+                version_text.VerticalAlignment(VerticalAlignment::Center);
+                badges_panel.Children().Append(version_text);
+
+                if (mod.pinned_version)
+                {
+                    Border pin_badge;
+                    if (muted_badge_style) pin_badge.Style(muted_badge_style);
+                    TextBlock pin_text;
+                    pin_text.Text(Text(L"ProfileModPinnedBadge") + L": " + FromUtf8(*mod.pinned_version));
+                    if (secondary_text_style) pin_text.Style(secondary_text_style);
+                    pin_badge.Child(pin_text);
+                    badges_panel.Children().Append(pin_badge);
+                }
+                if (mod.ignored_version)
+                {
+                    Border ignore_badge;
+                    if (muted_badge_style) ignore_badge.Style(muted_badge_style);
+                    TextBlock ignore_text;
+                    ignore_text.Text(Text(L"ProfileModIgnoredBadge") + L": " + FromUtf8(*mod.ignored_version));
+                    if (secondary_text_style) ignore_text.Style(secondary_text_style);
+                    ignore_badge.Child(ignore_text);
+                    badges_panel.Children().Append(ignore_badge);
+                }
+
+                Grid::SetColumn(badges_panel, 1);
+                title_line.Children().Append(badges_panel);
+
+                info_panel.Children().Append(title_line);
+
+                auto metadata = source;
+                if (mod.load_order_index)
+                {
+                    metadata = metadata + L" · " + Text(L"ProfileModLoadOrderLabel") + L" "
+                        + to_hstring(*mod.load_order_index + 1);
+                }
+                if (mod.update_candidate)
+                {
+                    metadata = metadata + L" · " + FormatProfileModUpdateStatus(*mod.update_candidate);
+                }
+                TextBlock subtitle;
+                subtitle.Text(metadata);
+                if (secondary_text_style)
+                {
+                    subtitle.Style(secondary_text_style);
+                }
+                else
+                {
+                    subtitle.TextWrapping(TextWrapping::Wrap);
+                }
+                info_panel.Children().Append(subtitle);
+                row_grid.Children().Append(info_panel);
+
+                ToggleSwitch enabled_toggle;
+                enabled_toggle.IsOn(mod.enabled);
+                enabled_toggle.OnContent(box_value(Text(L"ProfileModToggleOn")));
+                enabled_toggle.OffContent(box_value(Text(L"ProfileModToggleOff")));
+                enabled_toggle.MinWidth(0);
+                enabled_toggle.VerticalAlignment(VerticalAlignment::Center);
+                AutomationProperties::SetName(
+                    enabled_toggle,
+                    Text(L"ModEnabledLabel") + L" " + FromUtf8(mod.package_id));
+                enabled_toggle.Toggled([weak = get_weak(), package_id](IInspectable const& sender, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        if (self->m_updating_profile_mods)
+                        {
+                            return;
+                        }
+                        auto const toggle = sender.as<ToggleSwitch>();
+                        self->ToggleProfileModOptimisticallyAsync(package_id, toggle.IsOn(), toggle);
+                    }
+                });
+                Grid::SetColumn(enabled_toggle, 1);
+                row_grid.Children().Append(enabled_toggle);
+
+                StackPanel action_buttons;
+                action_buttons.Orientation(Orientation::Horizontal);
+                action_buttons.Spacing(6);
+                action_buttons.VerticalAlignment(VerticalAlignment::Center);
+
+                if (mod.update_candidate && mod.update_candidate->status == "available"
+                    && mod.update_candidate->candidate_version)
+                {
+                    Button update_button;
+                    if (accent_button_style) update_button.Style(accent_button_style);
+                    update_button.Content(winrt::box_value(Text(L"ProfileModUpdateButton")));
+                    update_button.Tag(box_value(FromUtf8(mod.package_id)));
+                    AutomationProperties::SetName(update_button,
+                        Text(L"ProfileModUpdateButtonAutomationName") + L" " + FromUtf8(mod.package_id)
+                        + L" " + FromUtf8(*mod.update_candidate->candidate_version));
+                    update_button.Click([weak = get_weak()](IInspectable const& sender, RoutedEventArgs const& args)
+                    {
+                        if (auto self = weak.get())
+                        {
+                            self->ProfileModUpdate_Click(sender, args);
+                        }
+                    });
+                    action_buttons.Children().Append(update_button);
+                }
+
+                MenuFlyout row_menu;
+                row_menu.Opening([weak = get_weak()](IInspectable const& sender, IInspectable const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        auto const busy = self->m_profile_mods_loading || self->m_profile_mod_operation_running
+                            || self->m_profile_mod_toggle_running || self->m_profile_folder_sync_running
+                            || self->m_profile_mod_update_confirmation_open || self->m_catalog_operation_running
+                            || self->m_catalog_package_operation_running || self->m_catalog_package_confirmation_open;
+                        if (auto const flyout = sender.try_as<MenuFlyout>())
+                        {
+                            for (auto const& menu_item : flyout.Items())
+                            {
+                                if (auto const item = menu_item.try_as<MenuFlyoutItem>(); item && item.Tag())
+                                {
+                                    item.IsEnabled(!busy);
+                                }
+                            }
+                        }
+                    }
+                });
+
+                MenuFlyoutItem pin_item;
+                pin_item.Text(Text(L"ProfileModMenuPinLabel"));
+                pin_item.Icon(SymbolIcon(Symbol::Pin));
+                pin_item.Tag(box_value(hstring(L"mutating")));
+                pin_item.Click([weak = get_weak(), package_id](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->PromptProfileModVersionActionAsync(package_id, true);
+                    }
+                });
+                row_menu.Items().Append(pin_item);
+
+                if (mod.pinned_version)
+                {
+                    MenuFlyoutItem clear_pin_item;
+                    clear_pin_item.Text(Text(L"ProfileModMenuClearPinLabel"));
+                    clear_pin_item.Tag(box_value(hstring(L"mutating")));
+                    clear_pin_item.Click([weak = get_weak(), package_id](IInspectable const&, RoutedEventArgs const&)
+                    {
+                        if (auto self = weak.get())
+                        {
+                            self->RunProfileModActionForPackageAsync(package_id, "clear-pin");
+                        }
+                    });
+                    row_menu.Items().Append(clear_pin_item);
+                }
+
+                MenuFlyoutItem ignore_item;
+                ignore_item.Text(Text(L"ProfileModMenuIgnoreLabel"));
+                ignore_item.Tag(box_value(hstring(L"mutating")));
+                ignore_item.Click([weak = get_weak(), package_id](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->PromptProfileModVersionActionAsync(package_id, false);
+                    }
+                });
+                row_menu.Items().Append(ignore_item);
+
+                if (mod.ignored_version)
+                {
+                    MenuFlyoutItem clear_ignore_item;
+                    clear_ignore_item.Text(Text(L"ProfileModMenuClearIgnoreLabel"));
+                    clear_ignore_item.Tag(box_value(hstring(L"mutating")));
+                    clear_ignore_item.Click([weak = get_weak(), package_id](IInspectable const&, RoutedEventArgs const&)
+                    {
+                        if (auto self = weak.get())
+                        {
+                            self->RunProfileModActionForPackageAsync(package_id, "clear-ignore");
+                        }
+                    });
+                    row_menu.Items().Append(clear_ignore_item);
+                }
+
+                row_menu.Items().Append(MenuFlyoutSeparator{});
+
+                MenuFlyoutItem details_item;
+                details_item.Text(Text(L"ProfileModMenuDetailsLabel"));
+                details_item.Icon(SymbolIcon(Symbol::List));
+                details_item.Click([weak = get_weak(), package_id](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->ShowProfileModDetailsDialogAsync(package_id);
+                    }
+                });
+                row_menu.Items().Append(details_item);
+
+                row_menu.Items().Append(MenuFlyoutSeparator{});
+
+                MenuFlyoutItem remove_item;
+                remove_item.Text(Text(L"ProfileModMenuRemoveLabel"));
+                remove_item.Icon(SymbolIcon(Symbol::Delete));
+                remove_item.Tag(box_value(hstring(L"mutating")));
+                remove_item.Click([weak = get_weak(), package_id](IInspectable const&, RoutedEventArgs const&)
+                {
+                    if (auto self = weak.get())
+                    {
+                        self->RunProfileModActionForPackageAsync(package_id, "remove");
+                    }
+                });
+                row_menu.Items().Append(remove_item);
+
+                Button more_button;
+                more_button.Content(SymbolIcon(Symbol::More));
+                more_button.Flyout(row_menu);
+                AutomationProperties::SetName(
+                    more_button,
+                    Text(L"ProfileModMoreActionsAutomationName") + L" " + FromUtf8(mod.package_id));
+                ToolTipService::SetToolTip(more_button, box_value(Text(L"ProfileModMoreActionsAutomationName")));
+                action_buttons.Children().Append(more_button);
+
+                Grid::SetColumn(action_buttons, 2);
+                row_grid.Children().Append(action_buttons);
+
+                card.Child(row_grid);
+
+                ListViewItem item;
+                item.Content(card);
+                item.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+                item.Padding(Thickness{ 0, 4, 0, 4 });
+                ProfileModsList().Items().Append(item);
+            }
+
+            if (restored_selection >= 0)
+            {
+                ProfileModsList().SelectedIndex(restored_selection);
+            }
+            else
+            {
+                ProfileModsList().SelectedIndex(-1);
+            }
+        }
+
+        auto const has_filter = !query.empty() || filter_tag != "all";
+        auto const no_matches = has_filter && !m_profile_mods.empty() && m_displayed_profile_mod_indices.empty();
+        ProfileModsNoSearchResultsText().Visibility(no_matches ? Visibility::Visible : Visibility::Collapsed);
+
+        if (auto const selected = SelectedProfileMod())
+        {
+            ProfileModDetailsText().Text(FormatProfileModDetails(*selected));
+            ProfileModVersionBox().Text(FromUtf8(selected->version));
+        }
+        else
+        {
+            ProfileModDetailsText().Text(Text(L"ProfileModNoSelectionStatus"));
+        }
+        UpdateProfileModControls();
+    }
+
     winrt::fire_and_forget MainWindow::RefreshProfileModsAsync(std::string profile_id, std::uint64_t generation)
     {
         [[maybe_unused]] auto lifetime = get_strong();
@@ -44,7 +453,7 @@ namespace winrt::WaypointWindows::implementation
                     row.package_id = Utf8(mod.GetNamedString(L"package_id", L""));
                     row.version = Utf8(mod.GetNamedString(L"version", L""));
                     auto const enabled_value = mod.GetNamedValue(L"enabled", nullptr);
-                    auto const source_value = mod.GetNamedObject(L"source", nullptr);
+                    auto const source_value = TryGetObject(mod, L"source");
                     auto const dependencies = TryGetArray(mod, L"dependencies");
                     auto const config_override_value = mod.GetNamedValue(L"has_config_override", nullptr);
                     auto const config_json_value = mod.GetNamedValue(L"config_json", nullptr);
@@ -331,10 +740,13 @@ namespace winrt::WaypointWindows::implementation
         if (!error_message.empty())
         {
             m_profile_mods.clear();
+            m_profile_mod_update_plan_sha256.clear();
+            m_displayed_profile_mod_indices.clear();
             m_profile_mods_profile_id.clear();
-            m_updating_profile_mods = true;
-            ProfileModsList().Items().Clear();
-            m_updating_profile_mods = false;
+            {
+                BoolGuard guard{ m_updating_profile_mods };
+                ProfileModsList().Items().Clear();
+            }
             auto status = Text(L"ProfileModsLoadFailedStatus") + L" " + error_message;
             if (!m_profile_mod_refresh_notice.empty())
             {
@@ -355,10 +767,13 @@ namespace winrt::WaypointWindows::implementation
         if (!valid_result)
         {
             m_profile_mods.clear();
+            m_profile_mod_update_plan_sha256.clear();
+            m_displayed_profile_mod_indices.clear();
             m_profile_mods_profile_id.clear();
-            m_updating_profile_mods = true;
-            ProfileModsList().Items().Clear();
-            m_updating_profile_mods = false;
+            {
+                BoolGuard guard{ m_updating_profile_mods };
+                ProfileModsList().Items().Clear();
+            }
             auto status = Text(L"ProfileModsInvalidResponseStatus");
             if (!m_profile_mod_refresh_notice.empty())
             {
@@ -380,6 +795,7 @@ namespace winrt::WaypointWindows::implementation
         auto const previous_revision = m_profile_mods_revision;
         auto const previous_profile_id = m_profile_mods_profile_id;
         m_profile_mods = std::move(rows);
+        m_profile_mod_update_plan_sha256 = std::move(profile_update_plan_sha256);
         m_profile_mods_profile_id = std::move(profile_id);
         m_profile_mods_revision = revision;
         if (m_configuration_dirty
@@ -390,78 +806,8 @@ namespace winrt::WaypointWindows::implementation
             m_configuration_stale = true;
             ConfigurationEditorStatusText().Text(Text(L"ConfigurationStaleDraftStatus"));
         }
-        m_updating_profile_mods = true;
-        ProfileModsList().Items().Clear();
-        for (auto const& mod : m_profile_mods)
-        {
-            auto source_kind = mod.source.substr(0, mod.source.find('\n'));
-            auto source = source_kind == "local" ? Text(L"ProfileModSourceLocal")
-                : source_kind == "catalog" ? Text(L"ProfileModSourceCatalog") : Text(L"ProfileModSourceUnknown");
-            auto display = FromUtf8(mod.package_id) + L" · " + FromUtf8(mod.version)
-                + L" · " + Text(mod.enabled ? L"ProfileModEnabledInProfile" : L"ProfileModDisabledInProfile")
-                + L" · " + source;
-            if (mod.load_order_index)
-            {
-                display = display + L" · " + Text(L"ProfileModLoadOrderLabel") + L" " + to_hstring(*mod.load_order_index + 1);
-            }
 
-            StackPanel item_content;
-            item_content.Spacing(4);
-            TextBlock title;
-            title.Text(display);
-            title.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
-            title.TextWrapping(TextWrapping::Wrap);
-            item_content.Children().Append(title);
-            CheckBox enabled;
-            enabled.Content(box_value(Text(L"ModEnabledLabel")));
-            enabled.IsChecked(box_value(mod.enabled).as<winrt::Windows::Foundation::IReference<bool>>());
-            enabled.Tag(box_value(hstring(L"toggle")));
-            AutomationProperties::SetName(enabled, Text(L"ModEnabledLabel") + L" " + FromUtf8(mod.package_id));
-            auto const row_index = static_cast<std::int32_t>(ProfileModsList().Items().Size());
-            enabled.Click([weak = get_weak(), row_index, previous = mod.enabled](IInspectable const& sender, RoutedEventArgs const& args)
-            {
-                sender.as<CheckBox>().IsChecked(box_value(previous).as<winrt::Windows::Foundation::IReference<bool>>());
-                if (auto self = weak.get())
-                {
-                    self->ProfileModsList().SelectedIndex(row_index);
-                    self->ProfileModAction_Click(sender, args);
-                }
-            });
-            item_content.Children().Append(enabled);
-
-            TextBlock update_status;
-            update_status.Text(mod.update_candidate
-                ? FormatProfileModUpdateStatus(*mod.update_candidate)
-                : Text(L"ProfileModLocalUpdateUnavailableStatus"));
-            update_status.TextWrapping(TextWrapping::Wrap);
-            item_content.Children().Append(update_status);
-
-            if (mod.update_candidate && mod.update_candidate->status == "available"
-                && mod.update_candidate->candidate_version)
-            {
-                Button update_button;
-                update_button.Content(winrt::box_value(Text(L"ProfileModUpdateButton")));
-                update_button.Tag(box_value(FromUtf8(mod.package_id)));
-                AutomationProperties::SetName(update_button,
-                    Text(L"ProfileModUpdateButtonAutomationName") + L" " + FromUtf8(mod.package_id)
-                    + L" " + FromUtf8(*mod.update_candidate->candidate_version));
-                update_button.HorizontalAlignment(HorizontalAlignment::Left);
-                update_button.Click({ this, &MainWindow::ProfileModUpdate_Click });
-                item_content.Children().Append(update_button);
-            }
-
-            ListViewItem item;
-            item.Content(item_content);
-            if (auto const plan = profile_update_plan_sha256.find(mod.package_id);
-                plan != profile_update_plan_sha256.end())
-            {
-                item.Tag(box_value(FromUtf8(plan->second)));
-            }
-            ProfileModsList().Items().Append(item);
-        }
-        m_updating_profile_mods = false;
-        ProfileModDetailsText().Text(Text(L"ProfileModNoSelectionStatus"));
-        ApplyProfileModsFilter();
+        RebuildProfileModsList();
         auto status = m_profile_mods.empty()
             ? Text(L"ProfileModsEmptyStatus")
             : Text(L"ProfileModsLoadedStatus") + L" " + to_hstring(m_profile_mods.size());
