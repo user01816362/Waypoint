@@ -7,6 +7,7 @@ pub(crate) fn choose_profile_sync_folder(
     button: &Button,
     list: &GtkBox,
     status: &Label,
+    workspace: &WorkspaceContext,
 ) {
     let dialog = FileDialog::builder()
         .title(gettext("Select a profile sync folder"))
@@ -18,6 +19,7 @@ pub(crate) fn choose_profile_sync_folder(
     let list = list.clone();
     let status = status.clone();
     let window = parent.clone();
+    let workspace = workspace.clone();
     dialog.select_folder(
         Some(&parent_for_dialog),
         None::<&gtk::gio::Cancellable>,
@@ -55,6 +57,7 @@ pub(crate) fn choose_profile_sync_folder(
                 &list,
                 &status,
                 &window,
+                &workspace,
             );
         },
     );
@@ -74,13 +77,14 @@ fn start_profile_sync_request(
     list: &GtkBox,
     status: &Label,
     window: &ApplicationWindow,
+    workspace: &WorkspaceContext,
 ) {
     set_profiles_page_busy(list, true);
-    status.set_text(&gettext(if resolving_conflict {
-        "Applying the selected profile copy…"
+    status.set_text(&if resolving_conflict {
+        gettext("Applying the selected profile copy…")
     } else {
-        "Synchronizing profile with the selected folder…"
-    }));
+        gettext("Synchronizing profile with the selected folder…")
+    });
     button.set_sensitive(false);
 
     let manager_for_worker = manager.clone();
@@ -94,6 +98,7 @@ fn start_profile_sync_request(
     let list = list.clone();
     let status = status.clone();
     let window = window.clone();
+    let workspace = workspace.clone();
     gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
         match receiver.try_recv() {
             Ok(Ok(response)) => {
@@ -108,6 +113,7 @@ fn start_profile_sync_request(
                     &list,
                     &status,
                     &window,
+                    &workspace,
                 );
                 gtk::glib::ControlFlow::Break
             }
@@ -144,6 +150,7 @@ fn show_profile_sync_result(
     list: &GtkBox,
     status: &Label,
     window: &ApplicationWindow,
+    workspace: &WorkspaceContext,
 ) {
     let Some(sync) = response.get("sync") else {
         status.set_text(&gettext("Manager returned an invalid profile sync result."));
@@ -164,6 +171,7 @@ fn show_profile_sync_result(
             list,
             status,
             window,
+            workspace,
         );
         return;
     }
@@ -205,8 +213,7 @@ fn show_profile_sync_result(
             &[("status", unknown)],
         ),
     };
-    refresh_profiles(manager, list, status, window);
-    status.set_text(&message);
+    refresh_profiles(manager, list, status, window, workspace, Some(message));
 }
 
 #[expect(
@@ -222,10 +229,10 @@ fn show_profile_sync_conflict(
     list: &GtkBox,
     status: &Label,
     window: &ApplicationWindow,
+    workspace: &WorkspaceContext,
 ) {
-    let shared_revision = sync
-        .get("shared_revision")
-        .and_then(Value::as_u64)
+    let shared_revision_value = sync.get("shared_revision").and_then(Value::as_u64);
+    let shared_revision = shared_revision_value
         .map(|value| value.to_string())
         .unwrap_or_else(|| gettext("Unavailable"));
     let local_copy = sync
@@ -233,9 +240,12 @@ fn show_profile_sync_conflict(
         .and_then(Value::as_str)
         .map(str::to_owned)
         .unwrap_or_else(|| gettext("Unavailable"));
-    let shared_copy = sync
+    let shared_copy_value = sync
         .get("shared_copy")
         .and_then(Value::as_str)
+        .filter(|path| !path.is_empty());
+    let has_shared_copy = shared_revision_value.is_some() && shared_copy_value.is_some();
+    let shared_copy = shared_copy_value
         .map(str::to_owned)
         .unwrap_or_else(|| gettext("Unavailable"));
     let folder = folder_path.to_string_lossy().into_owned();
@@ -250,30 +260,25 @@ fn show_profile_sync_conflict(
             ("shared_copy", &shared_copy),
         ],
     );
-    let buttons = [
-        gettext("Cancel"),
-        gettext("Use this device's profile"),
-        gettext("Use the sync-folder profile"),
-    ];
+    let mut buttons = vec![gettext("Cancel"), gettext("Use this device's profile")];
+    if has_shared_copy {
+        buttons.push(gettext("Use the sync-folder profile"));
+    }
     let dialog = build_alert_dialog(&gettext("Profile sync conflict"), &detail, &buttons, 0);
     let manager = manager.clone();
     let button = button.clone();
     let list = list.clone();
     let status = status.clone();
     let window = window.clone();
+    let workspace = workspace.clone();
     let folder_path_for_resolution = folder_path.clone();
     choose_alert(&window.clone(), dialog, move |choice| match choice {
-        Some(1) | Some(2) => {
-            let resolution = if choice == Some(1) {
-                "use-local"
-            } else {
-                "use-shared"
-            };
+        Some(1) => {
             let command = json!({
                 "type": "resolve-profile-folder-sync",
                 "profile_id": profile_id.clone(),
                 "folder_path": folder_path_for_resolution.to_string_lossy(),
-                "resolution": {"type": resolution}
+                "resolution": {"type": "use-local"}
             });
             start_profile_sync_request(
                 &manager,
@@ -285,6 +290,27 @@ fn show_profile_sync_conflict(
                 &list,
                 &status,
                 &window,
+                &workspace,
+            );
+        }
+        Some(2) if has_shared_copy => {
+            let command = json!({
+                "type": "resolve-profile-folder-sync",
+                "profile_id": profile_id.clone(),
+                "folder_path": folder_path_for_resolution.to_string_lossy(),
+                "resolution": {"type": "use-shared"}
+            });
+            start_profile_sync_request(
+                &manager,
+                command,
+                profile_id,
+                folder_path_for_resolution,
+                true,
+                &button,
+                &list,
+                &status,
+                &window,
+                &workspace,
             );
         }
         _ => status.set_text(&gettext(

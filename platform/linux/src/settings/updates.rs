@@ -40,11 +40,11 @@ pub(crate) fn start_app_update_request(
     details: &TextView,
 ) {
     let is_stage = matches!(kind, AppUpdateRequestKind::Stage);
-    status.set_text(&gettext(if is_stage {
-        "Downloading and verifying the selected package…"
+    status.set_text(&if is_stage {
+        gettext("Downloading and verifying the selected package…")
     } else {
-        "Checking the selected app update channel…"
-    }));
+        gettext("Checking the selected app update channel…")
+    });
     check_button.set_sensitive(false);
     stage_button.set_sensitive(false);
     progress.set_fraction(0.0);
@@ -173,9 +173,10 @@ fn render_app_update_check(
             *current_update.borrow_mut() = None;
             stage_button.set_sensitive(false);
             details.buffer().set_text("");
+            let channel_label = localized_update_channel(channel);
             status.set_text(&interpolate(
                 gettext("Waypoint is up to date on the {channel} channel."),
-                &[("channel", channel)],
+                &[("channel", &channel_label)],
             ));
         }
         Some("update-available") => {
@@ -283,7 +284,8 @@ pub(crate) fn format_available_update(update: &Value) -> String {
     let channel = update
         .get("channel")
         .and_then(Value::as_str)
-        .unwrap_or(&unavailable);
+        .map(localized_update_channel)
+        .unwrap_or_else(|| unavailable.clone());
     let published_at = update
         .get("published_at")
         .and_then(Value::as_str)
@@ -313,7 +315,11 @@ pub(crate) fn format_available_update(update: &Value) -> String {
     let signature = asset
         .and_then(|asset| asset.get("signature_status"))
         .and_then(Value::as_str)
-        .unwrap_or(&unknown);
+        .map(|status| match status {
+            "unsigned" => gettext("Unsigned"),
+            other => other.to_owned(),
+        })
+        .unwrap_or_else(|| unknown.clone());
     let release_notes = update
         .get("release_notes")
         .and_then(Value::as_str)
@@ -328,17 +334,25 @@ pub(crate) fn format_available_update(update: &Value) -> String {
         &[
             ("version", version),
             ("tag", tag),
-            ("channel", channel),
+            ("channel", &channel),
             ("published_at", published_at),
             ("source", source),
             ("asset_name", asset_name),
             ("download_url", download_url),
             ("size", &size),
             ("sha256", expected_sha256),
-            ("signature", signature),
+            ("signature", &signature),
             ("release_notes", &release_notes),
         ],
     )
+}
+
+fn localized_update_channel(channel: &str) -> String {
+    match channel {
+        "stable" => gettext("Stable"),
+        "nightly" => gettext("Nightly"),
+        other => other.to_owned(),
+    }
 }
 
 fn trusted_github_release_url(value: &str) -> bool {
@@ -400,7 +414,7 @@ pub(crate) fn update_has_complete_asset(update: &Value, expected_channel: &str) 
         && source == Some("GitHub Releases")
         && published_at.is_some_and(|value| !value.trim().is_empty() && value.len() <= 128)
         && release_notes.is_some_and(|value| value.len() <= 512 * 1024)
-        && asset_name == Some("Waypoint-linux-x86_64.AppImage")
+        && asset_name == Some(current_update_asset_name())
         && download_url.is_some_and(trusted_github_release_url)
         && size_bytes.is_some_and(|size| (1..=2 * 1024 * 1024 * 1024).contains(&size))
         && sha256.is_some_and(|digest| {

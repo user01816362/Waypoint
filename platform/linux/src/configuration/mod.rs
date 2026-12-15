@@ -49,6 +49,7 @@ pub fn add_configuration_page(
         .xalign(0.0)
         .build();
     note.add_css_class("card");
+    note.add_css_class("waypoint-card");
     content.append(&note);
 
     let status = Label::builder().wrap(true).xalign(0.0).build();
@@ -58,12 +59,14 @@ pub fn add_configuration_page(
 
     match manager {
         Ok(manager) => {
+            let generation = Rc::new(Cell::new(0_u64));
             let refresh = make_refresh_action(
                 manager.clone(),
                 &rows,
                 &status,
                 parent,
                 Rc::clone(&navigation_enabled),
+                Rc::clone(&generation),
             );
             let refresh_button = Button::with_label(&gettext("Refresh configuration list"));
             refresh_button.connect_clicked({
@@ -117,7 +120,7 @@ fn page_content(title: &str, subtitle: &str) -> GtkBox {
         .label(subtitle)
         .wrap(true)
         .xalign(0.0)
-        .css_classes(["dim-label"])
+        .css_classes(["dimmed"])
         .build();
     content.append(&heading);
     content.append(&summary);
@@ -130,6 +133,7 @@ fn make_refresh_action(
     status: &Label,
     parent: &ApplicationWindow,
     navigation_enabled: Rc<Cell<bool>>,
+    generation: Rc<Cell<u64>>,
 ) -> Rc<dyn Fn()> {
     let rows = rows.downgrade();
     let status = status.downgrade();
@@ -144,6 +148,7 @@ fn make_refresh_action(
                 &status,
                 &parent,
                 Rc::clone(&navigation_enabled),
+                Rc::clone(&generation),
             );
         }
     })

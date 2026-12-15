@@ -83,8 +83,8 @@ pub(super) fn load_catalog_sources_with_status(
             }));
             let label_refs = labels.iter().map(String::as_str).collect::<Vec<_>>();
             let model = StringList::new(&label_refs);
-            selector.set_model(Some(&model));
             *sources.borrow_mut() = values;
+            selector.set_model(Some(&model));
             let selected_index = selected_id
                 .and_then(|id| {
                     sources.borrow().iter().position(|source| {
@@ -221,11 +221,12 @@ pub(super) fn update_selected_catalog(
         remove.set_sensitive(false);
         return;
     };
+    let unknown = gettext("Unknown");
     let name = source.get("name").and_then(Value::as_str).unwrap_or("—");
     let id = source
         .get("id")
         .and_then(Value::as_str)
-        .unwrap_or("unknown");
+        .unwrap_or(&unknown);
     let index_url = source
         .get("index_url")
         .and_then(Value::as_str)
@@ -307,11 +308,11 @@ pub(super) fn update_selected_catalog(
             ("url", index_url),
         ],
     ));
-    toggle.set_label(&gettext(if enabled {
-        "Disable catalog"
+    toggle.set_label(&if enabled {
+        gettext("Disable catalog")
     } else {
-        "Enable catalog"
-    }));
+        gettext("Enable catalog")
+    });
     toggle.set_sensitive(true);
     refresh.set_sensitive(enabled);
     remove.set_sensitive(origin == "user-added");

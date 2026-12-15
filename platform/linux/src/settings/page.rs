@@ -13,10 +13,7 @@ pub(crate) fn add_settings_page(
 
     let appearance_group = GtkBox::new(Orientation::Vertical, 10);
     appearance_group.add_css_class("card");
-    appearance_group.set_margin_top(12);
-    appearance_group.set_margin_bottom(12);
-    appearance_group.set_margin_start(16);
-    appearance_group.set_margin_end(16);
+    appearance_group.add_css_class("waypoint-card");
 
     let appearance_heading = Label::new(Some(&gettext("Appearance")));
     appearance_heading.add_css_class("heading");
@@ -28,6 +25,9 @@ pub(crate) fn add_settings_page(
     let appearance = DropDown::from_strings(&choice_labels);
     appearance.update_property(&[gtk::accessible::Property::Label(&gettext("Color scheme"))]);
     appearance.set_hexpand(false);
+    appearance.connect_selected_notify(move |dropdown| {
+        apply_appearance(dropdown.selected());
+    });
     let appearance_row = GtkBox::new(Orientation::Horizontal, 16);
     let appearance_label = Label::new(Some(&gettext("Color scheme")));
     appearance_label.set_xalign(0.0);
@@ -39,10 +39,8 @@ pub(crate) fn add_settings_page(
 
     let shortcuts_group = GtkBox::new(Orientation::Vertical, 10);
     shortcuts_group.add_css_class("card");
+    shortcuts_group.add_css_class("waypoint-card");
     shortcuts_group.set_margin_top(8);
-    shortcuts_group.set_margin_bottom(8);
-    shortcuts_group.set_margin_start(4);
-    shortcuts_group.set_margin_end(4);
     let shortcuts_description = Label::builder()
         .label(gettext(
             "Choose a number for each section. The shortcut uses Control+Shift; duplicate assignments are blocked.",
@@ -84,11 +82,8 @@ pub(crate) fn add_settings_page(
         label.set_hexpand(true);
         row.append(&label);
         row.append(&control);
-        let hint = Label::new(Some(&shortcut_hint(
-            &["control".to_owned(), "shift".to_owned()],
-            "1",
-        )));
-        hint.add_css_class("dim-label");
+        let hint = Label::new(Some(&shortcut_hint(&[], "")));
+        hint.add_css_class("dimmed");
         hint.set_xalign(1.0);
         row.append(&hint);
         shortcuts_group.append(&row);
@@ -105,42 +100,12 @@ pub(crate) fn add_settings_page(
         let status_for_change = shortcut_status_for_controls.clone();
         control.connect_selected_notify(move |_| {
             let modifiers = modifiers_for_change.borrow();
-            for (action, hint) in &hints_for_change {
-                let key = controls_for_change
-                    .iter()
-                    .find(|(candidate, _)| candidate == action)
-                    .and_then(|(_, control)| shortcut_key(control.selected()))
-                    .unwrap_or("");
-                let default_modifiers = vec!["control".to_owned(), "shift".to_owned()];
-                hint.set_text(&shortcut_hint(
-                    modifiers.get(action).unwrap_or(&default_modifiers),
-                    key,
-                ));
-            }
-            let mut assigned = BTreeMap::<String, String>::new();
-            for (action, control) in &controls_for_change {
-                let index = control.selected();
-                if index == 0 {
-                    continue;
-                }
-                let Some(key) = shortcut_key(index) else {
-                    continue;
-                };
-                let mut assigned_modifiers = modifiers
-                    .get(action)
-                    .cloned()
-                    .unwrap_or_else(|| vec!["control".to_owned(), "shift".to_owned()]);
-                assigned_modifiers.sort_unstable();
-                let signature = format!("{}:{key}", assigned_modifiers.join("+"));
-                if assigned.insert(signature, action.clone()).is_some() {
-                    status_for_change.set_text(&gettext(
-                        "Two navigation sections cannot share the same shortcut.",
-                    ));
-                    return;
-                }
-            }
-            drop(modifiers);
-            status_for_change.set_text("");
+            refresh_shortcut_hints_and_status(
+                &controls_for_change,
+                &hints_for_change,
+                &modifiers,
+                &status_for_change,
+            );
         });
     }
     let shortcuts = gtk::Expander::new(Some(&gettext("Navigation shortcuts")));
@@ -148,10 +113,7 @@ pub(crate) fn add_settings_page(
 
     let update_group = GtkBox::new(Orientation::Vertical, 10);
     update_group.add_css_class("card");
-    update_group.set_margin_top(8);
-    update_group.set_margin_bottom(8);
-    update_group.set_margin_start(4);
-    update_group.set_margin_end(4);
+    update_group.add_css_class("waypoint-card");
     let update_heading = Label::new(Some(&gettext("Waypoint app updates")));
     update_heading.add_css_class("heading");
     update_heading.set_xalign(0.0);
@@ -252,88 +214,21 @@ pub(crate) fn add_settings_page(
     let saved_auto_download = Rc::new(RefCell::new(false));
     let current_update = Rc::new(RefCell::new(None::<Value>));
     let settings_snapshot = Rc::new(RefCell::new(None::<Value>));
-    let mut check_on_start = false;
+    let settings_loaded = Rc::new(Cell::new(false));
+
+    save.set_sensitive(false);
+    appearance.set_sensitive(false);
+    for (_, control) in &shortcut_controls {
+        control.set_sensitive(false);
+    }
+    update_channel.set_sensitive(false);
+    startup_switch.set_sensitive(false);
+    automatic_download_switch.set_sensitive(false);
+    check_update.set_sensitive(false);
+    stage_update.set_sensitive(false);
 
     match manager {
         Ok(manager) => {
-            let settings_loaded = match manager.request(json!({"type": "get-settings"})) {
-                Ok(settings) => {
-                    *settings_snapshot.borrow_mut() = Some(settings.clone());
-                    let selected = match settings.get("appearance").and_then(Value::as_str) {
-                        Some("light") => 1,
-                        Some("dark") => 2,
-                        _ => 0,
-                    };
-                    appearance.set_selected(selected);
-                    apply_appearance(selected);
-
-                    let shortcuts = settings.get("shortcuts").cloned().unwrap_or(Value::Null);
-                    for (action, control) in &shortcut_controls {
-                        control.set_selected(shortcut_choice_index(&shortcuts, action));
-                        let modifiers = shortcuts
-                            .get(action)
-                            .and_then(|shortcut| shortcut.get("modifiers"))
-                            .and_then(Value::as_array)
-                            .map(|values| {
-                                values
-                                    .iter()
-                                    .filter_map(Value::as_str)
-                                    .map(str::to_owned)
-                                    .collect::<Vec<_>>()
-                            })
-                            .unwrap_or_else(|| vec!["control".to_owned(), "shift".to_owned()]);
-                        shortcut_modifiers
-                            .borrow_mut()
-                            .insert(action.clone(), modifiers);
-                    }
-                    {
-                        let modifiers = shortcut_modifiers.borrow();
-                        for (action, hint) in &shortcut_hint_labels {
-                            let key = shortcut_controls
-                                .iter()
-                                .find(|(candidate, _)| candidate == action)
-                                .and_then(|(_, control)| shortcut_key(control.selected()))
-                                .unwrap_or("");
-                            let default_modifiers = vec!["control".to_owned(), "shift".to_owned()];
-                            hint.set_text(&shortcut_hint(
-                                modifiers.get(action).unwrap_or(&default_modifiers),
-                                key,
-                            ));
-                        }
-                    }
-
-                    let channel = settings
-                        .get("update_channel")
-                        .and_then(Value::as_str)
-                        .unwrap_or("stable");
-                    update_channel.set_selected(update_channel_index(channel));
-                    *saved_update_channel.borrow_mut() =
-                        update_channel_name(update_channel_index(channel)).to_owned();
-                    check_on_start = settings
-                        .get("check_for_updates_on_start")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    startup_switch.set_active(check_on_start);
-                    let auto_download = check_on_start
-                        && settings
-                            .get("download_updates_automatically")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false);
-                    *saved_auto_download.borrow_mut() = auto_download;
-                    automatic_download_switch.set_active(auto_download);
-                    true
-                }
-                Err(error) => {
-                    settings_status.set_text(&interpolate(
-                        gettext("Could not read settings: {detail}"),
-                        &[("detail", &error)],
-                    ));
-                    update_status.set_text(&gettext(
-                        "App update controls are unavailable because settings could not be read.",
-                    ));
-                    false
-                }
-            };
             let manager_for_check = manager.clone();
             let channel_for_check = update_channel.clone();
             let saved_channel_for_check = Rc::clone(&saved_update_channel);
@@ -389,6 +284,15 @@ pub(crate) fn add_settings_page(
                 );
             });
 
+            let downloads = automatic_download_switch.clone();
+            let loaded_for_startup = Rc::clone(&settings_loaded);
+            startup_switch.connect_active_notify(move |startup| {
+                downloads.set_sensitive(loaded_for_startup.get() && startup.is_active());
+                if !startup.is_active() {
+                    downloads.set_active(false);
+                }
+            });
+
             let appearance_for_save = appearance.clone();
             let shortcut_controls_for_save = shortcut_controls.clone();
             let application_for_save = application.clone();
@@ -405,26 +309,11 @@ pub(crate) fn add_settings_page(
             let update_status_for_save = update_status.clone();
             let settings_for_save = Rc::clone(&settings_snapshot);
             let save_button_for_save = save.clone();
-            save.set_sensitive(settings_loaded);
-            appearance.set_sensitive(settings_loaded);
-            for (_, control) in &shortcut_controls {
-                control.set_sensitive(settings_loaded);
-            }
-            update_channel.set_sensitive(settings_loaded);
-            startup_switch.set_sensitive(settings_loaded);
-            automatic_download_switch.set_sensitive(settings_loaded && startup_switch.is_active());
-            let downloads = automatic_download_switch.clone();
-            startup_switch.connect_active_notify(move |startup| {
-                downloads.set_sensitive(settings_loaded && startup.is_active());
-                if !startup.is_active() {
-                    downloads.set_active(false);
-                }
-            });
-            check_update.set_sensitive(settings_loaded);
             save.connect_clicked(move |_| {
-                let Some(mut settings) = settings_for_save.borrow().clone()
-                else {
-                    status_for_save.set_text(&gettext("Settings are unavailable. Reload the page before saving."));
+                let Some(mut settings) = settings_for_save.borrow().clone() else {
+                    status_for_save.set_text(&gettext(
+                        "Settings are unavailable. Reload the page before saving.",
+                    ));
                     return;
                 };
                 let appearance_value = match appearance_for_save.selected() {
@@ -514,17 +403,19 @@ pub(crate) fn add_settings_page(
                         }
                         channel_for_completion.set_sensitive(true);
                         startup_for_completion.set_sensitive(true);
-                        automatic_download_for_completion.set_sensitive(true);
+                        automatic_download_for_completion
+                            .set_sensitive(startup_for_completion.is_active());
                         match result {
                             Ok(_) => {
-                                *settings_for_completion.borrow_mut() = Some(saved_settings.clone());
+                                *settings_for_completion.borrow_mut() =
+                                    Some(saved_settings.clone());
                                 update_navigation_accelerators(
                                     &application_for_completion,
                                     &saved_settings,
                                 );
                                 apply_appearance(appearance_value);
-                                let previous_channel = saved_channel_for_completion
-                                    .replace(channel_value.clone());
+                                let previous_channel =
+                                    saved_channel_for_completion.replace(channel_value.clone());
                                 saved_auto_for_completion.replace(auto_download_value);
                                 if previous_channel != channel_value {
                                     *current_for_completion.borrow_mut() = None;
@@ -545,40 +436,143 @@ pub(crate) fn add_settings_page(
                 );
             });
 
-            if settings_loaded {
-                if check_on_start {
-                    request_app_update_check(
-                        &manager,
-                        &update_channel,
-                        &saved_update_channel,
-                        &automatic_download_switch,
-                        &saved_auto_download,
-                        Rc::clone(&current_update),
-                        &check_update,
-                        &stage_update,
-                        &update_progress,
-                        &update_status,
-                        &update_details,
-                        true,
-                    );
-                } else {
-                    update_status.set_text(&gettext(
-                        "Startup update checks are off. Select Check for updates to check manually.",
-                    ));
-                }
-            }
+            let manager_for_load = manager.clone();
+            let application_for_load = application.clone();
+            let settings_snapshot_for_load = Rc::clone(&settings_snapshot);
+            let settings_loaded_for_load = Rc::clone(&settings_loaded);
+            let appearance_for_load = appearance.clone();
+            let shortcut_controls_for_load = shortcut_controls.clone();
+            let shortcut_modifiers_for_load = Rc::clone(&shortcut_modifiers);
+            let shortcut_hints_for_load = shortcut_hint_labels.clone();
+            let shortcut_status_for_load = shortcut_status.clone();
+            let update_channel_for_load = update_channel.clone();
+            let saved_channel_for_load = Rc::clone(&saved_update_channel);
+            let startup_for_load = startup_switch.clone();
+            let automatic_download_for_load = automatic_download_switch.clone();
+            let saved_auto_for_load = Rc::clone(&saved_auto_download);
+            let current_update_for_load = Rc::clone(&current_update);
+            let save_for_load = save.clone();
+            let check_update_for_load = check_update.clone();
+            let stage_update_for_load = stage_update.clone();
+            let progress_for_load = update_progress.clone();
+            let update_status_for_load = update_status.clone();
+            let update_details_for_load = update_details.clone();
+            let settings_status_for_load = settings_status.clone();
+            library::submit_command(
+                &manager,
+                json!({"type": "get-settings"}),
+                &settings_status,
+                gettext("Loading settings…"),
+                move |result| match result {
+                    Ok(settings) => {
+                        *settings_snapshot_for_load.borrow_mut() = Some(settings.clone());
+                        update_navigation_accelerators(&application_for_load, &settings);
+                        let selected = match settings.get("appearance").and_then(Value::as_str) {
+                            Some("light") => 1,
+                            Some("dark") => 2,
+                            _ => 0,
+                        };
+                        appearance_for_load.set_selected(selected);
+                        apply_appearance(selected);
+
+                        let shortcuts = settings.get("shortcuts").cloned().unwrap_or(Value::Null);
+                        {
+                            let mut modifiers_map = shortcut_modifiers_for_load.borrow_mut();
+                            modifiers_map.clear();
+                            for (action, _) in &shortcut_controls_for_load {
+                                let modifiers = shortcuts
+                                    .get(action)
+                                    .and_then(|shortcut| shortcut.get("modifiers"))
+                                    .and_then(Value::as_array)
+                                    .map(|values| {
+                                        values
+                                            .iter()
+                                            .filter_map(Value::as_str)
+                                            .map(str::to_owned)
+                                            .collect::<Vec<_>>()
+                                    })
+                                    .unwrap_or_else(|| {
+                                        vec!["control".to_owned(), "shift".to_owned()]
+                                    });
+                                modifiers_map.insert(action.clone(), modifiers);
+                            }
+                        }
+                        for (action, control) in &shortcut_controls_for_load {
+                            control.set_selected(shortcut_choice_index(&shortcuts, action));
+                        }
+                        refresh_shortcut_hints_and_status(
+                            &shortcut_controls_for_load,
+                            &shortcut_hints_for_load,
+                            &shortcut_modifiers_for_load.borrow(),
+                            &shortcut_status_for_load,
+                        );
+
+                        let channel = settings
+                            .get("update_channel")
+                            .and_then(Value::as_str)
+                            .unwrap_or("stable");
+                        update_channel_for_load.set_selected(update_channel_index(channel));
+                        *saved_channel_for_load.borrow_mut() =
+                            update_channel_name(update_channel_index(channel)).to_owned();
+                        let check_on_start = settings
+                            .get("check_for_updates_on_start")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        startup_for_load.set_active(check_on_start);
+                        let auto_download = check_on_start
+                            && settings
+                                .get("download_updates_automatically")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                        *saved_auto_for_load.borrow_mut() = auto_download;
+                        automatic_download_for_load.set_active(auto_download);
+
+                        settings_loaded_for_load.set(true);
+                        save_for_load.set_sensitive(true);
+                        appearance_for_load.set_sensitive(true);
+                        for (_, control) in &shortcut_controls_for_load {
+                            control.set_sensitive(true);
+                        }
+                        update_channel_for_load.set_sensitive(true);
+                        startup_for_load.set_sensitive(true);
+                        automatic_download_for_load.set_sensitive(startup_for_load.is_active());
+                        check_update_for_load.set_sensitive(true);
+                        settings_status_for_load.set_text("");
+
+                        if check_on_start {
+                            request_app_update_check(
+                                &manager_for_load,
+                                &update_channel_for_load,
+                                &saved_channel_for_load,
+                                &automatic_download_for_load,
+                                &saved_auto_for_load,
+                                Rc::clone(&current_update_for_load),
+                                &check_update_for_load,
+                                &stage_update_for_load,
+                                &progress_for_load,
+                                &update_status_for_load,
+                                &update_details_for_load,
+                                true,
+                            );
+                        } else {
+                            update_status_for_load.set_text(&gettext(
+                                "Startup update checks are off. Select Check for updates to check manually.",
+                            ));
+                        }
+                    }
+                    Err(error) => {
+                        settings_status_for_load.set_text(&interpolate(
+                            gettext("Could not read settings: {detail}"),
+                            &[("detail", &error)],
+                        ));
+                        update_status_for_load.set_text(&gettext(
+                            "App update controls are unavailable because settings could not be read.",
+                        ));
+                    }
+                },
+            );
         }
         Err(error) => {
-            appearance.set_sensitive(false);
-            for (_, control) in &shortcut_controls {
-                control.set_sensitive(false);
-            }
-            update_channel.set_sensitive(false);
-            startup_switch.set_sensitive(false);
-            automatic_download_switch.set_sensitive(false);
-            save.set_sensitive(false);
-            check_update.set_sensitive(false);
-            stage_update.set_sensitive(false);
             settings_status.set_text(&interpolate(
                 gettext("Could not read settings: {detail}"),
                 &[("detail", &error)],
@@ -605,11 +599,52 @@ pub(crate) fn add_settings_page(
     );
 }
 
+fn refresh_shortcut_hints_and_status(
+    controls: &[(String, DropDown)],
+    hints: &[(String, Label)],
+    modifiers: &BTreeMap<String, Vec<String>>,
+    status: &Label,
+) {
+    let default_modifiers = vec!["control".to_owned(), "shift".to_owned()];
+    for (action, hint) in hints {
+        let key = controls
+            .iter()
+            .find(|(candidate, _)| candidate == action)
+            .and_then(|(_, control)| shortcut_key(control.selected()))
+            .unwrap_or("");
+        let hint_modifiers = modifiers.get(action).unwrap_or(&default_modifiers);
+        hint.set_text(&shortcut_hint(hint_modifiers, key));
+    }
+    let mut assigned = BTreeMap::<String, String>::new();
+    for (action, control) in controls {
+        let index = control.selected();
+        if index == 0 {
+            continue;
+        }
+        let Some(key) = shortcut_key(index) else {
+            continue;
+        };
+        let mut assigned_modifiers = modifiers
+            .get(action)
+            .cloned()
+            .unwrap_or_else(|| default_modifiers.clone());
+        assigned_modifiers.sort_unstable();
+        let signature = format!("{}:{key}", assigned_modifiers.join("+"));
+        if assigned.insert(signature, action.clone()).is_some() {
+            status.set_text(&gettext(
+                "Two navigation sections cannot share the same shortcut.",
+            ));
+            return;
+        }
+    }
+    status.set_text("");
+}
+
 fn apply_appearance(selected: u32) {
     let scheme = match selected {
         1 => ColorScheme::ForceLight,
         2 => ColorScheme::ForceDark,
-        _ => ColorScheme::PreferLight,
+        _ => ColorScheme::Default,
     };
     StyleManager::default().set_color_scheme(scheme);
 }

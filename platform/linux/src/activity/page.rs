@@ -21,8 +21,8 @@ pub(crate) fn add_activity_page(
         "Redacted support bundle preview",
     ))]);
     let scrolled = ScrolledWindow::builder()
-        .min_content_height(240)
-        .vexpand(true)
+        .min_content_height(200)
+        .max_content_height(320)
         .child(&text)
         .build();
     let status = Label::builder().wrap(true).xalign(0.0).build();
@@ -156,7 +156,7 @@ pub(crate) fn add_activity_page(
     let activity_rows = GtkBox::new(Orientation::Vertical, 6);
     let activity_scrolled = ScrolledWindow::builder()
         .min_content_height(180)
-        .vexpand(true)
+        .max_content_height(320)
         .child(&activity_rows)
         .build();
 
@@ -170,7 +170,7 @@ pub(crate) fn add_activity_page(
         .wrap(true)
         .xalign(0.0)
         .build();
-    recovery_description.add_css_class("dim-label");
+    recovery_description.add_css_class("dimmed");
     let recovery_rows = GtkBox::new(Orientation::Vertical, 6);
     let recovery_scrolled = ScrolledWindow::builder()
         .min_content_height(120)
@@ -186,89 +186,165 @@ pub(crate) fn add_activity_page(
             let weak_rows = downloads.downgrade();
             let client = manager.clone();
             let feedback = activity_status.clone();
-            let mut last_ids = Vec::new();
-            let mut labels = Vec::<Label>::new();
+            let poll_in_flight = Rc::new(Cell::new(false));
+            let download_rows: Rc<RefCell<Vec<(u64, Label, Button)>>> =
+                Rc::new(RefCell::new(Vec::new()));
             gtk::glib::timeout_add_local(Duration::from_millis(750), move || {
                 let Some(rows) = weak_rows.upgrade() else {
                     return gtk::glib::ControlFlow::Break;
                 };
-                if !rows.is_mapped() {
+                if !rows.is_mapped() || poll_in_flight.get() {
                     return gtk::glib::ControlFlow::Continue;
                 }
-                if let Ok(result) = client.request(json!({"type":"list-downloads"})) {
-                    let Some(items) = result["downloads"].as_array() else {
-                        return gtk::glib::ControlFlow::Continue;
-                    };
-                    let ids = items
-                        .iter()
-                        .map(|item| item["id"].as_u64().unwrap_or_default())
-                        .collect::<Vec<_>>();
-                    if ids != last_ids {
-                        while let Some(child) = rows.first_child() {
-                            rows.remove(&child);
-                        }
-                        labels.clear();
-                        for &id in &ids {
-                            let row = GtkBox::new(Orientation::Horizontal, 8);
-                            let text = Label::builder()
-                                .xalign(0.0)
-                                .hexpand(true)
-                                .wrap(true)
-                                .build();
-                            row.append(&text);
-                            labels.push(text);
-                            let cancel = Button::with_label(&gettext("Cancel download"));
-                            let client = client.clone();
-                            let feedback = feedback.clone();
-                            cancel.connect_clicked(move |button| {
-                                match client.request(json!({"type":"cancel-download","id":id})) {
-                                    Ok(_) => button.set_sensitive(false),
-                                    Err(error) => feedback.set_text(&error),
+                poll_in_flight.set(true);
+                let worker_client = client.clone();
+                let (sender, receiver) = mpsc::channel();
+                thread::spawn(move || {
+                    let _ = sender.send(worker_client.request(json!({"type": "list-downloads"})));
+                });
+                let weak_rows_for_result = weak_rows.clone();
+                let client_for_result = client.clone();
+                let feedback_for_result = feedback.clone();
+                let poll_in_flight_for_result = Rc::clone(&poll_in_flight);
+                let download_rows_for_result = Rc::clone(&download_rows);
+                gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
+                    match receiver.try_recv() {
+                        Ok(Ok(result)) => {
+                            poll_in_flight_for_result.set(false);
+                            let Some(rows) = weak_rows_for_result.upgrade() else {
+                                return gtk::glib::ControlFlow::Break;
+                            };
+                            let Some(items) = result["downloads"].as_array() else {
+                                return gtk::glib::ControlFlow::Break;
+                            };
+                            let ids = items
+                                .iter()
+                                .map(|item| item["id"].as_u64().unwrap_or_default())
+                                .collect::<Vec<_>>();
+                            let needs_rebuild = {
+                                let existing = download_rows_for_result.borrow();
+                                existing.len() != ids.len()
+                                    || existing
+                                        .iter()
+                                        .zip(&ids)
+                                        .any(|((existing_id, _, _), id)| existing_id != id)
+                            };
+                            if needs_rebuild {
+                                while let Some(child) = rows.first_child() {
+                                    rows.remove(&child);
                                 }
-                            });
-                            row.append(&cancel);
-                            rows.append(&row);
+                                let mut entries = download_rows_for_result.borrow_mut();
+                                entries.clear();
+                                for &id in &ids {
+                                    let row = GtkBox::new(Orientation::Horizontal, 8);
+                                    row.add_css_class("card");
+                                    row.add_css_class("waypoint-card");
+                                    let text = Label::builder()
+                                        .xalign(0.0)
+                                        .hexpand(true)
+                                        .wrap(true)
+                                        .build();
+                                    row.append(&text);
+                                    let cancel = Button::with_label(&gettext("Cancel download"));
+                                    let cancel_client = client_for_result.clone();
+                                    let cancel_feedback = feedback_for_result.clone();
+                                    cancel.connect_clicked(move |button| {
+                                        button.set_sensitive(false);
+                                        let worker_client = cancel_client.clone();
+                                        let (tx, rx) = mpsc::channel();
+                                        thread::spawn(move || {
+                                            let _ = tx.send(worker_client.request(
+                                                json!({"type": "cancel-download", "id": id}),
+                                            ));
+                                        });
+                                        let button = button.clone();
+                                        let feedback = cancel_feedback.clone();
+                                        gtk::glib::timeout_add_local(
+                                            Duration::from_millis(80),
+                                            move || match rx.try_recv() {
+                                                Ok(Ok(_)) => gtk::glib::ControlFlow::Break,
+                                                Ok(Err(error)) => {
+                                                    button.set_sensitive(true);
+                                                    feedback.set_text(&error);
+                                                    gtk::glib::ControlFlow::Break
+                                                }
+                                                Err(TryRecvError::Empty) => {
+                                                    gtk::glib::ControlFlow::Continue
+                                                }
+                                                Err(TryRecvError::Disconnected) => {
+                                                    button.set_sensitive(true);
+                                                    gtk::glib::ControlFlow::Break
+                                                }
+                                            },
+                                        );
+                                    });
+                                    row.append(&cancel);
+                                    rows.append(&row);
+                                    entries.push((id, text, cancel));
+                                }
+                            }
+                            for ((_, label, cancel), item) in
+                                download_rows_for_result.borrow().iter().zip(items)
+                            {
+                                let title = if item["kind"] == "manager" {
+                                    gettext("Waypoint")
+                                } else {
+                                    gettext("Mods")
+                                };
+                                label.set_text(&interpolate(
+                                    gettext("{title} · {done} of {total} bytes"),
+                                    &[
+                                        ("title", &title),
+                                        ("done", &item["completed_bytes"].to_string()),
+                                        ("total", &item["total_bytes"].to_string()),
+                                    ],
+                                ));
+                                if item["cancel_requested"].as_bool() == Some(true) {
+                                    cancel.set_sensitive(false);
+                                }
+                            }
+                            gtk::glib::ControlFlow::Break
                         }
-                        last_ids = ids;
+                        Ok(Err(_)) | Err(TryRecvError::Disconnected) => {
+                            poll_in_flight_for_result.set(false);
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
                     }
-                    for (label, item) in labels.iter().zip(items) {
-                        let title = if item["kind"] == "manager" {
-                            gettext("Waypoint")
-                        } else {
-                            gettext("Mods")
-                        };
-                        label.set_text(&interpolate(
-                            gettext("{title} · {done} of {total} bytes"),
-                            &[
-                                ("title", &title),
-                                ("done", &item["completed_bytes"].to_string()),
-                                ("total", &item["total_bytes"].to_string()),
-                            ],
-                        ));
-                    }
-                }
+                });
                 gtk::glib::ControlFlow::Continue
             });
             let rows_for_refresh = activity_rows.clone();
             let status_for_refresh = activity_status.clone();
             let activity_client = manager.clone();
             refresh_activity.connect_clicked(move |_| {
-                refresh_recent_activity(&activity_client, &rows_for_refresh, &status_for_refresh);
+                refresh_recent_activity(
+                    &activity_client,
+                    &rows_for_refresh,
+                    &status_for_refresh,
+                    None,
+                );
             });
-            refresh_recent_activity(&manager, &activity_rows, &activity_status);
+            refresh_recent_activity(&manager, &activity_rows, &activity_status, None);
             let client = manager.clone();
             let rows = activity_rows.clone();
             let message = activity_status.clone();
             clear_activity.connect_clicked(move |_| {
+                let client_for_refresh = client.clone();
                 let rows = rows.clone();
                 let status = message.clone();
                 library::submit_command(
                     &client,
-                    json!({"type":"clear-recent-activity"}),
+                    json!({"type": "clear-recent-activity"}),
                     &message,
-                    gettext("Clear recent activity"),
+                    gettext("Clearing recent activity…"),
                     move |result| match result {
-                        Ok(events) => render_recent_activity(&rows, &status, events),
+                        Ok(_) => refresh_recent_activity(
+                            &client_for_refresh,
+                            &rows,
+                            &status,
+                            Some(gettext("Recent activity cleared.")),
+                        ),
                         Err(error) => status.set_text(&error),
                     },
                 );
@@ -284,9 +360,10 @@ pub(crate) fn add_activity_page(
                     &recovery_rows_for_refresh,
                     &recovery_status_for_refresh,
                     &window_for_recovery,
+                    None,
                 );
             });
-            refresh_package_recovery(&manager, &recovery_rows, &recovery_status, window);
+            refresh_package_recovery(&manager, &recovery_rows, &recovery_status, window, None);
         }
         Err(error) => {
             refresh_activity.set_sensitive(false);
@@ -312,8 +389,13 @@ pub(crate) fn add_activity_page(
     content.append(&actions);
     content.append(&scrolled);
     content.append(&status);
+    let page = ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&content)
+        .build();
     stack.add_titled_with_icon(
-        &content,
+        &page,
         Some("activity"),
         &gettext("Activity"),
         "view-list-symbolic",

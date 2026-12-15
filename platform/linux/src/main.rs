@@ -7,7 +7,6 @@ mod settings;
 
 use activity::events::format_activity_timestamp;
 use activity::events::refresh_recent_activity;
-use activity::events::render_recent_activity;
 use activity::page::add_activity_page;
 use activity::recovery::refresh_package_recovery;
 use dialogs::ask_profile_name;
@@ -84,6 +83,31 @@ mod local_packages;
 const APP_ID: &str = "com.waypoint.manager";
 const GETTEXT_DOMAIN: &str = "waypoint";
 const MAX_PROFILE_ARCHIVE_BYTES: u64 = 8 * 1024 * 1024;
+const APP_CSS: &str = "
+.waypoint-card {
+    padding: 16px;
+}
+.waypoint-card-active {
+    outline-style: solid;
+    outline-width: 2px;
+    outline-color: var(--accent-bg-color);
+    outline-offset: -2px;
+}
+.waypoint-badge {
+    padding: 2px 10px;
+    border-radius: 9999px;
+    font-size: 0.85em;
+    font-weight: 700;
+    background-color: var(--accent-bg-color);
+    color: var(--accent-fg-color);
+}
+.waypoint-pill {
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 0.85em;
+    background-color: var(--card-shade-color);
+}
+";
 const NAVIGATION_SHORTCUT_ACTIONS: [(&str, &str); 6] = [
     ("open-library", "library"),
     ("open-profiles", "profiles"),
@@ -93,10 +117,120 @@ const NAVIGATION_SHORTCUT_ACTIONS: [(&str, &str); 6] = [
     ("open-settings", "settings"),
 ];
 
+type OpenModsCallback = Rc<dyn Fn()>;
+
+#[derive(Clone, Default)]
+pub(crate) struct OpenModsAction(Rc<RefCell<Option<OpenModsCallback>>>);
+
+impl OpenModsAction {
+    fn set(&self, action: Rc<dyn Fn()>) {
+        *self.0.borrow_mut() = Some(action);
+    }
+
+    pub(crate) fn trigger(&self) {
+        if let Some(action) = self.0.borrow().as_ref() {
+            action();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct WorkspaceContext {
+    title: adw::WindowTitle,
+    game: Rc<RefCell<Option<String>>>,
+    profile: Rc<RefCell<Option<String>>>,
+}
+
+impl WorkspaceContext {
+    fn new(title: adw::WindowTitle) -> Self {
+        Self {
+            title,
+            game: Rc::new(RefCell::new(None)),
+            profile: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    fn set_section(&self, section: &str) {
+        self.title.set_title(section);
+    }
+
+    pub(crate) fn set_game(&self, game: Option<String>) {
+        *self.game.borrow_mut() = game;
+        self.refresh_subtitle();
+    }
+
+    pub(crate) fn set_profile(&self, profile: Option<String>) {
+        *self.profile.borrow_mut() = profile;
+        self.refresh_subtitle();
+    }
+
+    fn refresh_subtitle(&self) {
+        let game = self.game.borrow();
+        let profile = self.profile.borrow();
+        let subtitle = match (game.as_deref(), profile.as_deref()) {
+            (Some(game), Some(profile)) => interpolate(
+                gettext("{game} · {profile}"),
+                &[("game", game), ("profile", profile)],
+            ),
+            (Some(game), None) => game.to_owned(),
+            (None, Some(profile)) => profile.to_owned(),
+            (None, None) => String::new(),
+        };
+        self.title.set_subtitle(&subtitle);
+    }
+}
+
+pub(crate) fn current_platform_arch() -> &'static str {
+    match env::consts::ARCH {
+        "aarch64" => "aarch64",
+        _ => "x86-64",
+    }
+}
+
+pub(crate) fn current_update_platform_target() -> &'static str {
+    match current_platform_arch() {
+        "aarch64" => "linux-aarch64",
+        _ => "linux-x86_64",
+    }
+}
+
+pub(crate) fn current_update_asset_name() -> &'static str {
+    match current_platform_arch() {
+        "aarch64" => "Waypoint-linux-aarch64.AppImage",
+        _ => "Waypoint-linux-x86_64.AppImage",
+    }
+}
+
+fn install_css() {
+    thread_local! {
+        static INSTALLED: Cell<bool> = const { Cell::new(false) };
+    }
+    INSTALLED.with(|installed| {
+        if installed.get() {
+            return;
+        }
+        if let Some(display) = gtk::gdk::Display::default() {
+            let provider = gtk::CssProvider::new();
+            provider.load_from_string(APP_CSS);
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+            installed.set(true);
+        }
+    });
+}
+
 fn main() -> gtk::glib::ExitCode {
     initialize_translations();
     let application = adw::Application::builder().application_id(APP_ID).build();
+    application.connect_startup(|_| install_css());
     application.connect_activate(|application| {
+        if let Some(window) = application.active_window() {
+            window.present();
+            return;
+        }
         build_window(application);
     });
     application.run()
@@ -129,6 +263,7 @@ fn initialize_translations() {
 }
 
 fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack) {
+    install_css();
     let window = ApplicationWindow::builder()
         .application(application)
         .title("Waypoint")
@@ -154,8 +289,13 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
 
     let content_toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
+    let header_title = adw::WindowTitle::new(&gettext("Library"), "");
+    header.set_title_widget(Some(&header_title));
+    let workspace = WorkspaceContext::new(header_title);
     let profiles = Button::from_icon_name("avatar-default-symbolic");
-    profiles.set_tooltip_text(Some(&gettext("Manage profiles")));
+    let profiles_label = gettext("Manage profiles");
+    profiles.set_tooltip_text(Some(&profiles_label));
+    profiles.update_property(&[gtk::accessible::Property::Label(&profiles_label)]);
     let profile_stack = stack.downgrade();
     profiles.connect_clicked(move |_| {
         if let Some(stack) = profile_stack.upgrade() {
@@ -191,8 +331,14 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
 
     let split_view_for_navigation = split_view.clone();
     let content_page_for_title = content_page.clone();
+    let workspace_for_navigation = workspace.clone();
     stack.connect_visible_child_name_notify(move |stack| {
-        synchronize_navigation_state(stack, &content_page_for_title, &split_view_for_navigation);
+        synchronize_navigation_state(
+            stack,
+            &content_page_for_title,
+            &split_view_for_navigation,
+            &workspace_for_navigation,
+        );
     });
     split_view.set_show_content(true);
 
@@ -202,9 +348,18 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
             .map_err(|_| errors::message("manager_busy"))
     });
     let navigation_enabled = Rc::new(Cell::new(true));
-    library::add_library_page(&stack, manager.clone(), &window);
-    add_profiles_page(&stack, manager.clone(), &window);
-    catalogs::add_catalogs_page(&stack, manager.clone(), &window);
+    let open_mods_action = OpenModsAction::default();
+    library::add_library_page(
+        &stack,
+        manager.clone(),
+        &window,
+        workspace.clone(),
+        open_mods_action.clone(),
+    );
+    add_profiles_page(&stack, manager.clone(), &window, workspace.clone());
+    let open_mods =
+        catalogs::add_catalogs_page(&stack, manager.clone(), &window, workspace.clone());
+    open_mods_action.set(open_mods);
     configuration::add_configuration_page(
         &stack,
         manager.clone(),
@@ -220,26 +375,8 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
         &split_view,
         &navigation_enabled,
     );
-    if let Ok(manager) = &manager {
-        let manager = manager.clone();
-        let application = application.clone();
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = sender.send(manager.request(json!({"type": "get-settings"})));
-        });
-        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
-            match receiver.try_recv() {
-                Ok(Ok(settings)) => update_navigation_accelerators(&application, &settings),
-                Ok(Err(_)) | Err(TryRecvError::Disconnected) => {
-                    return gtk::glib::ControlFlow::Break;
-                }
-                Err(TryRecvError::Empty) => return gtk::glib::ControlFlow::Continue,
-            }
-            gtk::glib::ControlFlow::Break
-        });
-    }
     stack.set_visible_child_name("library");
-    synchronize_navigation_state(&stack, &content_page, &split_view);
+    synchronize_navigation_state(&stack, &content_page, &split_view, &workspace);
 
     window.set_content(Some(&split_view));
     window.present();
@@ -250,6 +387,7 @@ fn synchronize_navigation_state(
     stack: &ViewStack,
     content_page: &NavigationPage,
     split_view: &NavigationSplitView,
+    workspace: &WorkspaceContext,
 ) {
     let section_title = match stack.visible_child_name().as_deref() {
         Some("profiles") => gettext("Profiles"),
@@ -260,6 +398,7 @@ fn synchronize_navigation_state(
         _ => gettext("Library"),
     };
     content_page.set_title(&section_title);
+    workspace.set_section(&section_title);
 
     if split_view.is_collapsed() {
         split_view.set_show_content(true);
@@ -405,7 +544,7 @@ fn page_content(title: impl AsRef<str>, subtitle: impl AsRef<str>) -> GtkBox {
         .wrap(true)
         .xalign(0.0)
         .build();
-    description.add_css_class("dim-label");
+    description.add_css_class("dimmed");
     content.append(&heading);
     content.append(&description);
     content

@@ -160,12 +160,27 @@ pub(super) fn shortcut_hint(modifiers: &[String], key: &str) -> String {
             _ => modifier.clone(),
         })
         .collect::<Vec<_>>();
-    format!("{}{}", labels.join("+"), key.to_ascii_uppercase())
+    let key = key.to_ascii_uppercase();
+    if labels.is_empty() {
+        key
+    } else {
+        format!("{}+{key}", labels.join("+"))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_hint_joins_modifiers_and_key() {
+        assert_eq!(
+            shortcut_hint(&["control".to_owned(), "shift".to_owned()], "1"),
+            "Ctrl+Shift+1"
+        );
+        assert_eq!(shortcut_hint(&[], "a"), "A");
+        assert_eq!(shortcut_hint(&["control".to_owned()], ""), "Off");
+    }
 
     #[test]
     fn native_navigation_opens_every_destination() {

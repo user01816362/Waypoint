@@ -186,6 +186,8 @@ pub(super) fn edit_fields(
     manager: &ManagerClient,
     buffer: &gtk::TextBuffer,
     status: &Label,
+    fields_button: &Button,
+    saving: Rc<Cell<bool>>,
 ) {
     let draft = buffer
         .text(&buffer.start_iter(), &buffer.end_iter(), true)
@@ -193,15 +195,67 @@ pub(super) fn edit_fields(
     let error = gettext(
         "Use a JSON object with simple fields. Check numbers and field sizes, or edit the JSON directly.",
     );
-    let Ok(response) = manager.request(json!({"type": "config-fields", "config_json": draft}))
-    else {
-        status.set_text(&error);
-        return;
-    };
-    let Some(fields) = response["fields"].as_array() else {
-        status.set_text(&error);
-        return;
-    };
+    saving.set(true);
+    fields_button.set_sensitive(false);
+    status.set_text(&gettext("Loading configuration fields…"));
+
+    let worker_manager = manager.clone();
+    let worker_draft = draft.clone();
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = sender.send(
+            worker_manager.request(json!({"type": "config-fields", "config_json": worker_draft})),
+        );
+    });
+
+    let parent_weak = parent.downgrade();
+    let manager = manager.clone();
+    let buffer = buffer.clone();
+    let status = status.clone();
+    let fields_button = fields_button.downgrade();
+    gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
+        match receiver.try_recv() {
+            Ok(result) => {
+                saving.set(false);
+                if let Some(button) = fields_button.upgrade() {
+                    button.set_sensitive(true);
+                }
+                let Ok(response) = result else {
+                    status.set_text(&error);
+                    return gtk::glib::ControlFlow::Break;
+                };
+                let Some(fields) = response["fields"].as_array() else {
+                    status.set_text(&error);
+                    return gtk::glib::ControlFlow::Break;
+                };
+                status.set_text("");
+                let Some(parent) = parent_weak.upgrade() else {
+                    return gtk::glib::ControlFlow::Break;
+                };
+                present_fields_dialog(&parent, &manager, &buffer, draft.clone(), fields, &error);
+                gtk::glib::ControlFlow::Break
+            }
+            Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(TryRecvError::Disconnected) => {
+                saving.set(false);
+                if let Some(button) = fields_button.upgrade() {
+                    button.set_sensitive(true);
+                }
+                status.set_text(&error);
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
+fn present_fields_dialog(
+    parent: &Window,
+    manager: &ManagerClient,
+    buffer: &gtk::TextBuffer,
+    draft: String,
+    fields: &[Value],
+    error: &str,
+) {
     let window = Window::builder()
         .title(gettext("Edit fields"))
         .modal(true)
@@ -209,7 +263,11 @@ pub(super) fn edit_fields(
         .default_width(440)
         .default_height(360)
         .build();
-    let content = GtkBox::new(Orientation::Vertical, 10);
+    let content = GtkBox::new(Orientation::Vertical, 12);
+    content.set_margin_top(20);
+    content.set_margin_bottom(20);
+    content.set_margin_start(20);
+    content.set_margin_end(20);
     let rows = GtkBox::new(Orientation::Vertical, 8);
     let mut readers: Vec<Box<dyn Fn() -> String>> = Vec::new();
     for field in fields {
@@ -229,9 +287,10 @@ pub(super) fn edit_fields(
         }
     }
     content.append(&ScrolledWindow::builder().vexpand(true).child(&rows).build());
-    let warning = Label::builder().wrap(true).build();
+    let warning = Label::builder().wrap(true).xalign(0.0).build();
     content.append(&warning);
     let apply = Button::with_label(&gettext("Apply to draft"));
+    apply.add_css_class("suggested-action");
     let actions = crate::responsive_row();
     let cancel = Button::with_label(&gettext("Cancel"));
     cancel.connect_clicked({
@@ -249,22 +308,54 @@ pub(super) fn edit_fields(
     let manager = manager.clone();
     let buffer = buffer.clone();
     let weak = window.downgrade();
-    apply.connect_clicked(move |_| {
+    let error = error.to_owned();
+    apply.connect_clicked(move |button| {
         let values = readers.iter().map(|read| read()).collect::<Vec<_>>();
-        let result =
-            manager.request(json!({"type":"config-fields","config_json":draft,"values":values}));
-        if let Some(updated) = result
-            .as_ref()
-            .ok()
-            .and_then(|data| data["config_json"].as_str())
-        {
-            buffer.set_text(updated);
-            if let Some(window) = weak.upgrade() {
-                window.close();
+        button.set_sensitive(false);
+        warning.set_text(&gettext("Applying configuration fields…"));
+        let worker_manager = manager.clone();
+        let worker_draft = draft.clone();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = sender.send(worker_manager.request(
+                json!({"type": "config-fields", "config_json": worker_draft, "values": values}),
+            ));
+        });
+        let button = button.downgrade();
+        let buffer = buffer.clone();
+        let weak = weak.clone();
+        let warning = warning.clone();
+        let error = error.clone();
+        gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    if let Some(updated) = result
+                        .as_ref()
+                        .ok()
+                        .and_then(|data| data["config_json"].as_str())
+                    {
+                        buffer.set_text(updated);
+                        if let Some(window) = weak.upgrade() {
+                            window.close();
+                        }
+                    } else {
+                        if let Some(button) = button.upgrade() {
+                            button.set_sensitive(true);
+                        }
+                        warning.set_text(&error);
+                    }
+                    gtk::glib::ControlFlow::Break
+                }
+                Err(TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                Err(TryRecvError::Disconnected) => {
+                    if let Some(button) = button.upgrade() {
+                        button.set_sensitive(true);
+                    }
+                    warning.set_text(&error);
+                    gtk::glib::ControlFlow::Break
+                }
             }
-        } else {
-            warning.set_text(&error);
-        }
+        });
     });
     window.present();
 }

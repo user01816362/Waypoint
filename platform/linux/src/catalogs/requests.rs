@@ -165,6 +165,7 @@ pub(super) fn clear_box(container: &GtkBox) {
 pub(super) fn invalidate_catalog_search(
     results: &GtkBox,
     details: &TextView,
+    release_details_expander: &gtk::Expander,
     release_actions: &GtkBox,
     status: &Label,
     generation: &Cell<u64>,
@@ -172,6 +173,8 @@ pub(super) fn invalidate_catalog_search(
     generation.set(generation.get().wrapping_add(1));
     clear_box(results);
     clear_box(release_actions);
+    release_details_expander.set_expanded(false);
+    release_details_expander.set_visible(false);
     details
         .buffer()
         .set_text(&gettext("Select a package to review its metadata."));

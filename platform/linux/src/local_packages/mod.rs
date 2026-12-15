@@ -28,7 +28,7 @@ use std::{
 
 use gettextrs::ngettext;
 use gtk::{
-    Box as GtkBox, Button, CheckButton, Entry, FileDialog, Label, Orientation, ScrolledWindow,
+    Box as GtkBox, Button, DropDown, Entry, FileDialog, Label, Orientation, ScrolledWindow, Switch,
     TextView, prelude::*,
 };
 use serde_json::{Value, json};
@@ -80,6 +80,12 @@ struct ReviewedCatalogUpdate {
     plan_packages: Vec<ReviewedPlanPackage>,
 }
 
+struct SearchableRow {
+    card: GtkBox,
+    terms: String,
+    enabled: Rc<Cell<bool>>,
+}
+
 #[derive(Clone)]
 struct UpdateControls {
     stack: gtk::glib::WeakRef<adw::ViewStack>,
@@ -87,9 +93,12 @@ struct UpdateControls {
     summary: Label,
     eligible: Rc<RefCell<Vec<CatalogUpdateCandidate>>>,
     busy: Rc<Cell<bool>>,
+    load_generation: Rc<Cell<u64>>,
+    workspace: crate::WorkspaceContext,
     search: Entry,
+    filter: DropDown,
     search_empty: Label,
-    search_rows: Rc<RefCell<Vec<(GtkBox, String)>>>,
+    search_rows: Rc<RefCell<Vec<SearchableRow>>>,
 }
 
 impl UpdateControls {
@@ -121,26 +130,41 @@ impl UpdateControls {
     }
 
     fn apply_search_filter(&self) {
-        apply_package_search(&self.search, &self.search_empty, &self.search_rows);
+        apply_package_search(
+            &self.search,
+            &self.filter,
+            &self.search_empty,
+            &self.search_rows,
+        );
     }
 }
 
 fn apply_package_search(
     search: &Entry,
+    filter: &DropDown,
     search_empty: &Label,
-    search_rows: &Rc<RefCell<Vec<(GtkBox, String)>>>,
+    search_rows: &Rc<RefCell<Vec<SearchableRow>>>,
 ) {
     let query = search.text().trim().to_lowercase();
+    let mode = filter.selected();
     let rows = search_rows.borrow();
     let mut visible_count = 0_usize;
-    for (row, searchable) in rows.iter() {
-        let matches = query.is_empty() || searchable.contains(&query);
-        row.set_visible(matches);
+    for row in rows.iter() {
+        let state_matches = match mode {
+            1 => row.enabled.get(),
+            2 => !row.enabled.get(),
+            _ => true,
+        };
+        let text_matches = query.is_empty() || row.terms.contains(&query);
+        let matches = state_matches && text_matches;
+        row.card.set_visible(matches);
         if matches {
             visible_count += 1;
         }
     }
-    search_empty.set_visible(!query.is_empty() && !rows.is_empty() && visible_count == 0);
+    search_empty.set_visible(
+        (!query.is_empty() || mode != 0) && !rows.is_empty() && visible_count == 0,
+    );
 }
 
 #[derive(Clone)]
@@ -316,8 +340,140 @@ impl PackagePage {
             .set_sensitive(!busy && !self.updates.eligible.borrow().is_empty());
     }
 
+    fn set_toggle_busy(&self, busy: bool) {
+        self.updates.busy.set(busy);
+        self.import
+            .set_sensitive(!busy && self.active_profile.borrow().is_some());
+        self.refresh.set_sensitive(!busy);
+        self.updates
+            .button
+            .set_sensitive(!busy && !self.updates.eligible.borrow().is_empty());
+    }
+
+    fn toggle_enabled(
+        &self,
+        package_id: String,
+        requested: bool,
+        switch: Switch,
+        suppress: Rc<Cell<bool>>,
+        enabled_state: Rc<Cell<bool>>,
+    ) {
+        let Some(profile) = self.active_profile.borrow().clone() else {
+            schedule_toggle_switch_revert(switch, suppress, enabled_state);
+            return;
+        };
+        if self.updates.busy.replace(true) {
+            self.status
+                .set_text(&gettext("Wait for the current package change to finish."));
+            schedule_toggle_switch_revert(switch, suppress, enabled_state);
+            return;
+        }
+        let generation = self.updates.load_generation.get();
+        self.set_toggle_busy(true);
+        switch.set_sensitive(false);
+
+        let page = self.clone();
+        let expected_profile = profile.id.clone();
+        let expected_package = package_id.clone();
+        let command = json!({
+            "type": "set-profile-mod-enabled",
+            "profile_id": profile.id,
+            "package_id": package_id,
+            "enabled": requested,
+            "expected_revision": profile.revision,
+        });
+        run_request(
+            self.manager.clone(),
+            command,
+            None,
+            self.status.clone(),
+            gettext("Updating profile package…"),
+            move |result| {
+                if page.updates.load_generation.get() != generation {
+                    page.updates.busy.set(false);
+                    return;
+                }
+                match result {
+                    Ok(value)
+                        if value.get("profile_id").and_then(Value::as_str)
+                            == Some(expected_profile.as_str())
+                            && value.get("package_id").and_then(Value::as_str)
+                                == Some(expected_package.as_str())
+                            && value.get("enabled").and_then(Value::as_bool) == Some(requested)
+                            && value.get("revision").and_then(Value::as_u64).is_some() =>
+                    {
+                        let revision = value
+                            .get("revision")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(profile.revision);
+                        let updated = ActiveProfile {
+                            revision,
+                            ..profile
+                        };
+                        *page.active_profile.borrow_mut() = Some(updated.clone());
+                        page.profile_label.set_text(&interpolate(
+                            gettext("Active profile: {name} · revision {revision}"),
+                            &[("name", &updated.name), ("revision", &revision.to_string())],
+                        ));
+                        enabled_state.set(requested);
+                        sync_switch_state(&switch, &suppress, requested);
+                        switch.set_sensitive(true);
+                        page.set_toggle_busy(false);
+                        let saved_message = gettext("Profile package state saved.");
+                        let has_eligible_updates = !page.updates.eligible.borrow().is_empty();
+                        if has_eligible_updates {
+                            load_active_profile(
+                                &page.manager,
+                                &page.active_profile,
+                                &page.profile_label,
+                                &page.rows,
+                                &page.status,
+                                &page.import,
+                                &page.refresh,
+                                &page.updates,
+                                Some(saved_message),
+                            );
+                        } else {
+                            page.status.set_text(&saved_message);
+                            page.updates.apply_search_filter();
+                        }
+                    }
+                    Ok(_) => {
+                        sync_switch_state(&switch, &suppress, enabled_state.get());
+                        switch.set_sensitive(true);
+                        page.set_toggle_busy(false);
+                        load_active_profile(
+                            &page.manager,
+                            &page.active_profile,
+                            &page.profile_label,
+                            &page.rows,
+                            &page.status,
+                            &page.import,
+                            &page.refresh,
+                            &page.updates,
+                            Some(gettext(
+                                "Manager returned an invalid profile change result. The profile will be refreshed.",
+                            )),
+                        );
+                    }
+                    Err(error) => {
+                        sync_switch_state(&switch, &suppress, enabled_state.get());
+                        switch.set_sensitive(true);
+                        page.set_toggle_busy(false);
+                        page.status.set_text(&interpolate(
+                            gettext("Profile change failed: {detail}"),
+                            &[("detail", &error)],
+                        ));
+                    }
+                }
+            },
+        );
+    }
+
     fn mutate(&self, command: Value, pending: String, success: String) {
         if self.updates.busy.replace(true) {
+            self.status
+                .set_text(&gettext("Wait for the current package change to finish."));
             return;
         }
         let page = self.clone();
@@ -391,7 +547,12 @@ impl PackagePage {
     }
 
     fn review_updates(&self, candidates: Vec<CatalogUpdateCandidate>) {
-        if candidates.is_empty() || self.updates.busy.replace(true) {
+        if candidates.is_empty() {
+            return;
+        }
+        if self.updates.busy.replace(true) {
+            self.status
+                .set_text(&gettext("Wait for the current package change to finish."));
             return;
         }
         let Some(profile) = self.active_profile.borrow().clone() else {
@@ -429,6 +590,23 @@ impl PackagePage {
         self.set_operation_busy(true);
         preview_update_review(self.clone(), parent, profile, candidates);
     }
+}
+
+fn sync_switch_state(switch: &Switch, suppress: &Cell<bool>, value: bool) {
+    suppress.set(true);
+    switch.set_active(value);
+    switch.set_state(value);
+    suppress.set(false);
+}
+
+fn schedule_toggle_switch_revert(
+    switch: Switch,
+    suppress: Rc<Cell<bool>>,
+    enabled_state: Rc<Cell<bool>>,
+) {
+    gtk::glib::idle_add_local_once(move || {
+        sync_switch_state(&switch, &suppress, enabled_state.get());
+    });
 }
 
 fn run_request(

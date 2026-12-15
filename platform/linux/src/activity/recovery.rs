@@ -5,6 +5,7 @@ pub(crate) fn refresh_package_recovery(
     rows: &GtkBox,
     status: &Label,
     window: &ApplicationWindow,
+    completion_status: Option<String>,
 ) {
     clear_recovery_rows(rows);
     status.set_text(&gettext("Checking Waypoint's package store…"));
@@ -39,7 +40,9 @@ pub(crate) fn refresh_package_recovery(
                         .xalign(0.0)
                         .build(),
                 );
-                status.set_text(&gettext("Recovery check complete."));
+                status.set_text(
+                    &completion_status.unwrap_or_else(|| gettext("Recovery check complete.")),
+                );
                 return;
             }
             clear_recovery_rows(&rows);
@@ -63,6 +66,7 @@ pub(crate) fn refresh_package_recovery(
                 );
                 let row = GtkBox::new(Orientation::Horizontal, 8);
                 row.add_css_class("card");
+                row.add_css_class("waypoint-card");
                 row.set_margin_top(3);
                 row.set_margin_bottom(3);
                 let label = Label::builder()
@@ -93,12 +97,14 @@ pub(crate) fn refresh_package_recovery(
                 row.append(&review);
                 rows.append(&row);
             }
-            status.set_text(&interpolate(
-                gettext(
-                    "Found {count} incomplete package-store operation(s). Review before recovery.",
-                ),
-                &[("count", &operations.len().to_string())],
-            ));
+            status.set_text(&completion_status.unwrap_or_else(|| {
+                interpolate(
+                    gettext(
+                        "Found {count} incomplete package-store operation(s). Review before recovery.",
+                    ),
+                    &[("count", &operations.len().to_string())],
+                )
+            }));
         },
     );
 }
@@ -127,10 +133,16 @@ fn review_package_recovery(
         json!({"type": "preview-package-recovery", "operation_id": operation_id}),
         status.clone(),
         move |preview| {
+            let unknown = gettext("Unknown");
             let kind = preview
                 .get("kind")
                 .and_then(Value::as_str)
-                .unwrap_or("unknown");
+                .unwrap_or_default();
+            let kind_label = match kind {
+                "interrupted-uninstall" => gettext("Interrupted package removal"),
+                "incomplete-staging" => gettext("Incomplete package staging"),
+                _ => unknown.clone(),
+            };
             let file_entries = preview
                 .get("affected_files")
                 .and_then(Value::as_array)
@@ -145,11 +157,11 @@ fn review_package_recovery(
             let package = preview
                 .get("package_id")
                 .and_then(Value::as_str)
-                .unwrap_or("unknown");
+                .unwrap_or(&unknown);
             let version = preview
                 .get("version")
                 .and_then(Value::as_str)
-                .unwrap_or("unknown");
+                .unwrap_or(&unknown);
             let byte_count = preview
                 .get("total_file_bytes")
                 .and_then(Value::as_u64)
@@ -182,7 +194,7 @@ fn review_package_recovery(
                 _ => String::new(),
             };
             let operation_line = interpolate(gettext("Operation: {id}"), &[("id", &operation_id)]);
-            let type_line = interpolate(gettext("Type: {kind}"), &[("kind", kind)]);
+            let type_line = interpolate(gettext("Type: {kind}"), &[("kind", &kind_label)]);
             let truncation = if total_file_count > shown_file_count as u64 {
                 interpolate(
                     gettext("Showing {shown} of {total} owned files."),
@@ -249,7 +261,7 @@ fn review_package_recovery(
                 &detail,
                 &action,
                 move || {
-                    if !(is_uninstall && can_restore) && is_uninstall {
+                    if is_uninstall && !can_restore {
                         return;
                     }
                     status_for_action.set_text(&gettext("Applying the reviewed recovery action…"));
@@ -262,12 +274,14 @@ fn review_package_recovery(
                         json!({"type": command_type, "operation_id": operation_id_for_action, "confirmed": true}),
                         status_for_action.clone(),
                         move |_| {
-                            status_for_refresh.set_text(&gettext("Recovery action completed."));
+                            let message = gettext("Recovery action completed.");
+                            status_for_refresh.set_text(&message);
                             refresh_package_recovery(
                                 &manager_for_refresh,
                                 &rows_for_refresh,
                                 &status_for_refresh,
                                 &window_for_refresh,
+                                Some(message),
                             );
                         },
                     );

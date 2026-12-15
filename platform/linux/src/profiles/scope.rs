@@ -14,6 +14,7 @@ pub(crate) fn change_profile_scope(
     current_target_display_name: Option<&str>,
     list: &GtkBox,
     status: &Label,
+    workspace: &WorkspaceContext,
 ) {
     if !list.is_sensitive() {
         status.set_text(&gettext("A profile request is already in progress."));
@@ -29,6 +30,7 @@ pub(crate) fn change_profile_scope(
     let parent = parent.clone();
     let list = list.clone();
     let status = status.clone();
+    let workspace = workspace.clone();
     library::submit_command(
         &manager,
         json!({"type": "list-game-installations"}),
@@ -112,6 +114,7 @@ pub(crate) fn change_profile_scope(
                 Some(&display_name),
                 &list,
                 &status,
+                &workspace,
             );
         },
     );
@@ -133,6 +136,7 @@ pub(crate) fn confirm_profile_scope_change(
     target_display_name: Option<&str>,
     list: &GtkBox,
     status: &Label,
+    workspace: &WorkspaceContext,
 ) {
     if !list.is_sensitive() {
         status.set_text(&gettext("A profile request is already in progress."));
@@ -160,6 +164,7 @@ pub(crate) fn confirm_profile_scope_change(
     let list_for_submit = list.clone();
     let status_for_submit = status.clone();
     let parent_for_submit = parent.clone();
+    let workspace_for_submit = workspace.clone();
     let profile_id = profile_id.to_owned();
     confirm_action(parent, &title, &detail, &action, move || {
         submit_profile_change(
@@ -174,18 +179,26 @@ pub(crate) fn confirm_profile_scope_change(
             &list_for_submit,
             &status_for_submit,
             &parent_for_submit,
+            &workspace_for_submit,
             gettext("Changing profile scope…"),
+            None,
         );
     });
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 pub(crate) fn submit_profile_change(
     manager: &ManagerClient,
     command: Value,
     list: &GtkBox,
     status: &Label,
     window: &ApplicationWindow,
+    workspace: &WorkspaceContext,
     pending_message: String,
+    success_message: Option<String>,
 ) {
     if !list.is_sensitive() {
         status.set_text(&gettext("A profile request is already in progress."));
@@ -196,6 +209,7 @@ pub(crate) fn submit_profile_change(
     let list_for_refresh = list.clone();
     let status_for_completion = status.clone();
     let window_for_refresh = window.clone();
+    let workspace_for_refresh = workspace.clone();
     library::submit_command(
         manager,
         command,
@@ -209,6 +223,8 @@ pub(crate) fn submit_profile_change(
                     &list_for_refresh,
                     &status_for_completion,
                     &window_for_refresh,
+                    &workspace_for_refresh,
+                    success_message,
                 );
             }
             Err(error) => {

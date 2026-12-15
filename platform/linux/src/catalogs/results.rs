@@ -14,6 +14,7 @@ pub(super) fn append_catalog_result(
     parent: &ApplicationWindow,
     row: &Value,
     search_generation: &Rc<Cell<u64>>,
+    on_installed_changed: Rc<dyn Fn()>,
 ) {
     let Some(package) = row.get("package") else {
         return;
@@ -93,6 +94,7 @@ pub(super) fn append_catalog_result(
         let parent = parent.clone();
         let release_actions = release_actions.clone();
         let release_details_expander = release_details_expander.clone();
+        let on_installed_changed = Rc::clone(&on_installed_changed);
 
         let generation = search_generation.get().wrapping_add(1);
         search_generation.set(generation);
@@ -157,10 +159,15 @@ pub(super) fn append_catalog_result(
                     gettext("{name}\nID: {id}\nBy {author}\nSource: {catalog}\n{origin} · {freshness}\n\n{description}"),
                     &[("name", package_name), ("id", &expected_package_id), ("author", package_author), ("catalog", catalog_name), ("origin", &origin), ("freshness", &freshness), ("description", package_description)],
                 );
+                let unknown = gettext("Unknown");
                 for release in releases {
-                    let version = release.get("version").and_then(Value::as_str).unwrap_or("unknown");
+                    let version = release
+                        .get("version")
+                        .and_then(Value::as_str)
+                        .unwrap_or(&unknown);
                     let release_card = GtkBox::new(Orientation::Vertical, 8);
                     release_card.add_css_class("card");
+                    release_card.add_css_class("waypoint-card");
                     let version_heading = Label::builder()
                         .label(interpolate(gettext("Version {version}"), &[("version", version)]))
                         .xalign(0.0)
@@ -179,6 +186,7 @@ pub(super) fn append_catalog_result(
                         release,
                         Rc::clone(&generation_for_response),
                         generation,
+                        Rc::clone(&on_installed_changed),
                     );
                     if !has_download {
                         release_card.append(
@@ -262,8 +270,8 @@ pub(super) fn append_catalog_result(
                     if let Some(targets) = release.get("targets").and_then(Value::as_array).filter(|items| !items.is_empty()) {
                         for target in targets {
                             let Some(game) = target.get("game_id").and_then(Value::as_str) else { continue };
-                            let operating_system = target.get("operating_system").and_then(Value::as_str).unwrap_or("unknown");
-                            let architecture = target.get("architecture").and_then(Value::as_str).unwrap_or("unknown");
+                            let operating_system = target.get("operating_system").and_then(Value::as_str).unwrap_or(&unknown);
+                            let architecture = target.get("architecture").and_then(Value::as_str).unwrap_or(&unknown);
                             let builds = target.get("game_builds").and_then(Value::as_array)
                                 .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
                                 .filter(|value| !value.is_empty()).unwrap_or_else(|| gettext("Not specified"));
@@ -279,12 +287,12 @@ pub(super) fn append_catalog_result(
                     }
                     if let Some(artifacts) = release.get("artifacts").and_then(Value::as_array) {
                         for artifact in artifacts {
-                            let filename = artifact.get("filename").and_then(Value::as_str).unwrap_or("unknown");
-                            let operating_system = artifact.get("operating_system").and_then(Value::as_str).unwrap_or("unknown");
-                            let architecture = artifact.get("architecture").and_then(Value::as_str).unwrap_or("unknown");
+                            let filename = artifact.get("filename").and_then(Value::as_str).unwrap_or(&unknown);
+                            let operating_system = artifact.get("operating_system").and_then(Value::as_str).unwrap_or(&unknown);
+                            let architecture = artifact.get("architecture").and_then(Value::as_str).unwrap_or(&unknown);
                             let size = artifact.get("size_bytes").and_then(Value::as_u64).unwrap_or_default().to_string();
-                            let sha256 = artifact.get("sha256").and_then(Value::as_str).unwrap_or("unknown");
-                            let download_url = artifact.get("download_url").and_then(Value::as_str).unwrap_or("unknown");
+                            let sha256 = artifact.get("sha256").and_then(Value::as_str).unwrap_or(&unknown);
+                            let download_url = artifact.get("download_url").and_then(Value::as_str).unwrap_or(&unknown);
                             technical_details.push('\n');
                             technical_details.push_str(&interpolate(gettext("Artifact: {filename}"), &[("filename", filename)]));
                             technical_details.push('\n');

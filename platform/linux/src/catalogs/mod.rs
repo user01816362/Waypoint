@@ -38,7 +38,8 @@ pub(super) fn add_catalogs_page(
     stack: &adw::ViewStack,
     manager: Result<ManagerClient, String>,
     parent: &ApplicationWindow,
-) {
+    workspace: crate::WorkspaceContext,
+) -> Rc<dyn Fn()> {
     let content = page_content(
         gettext("Mods"),
         gettext("Browse package catalogs and review mod information."),
@@ -51,6 +52,7 @@ pub(super) fn add_catalogs_page(
         .xalign(0.0)
         .build();
     state.add_css_class("card");
+    state.add_css_class("waypoint-card");
     content.append(&state);
 
     let pages = gtk::Stack::builder()
@@ -61,11 +63,18 @@ pub(super) fn add_catalogs_page(
     content.append(&switcher);
     content.append(&pages);
     let installed = GtkBox::new(Orientation::Vertical, 10);
-    super::local_packages::add_local_packages_section(&installed, manager.clone(), parent, stack);
+    let refresh_installed = super::local_packages::add_local_packages_section(
+        &installed,
+        manager.clone(),
+        parent,
+        stack,
+        workspace,
+    );
     pages.add_titled(&installed, Some("installed"), &gettext("Installed"));
 
     let source_group = GtkBox::new(Orientation::Vertical, 10);
     source_group.add_css_class("card");
+    source_group.add_css_class("waypoint-card");
     let source_heading = Label::builder()
         .label(gettext("Catalog sources"))
         .xalign(0.0)
@@ -143,6 +152,7 @@ pub(super) fn add_catalogs_page(
 
     let search_group = GtkBox::new(Orientation::Vertical, 10);
     search_group.add_css_class("card");
+    search_group.add_css_class("waypoint-card");
     let search_heading = Label::builder()
         .label(gettext("Browse packages"))
         .xalign(0.0)
@@ -197,6 +207,7 @@ pub(super) fn add_catalogs_page(
         "Selected package details",
     ))]);
     details.add_css_class("card");
+    details.add_css_class("waypoint-card");
     details.set_size_request(-1, 180);
     search_group.append(&details);
     let release_actions = GtkBox::new(Orientation::Vertical, 6);
@@ -235,6 +246,7 @@ pub(super) fn add_catalogs_page(
         let results_for_add = results.clone();
         let search_status_for_add = search_status.clone();
         let package_details_for_add = details.clone();
+        let release_expander_for_add = release_details_expander.clone();
         let release_actions_for_add = release_actions.clone();
         let search_generation_for_add = Rc::clone(&search_generation);
         add_source.connect_clicked(move |button| {
@@ -249,6 +261,7 @@ pub(super) fn add_catalogs_page(
             let results_for_add = results_for_add.clone();
             let search_status_for_add = search_status_for_add.clone();
             let package_details_for_add = package_details_for_add.clone();
+            let release_expander_for_add = release_expander_for_add.clone();
             let release_actions_for_add = release_actions_for_add.clone();
             let search_generation_for_add = Rc::clone(&search_generation_for_add);
             let selector = selector_for_add.clone();
@@ -295,11 +308,22 @@ pub(super) fn add_catalogs_page(
                             invalidate_catalog_search(
                                 &results_for_add,
                                 &package_details_for_add,
+                                &release_expander_for_add,
                                 &release_actions_for_add,
                                 &search_status_for_add,
                                 &search_generation_for_add,
                             );
-                            load_catalog_sources(&manager_for_reload, &selector, &sources, &details, &toggle, &refresh, &remove, &state_for_reload);
+                            load_catalog_sources_with_status(
+                                &manager_for_reload,
+                                &selector,
+                                &sources,
+                                &details,
+                                &toggle,
+                                &refresh,
+                                &remove,
+                                &state_for_reload,
+                                gettext("Catalog source added."),
+                            );
                         },
                     );
                 },
@@ -333,6 +357,7 @@ pub(super) fn add_catalogs_page(
         let results_for_toggle = results.clone();
         let search_status_for_toggle = search_status.clone();
         let package_details_for_toggle = details.clone();
+        let release_expander_for_toggle = release_details_expander.clone();
         let release_actions_for_toggle = release_actions.clone();
         let search_generation_for_toggle = Rc::clone(&search_generation);
         toggle_source.connect_clicked(move |_| {
@@ -348,6 +373,7 @@ pub(super) fn add_catalogs_page(
             let results_for_toggle = results_for_toggle.clone();
             let search_status_for_toggle = search_status_for_toggle.clone();
             let package_details_for_toggle = package_details_for_toggle.clone();
+            let release_expander_for_toggle = release_expander_for_toggle.clone();
             let release_actions_for_toggle = release_actions_for_toggle.clone();
             let search_generation_for_toggle = Rc::clone(&search_generation_for_toggle);
             let selector = selector_for_toggle.clone();
@@ -379,16 +405,19 @@ pub(super) fn add_catalogs_page(
                         ));
                         return;
                     }
-                    state.set_text(&gettext("Catalog source updated."));
+                    let message = gettext("Catalog source updated.");
+                    state.set_text(&message);
                     invalidate_catalog_search(
                         &results_for_toggle,
                         &package_details_for_toggle,
+                        &release_expander_for_toggle,
                         &release_actions_for_toggle,
                         &search_status_for_toggle,
                         &search_generation_for_toggle,
                     );
-                    load_catalog_sources(
-                        &manager, &selector, &sources, &details, &toggle, &refresh, &remove, &state,
+                    load_catalog_sources_with_status(
+                        &manager, &selector, &sources, &details, &toggle, &refresh, &remove,
+                        &state, message,
                     );
                 },
             );
@@ -405,6 +434,7 @@ pub(super) fn add_catalogs_page(
         let results_for_refresh = results.clone();
         let search_status_for_refresh = search_status.clone();
         let package_details_for_refresh = details.clone();
+        let release_expander_for_refresh = release_details_expander.clone();
         let release_actions_for_refresh = release_actions.clone();
         let search_generation_for_refresh = Rc::clone(&search_generation);
         refresh_source.connect_clicked(move |_| {
@@ -420,6 +450,7 @@ pub(super) fn add_catalogs_page(
             let results_for_refresh = results_for_refresh.clone();
             let search_status_for_refresh = search_status_for_refresh.clone();
             let package_details_for_refresh = package_details_for_refresh.clone();
+            let release_expander_for_refresh = release_expander_for_refresh.clone();
             let release_actions_for_refresh = release_actions_for_refresh.clone();
             let search_generation_for_refresh = Rc::clone(&search_generation_for_refresh);
             let selector = selector_for_refresh.clone();
@@ -489,6 +520,7 @@ pub(super) fn add_catalogs_page(
                     invalidate_catalog_search(
                         &results_for_refresh,
                         &package_details_for_refresh,
+                        &release_expander_for_refresh,
                         &release_actions_for_refresh,
                         &search_status_for_refresh,
                         &search_generation_for_refresh,
@@ -513,6 +545,7 @@ pub(super) fn add_catalogs_page(
         let results_for_remove = results.clone();
         let search_status_for_remove = search_status.clone();
         let package_details_for_remove = details.clone();
+        let release_expander_for_remove = release_details_expander.clone();
         let release_actions_for_remove = release_actions.clone();
         let search_generation_for_remove = Rc::clone(&search_generation);
         remove_source.connect_clicked(move |button| {
@@ -533,6 +566,7 @@ pub(super) fn add_catalogs_page(
             let results_for_remove = results_for_remove.clone();
             let search_status_for_remove = search_status_for_remove.clone();
             let package_details_for_remove = package_details_for_remove.clone();
+            let release_expander_for_remove = release_expander_for_remove.clone();
             let release_actions_for_remove = release_actions_for_remove.clone();
             let search_generation_for_remove = Rc::clone(&search_generation_for_remove);
             let selector = selector_for_remove.clone();
@@ -566,17 +600,19 @@ pub(super) fn add_catalogs_page(
                                 ));
                                 return;
                             }
-                            state.set_text(&gettext("Catalog source removed."));
+                            let message = gettext("Catalog source removed.");
+                            state.set_text(&message);
                             invalidate_catalog_search(
                                 &results_for_remove,
                                 &package_details_for_remove,
+                                &release_expander_for_remove,
                                 &release_actions_for_remove,
                                 &search_status_for_remove,
                                 &search_generation_for_remove,
                             );
-                            load_catalog_sources(
+                            load_catalog_sources_with_status(
                                 &manager, &selector, &sources, &details, &toggle, &refresh,
-                                &remove, &state,
+                                &remove, &state, message,
                             );
                         },
                     )
@@ -597,6 +633,7 @@ pub(super) fn add_catalogs_page(
         let search_generation_for_search = Rc::clone(&search_generation);
         let parent_for_search = parent.clone();
         let search_button = search.clone();
+        let refresh_installed_for_search = Rc::clone(&refresh_installed);
         search.connect_clicked(move |_| {
             let generation = search_generation_for_search.get().wrapping_add(1);
             search_generation_for_search.set(generation);
@@ -632,6 +669,7 @@ pub(super) fn add_catalogs_page(
             let parent_for_search = parent_for_search.clone();
             let release_actions_for_search = release_actions_for_search.clone();
             let generation_for_results = Rc::clone(&search_generation_for_search);
+            let refresh_installed_for_results = Rc::clone(&refresh_installed_for_search);
             start_catalog_request_if_current(
                 manager,
                 command,
@@ -655,7 +693,13 @@ pub(super) fn add_catalogs_page(
                     }
                     let rows = rows.clone();
                     status.set_text(&interpolate(
-                        gettext(if truncated { "Showing the first {count} matches. Refine your search to see other packages." } else { "Found {count} packages." }),
+                        if truncated {
+                            gettext(
+                                "Showing the first {count} matches. Refine your search to see other packages.",
+                            )
+                        } else {
+                            gettext("Found {count} packages.")
+                        },
                         &[("count", &rows.len().to_string())],
                     ));
                     for row in rows {
@@ -669,6 +713,7 @@ pub(super) fn add_catalogs_page(
                             &parent_for_search,
                             &row,
                             &generation_for_results,
+                            Rc::clone(&refresh_installed_for_results),
                         );
                     }
                     if results.first_child().is_none() {
@@ -720,4 +765,10 @@ pub(super) fn add_catalogs_page(
         &gettext("Mods"),
         "application-x-addon-symbolic",
     );
+    let pages_for_open = pages.downgrade();
+    Rc::new(move || {
+        if let Some(pages) = pages_for_open.upgrade() {
+            pages.set_visible_child_name("installed");
+        }
+    })
 }

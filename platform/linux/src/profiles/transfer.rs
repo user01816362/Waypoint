@@ -41,9 +41,14 @@ pub(crate) fn choose_bundle_packages(
                 .default_height(360)
                 .build();
             let body = GtkBox::new(Orientation::Vertical, 12);
+            body.set_margin_top(20);
+            body.set_margin_bottom(20);
+            body.set_margin_start(20);
+            body.set_margin_end(20);
             body.append(
                 &Label::builder()
                     .wrap(true)
+                    .xalign(0.0)
                     .label(gettext(
                         "Select local packages to include. Save to a new ZIP file.",
                     ))
@@ -59,30 +64,63 @@ pub(crate) fn choose_bundle_packages(
                 }
             }
             body.append(&ScrolledWindow::builder().vexpand(true).child(&rows).build());
+            let actions = responsive_row();
+            let cancel = Button::with_label(&gettext("Cancel"));
+            let weak_for_cancel = window.downgrade();
+            cancel.connect_clicked(move |_| {
+                if let Some(window) = weak_for_cancel.upgrade() {
+                    window.close();
+                }
+            });
             let save = Button::with_label(&gettext("Export"));
-            body.append(&save);
+            save.add_css_class("suggested-action");
+            actions.append(&cancel);
+            actions.append(&save);
+            body.append(&actions);
             window.set_child(Some(&body));
             window.present();
             let weak_window = window.downgrade();
             save.connect_clicked(move |_| {
-                let Some(window) = weak_window.upgrade() else { return };
-                let selected: Vec<_> = choices.iter().filter(|(_, c)| c.is_active()).map(|(id, _)| id.clone()).collect();
+                let Some(window) = weak_window.upgrade() else {
+                    return;
+                };
+                let selected: Vec<_> = choices
+                    .iter()
+                    .filter(|(_, c)| c.is_active())
+                    .map(|(id, _)| id.clone())
+                    .collect();
                 let dialog = FileDialog::builder().initial_name("Waypoint.zip").build();
                 let client = client.clone();
                 let feedback = feedback.clone();
                 let id = profile_id.clone();
                 let close = window.clone();
-                dialog.save(Some(&window), None::<&gtk::gio::Cancellable>, move |result| {
-                    let Some(path) = result.ok().and_then(|file| file.path()) else { return };
-                    close.close();
-                    let finished = feedback.clone();
-                    library::submit_command(&client, json!({"type":"export-profile-bundle",
-                        "profile_id":id,"expected_revision":revision,"selected":selected,"archive_path":path}),
-                        &feedback, gettext("Saving profile archive…"), move |result| match result {
-                            Ok(_) => finished.set_text(&gettext("Portable profile saved.")),
-                            Err(error) => finished.set_text(&error),
-                        });
-                });
+                dialog.save(
+                    Some(&window),
+                    None::<&gtk::gio::Cancellable>,
+                    move |result| {
+                        let Some(path) = result.ok().and_then(|file| file.path()) else {
+                            return;
+                        };
+                        close.close();
+                        let finished = feedback.clone();
+                        library::submit_command(
+                            &client,
+                            json!({
+                                "type": "export-profile-bundle",
+                                "profile_id": id,
+                                "expected_revision": revision,
+                                "selected": selected,
+                                "archive_path": path
+                            }),
+                            &feedback,
+                            gettext("Saving profile archive…"),
+                            move |result| match result {
+                                Ok(_) => finished.set_text(&gettext("Portable profile saved.")),
+                                Err(error) => finished.set_text(&error),
+                            },
+                        );
+                    },
+                );
             });
         },
     );
@@ -185,6 +223,7 @@ pub(crate) fn import_profile(
     manager: &ManagerClient,
     list: &GtkBox,
     status: &Label,
+    workspace: &WorkspaceContext,
 ) {
     if !list.is_sensitive() {
         status.set_text(&gettext("A profile request is already in progress."));
@@ -197,6 +236,7 @@ pub(crate) fn import_profile(
     let manager = manager.clone();
     let list = list.clone();
     let status = status.clone();
+    let workspace = workspace.clone();
     let parent_for_dialog = parent.clone();
     let parent_for_callback = parent.clone();
     dialog.open(
@@ -206,21 +246,42 @@ pub(crate) fn import_profile(
             match result {
                 Ok(file) => match file.path() {
                     Some(path) => {
-                        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip")) {
+                        let is_zip = path
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
+                        if is_zip {
                             let client = manager.clone();
                             let feedback = status.clone();
-                            library::submit_command(&manager, json!({"type":"preview-profile-bundle","archive_path":path}),
-                                &status, gettext("Validating profile archive…"), move |result| match result {
+                            let workspace = workspace.clone();
+                            library::submit_command(
+                                &manager,
+                                json!({"type": "preview-profile-bundle", "archive_path": path}),
+                                &status,
+                                gettext("Validating profile archive…"),
+                                move |result| match result {
                                     Ok(preview) => {
-                                        let command = json!({"type":"import-profile-bundle","archive_path":path,
-                                            "expected_sha256":preview["sha256"],"confirmed":true});
-                                        render_import_review(&parent_for_callback, &client, &list, &feedback, command, preview);
+                                        let command = json!({
+                                            "type": "import-profile-bundle",
+                                            "archive_path": path,
+                                            "expected_sha256": preview["sha256"],
+                                            "confirmed": true
+                                        });
+                                        render_import_review(
+                                            &parent_for_callback,
+                                            &client,
+                                            &list,
+                                            &feedback,
+                                            &workspace,
+                                            command,
+                                            preview,
+                                        );
                                     }
                                     Err(error) => {
                                         set_profiles_page_busy(&list, false);
                                         feedback.set_text(&error);
                                     }
-                                });
+                                },
+                            );
                             return;
                         }
                         let (sender, receiver) = mpsc::channel();
@@ -231,6 +292,7 @@ pub(crate) fn import_profile(
                         let manager = manager.clone();
                         let list = list.clone();
                         let status_for_read = status.clone();
+                        let workspace = workspace.clone();
                         let parent = parent_for_callback.clone();
                         gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
                             match receiver.try_recv() {
@@ -240,6 +302,7 @@ pub(crate) fn import_profile(
                                         &manager,
                                         &list,
                                         &status_for_read,
+                                        &workspace,
                                         archive,
                                     );
                                     gtk::glib::ControlFlow::Break
@@ -273,7 +336,6 @@ pub(crate) fn import_profile(
                     ));
                 }
             };
-
         },
     );
 }

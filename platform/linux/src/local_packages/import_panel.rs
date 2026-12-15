@@ -5,9 +5,11 @@ pub(crate) fn add_local_packages_section(
     manager: Result<ManagerClient, String>,
     parent: &ApplicationWindow,
     stack: &adw::ViewStack,
-) {
+    workspace: crate::WorkspaceContext,
+) -> Rc<dyn Fn()> {
     let group = GtkBox::new(Orientation::Vertical, 10);
     group.add_css_class("card");
+    group.add_css_class("waypoint-card");
 
     let heading = Label::builder()
         .label(gettext("Installed mods"))
@@ -61,6 +63,7 @@ pub(crate) fn add_local_packages_section(
     updates_summary.set_text(&gettext("Checking profile updates…"));
     group.append(&updates_summary);
 
+    let search_controls = crate::responsive_row();
     let search = Entry::builder()
         .placeholder_text(gettext(
             "Search installed packages by ID, version, or source",
@@ -70,7 +73,15 @@ pub(crate) fn add_local_packages_section(
     search.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Search installed packages by ID, version, or source",
     ))]);
-    group.append(&search);
+    let filter_labels = [gettext("All"), gettext("Enabled"), gettext("Disabled")];
+    let filter_refs = filter_labels.iter().map(String::as_str).collect::<Vec<_>>();
+    let filter = DropDown::from_strings(&filter_refs);
+    filter.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Filter installed packages by state",
+    ))]);
+    search_controls.append(&search);
+    search_controls.append(&filter);
+    group.append(&search_controls);
 
     let status = Label::builder().wrap(true).xalign(0.0).build();
     group.append(&status);
@@ -91,7 +102,7 @@ pub(crate) fn add_local_packages_section(
         .wrap(true)
         .xalign(0.0)
         .build();
-    search_empty.add_css_class("dim-label");
+    search_empty.add_css_class("dimmed");
     search_empty.set_visible(false);
     group.append(&search_empty);
     content.append(&group);
@@ -103,14 +114,34 @@ pub(crate) fn add_local_packages_section(
         summary: updates_summary,
         eligible: Rc::new(RefCell::new(Vec::new())),
         busy: Rc::new(Cell::new(false)),
+        load_generation: Rc::new(Cell::new(0_u64)),
+        workspace,
         search,
+        filter,
         search_empty,
         search_rows: Rc::new(RefCell::new(Vec::new())),
     };
+    let filter_for_search = updates.filter.clone();
     let search_empty_for_change = updates.search_empty.clone();
     let search_rows_for_change = Rc::clone(&updates.search_rows);
     updates.search.connect_changed(move |entry| {
-        apply_package_search(entry, &search_empty_for_change, &search_rows_for_change);
+        apply_package_search(
+            entry,
+            &filter_for_search,
+            &search_empty_for_change,
+            &search_rows_for_change,
+        );
+    });
+    let search_for_filter = updates.search.clone();
+    let search_empty_for_filter = updates.search_empty.clone();
+    let search_rows_for_filter = Rc::clone(&updates.search_rows);
+    updates.filter.connect_selected_notify(move |filter| {
+        apply_package_search(
+            &search_for_filter,
+            filter,
+            &search_empty_for_filter,
+            &search_rows_for_filter,
+        );
     });
     match manager {
         Ok(manager) => {
@@ -122,7 +153,10 @@ pub(crate) fn add_local_packages_section(
             let import_for_navigation = import.clone();
             let refresh_for_navigation = refresh.clone();
             let updates_for_navigation = updates.clone();
-            let reload_profile = Rc::new(move || {
+            let reload_profile: Rc<dyn Fn()> = Rc::new(move || {
+                if updates_for_navigation.busy.get() {
+                    return;
+                }
                 load_active_profile(
                     &manager_for_navigation,
                     &active_for_navigation,
@@ -138,12 +172,12 @@ pub(crate) fn add_local_packages_section(
             let pending_navigation_refresh = Rc::new(Cell::new(false));
             let reload_for_navigation = Rc::clone(&reload_profile);
             let pending_for_navigation = Rc::clone(&pending_navigation_refresh);
-            let refresh_for_navigation = refresh.clone();
+            let busy_for_navigation = Rc::clone(&updates.busy);
             stack.connect_visible_child_name_notify(move |stack| {
                 if stack.visible_child_name().as_deref() != Some("mods") {
                     return;
                 }
-                if refresh_for_navigation.is_sensitive() {
+                if !busy_for_navigation.get() {
                     reload_for_navigation();
                     return;
                 }
@@ -151,12 +185,10 @@ pub(crate) fn add_local_packages_section(
                     return;
                 }
 
-                // A profile selection can happen while the asynchronous Mods
-                // request is still in flight. Wait for the current request
-                // chain (profile list plus package list) to finish, then read
-                // the active profile again instead of showing its stale result.
+                // Wait for any active mutation to complete, then read the active
+                // profile again so stale state is never shown.
                 let stack = stack.downgrade();
-                let refresh = refresh_for_navigation.downgrade();
+                let busy = Rc::clone(&busy_for_navigation);
                 let pending = Rc::clone(&pending_for_navigation);
                 let reload = Rc::downgrade(&reload_for_navigation);
                 gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
@@ -168,11 +200,7 @@ pub(crate) fn add_local_packages_section(
                         pending.set(false);
                         return gtk::glib::ControlFlow::Break;
                     }
-                    let Some(refresh) = refresh.upgrade() else {
-                        pending.set(false);
-                        return gtk::glib::ControlFlow::Break;
-                    };
-                    if !refresh.is_sensitive() {
+                    if busy.get() {
                         return gtk::glib::ControlFlow::Continue;
                     }
                     pending.set(false);
@@ -266,6 +294,7 @@ pub(crate) fn add_local_packages_section(
                 true
             });
             group.add_controller(drop);
+            reload_profile
         }
         Err(error) => {
             *active_profile.borrow_mut() = None;
@@ -278,6 +307,7 @@ pub(crate) fn add_local_packages_section(
             updates
                 .summary
                 .set_text(&gettext("Update information is unavailable."));
+            Rc::new(|| {})
         }
     }
 }

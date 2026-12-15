@@ -46,6 +46,8 @@ pub(super) fn add_library_page(
     stack: &ViewStack,
     manager: Result<ManagerClient, String>,
     window: &ApplicationWindow,
+    workspace: crate::WorkspaceContext,
+    on_open_mods: crate::OpenModsAction,
 ) {
     let content = GtkBox::new(Orientation::Vertical, 16);
     content.set_margin_top(28);
@@ -78,7 +80,7 @@ pub(super) fn add_library_page(
         .wrap(true)
         .xalign(0.0)
         .build();
-    status.add_css_class("dim-label");
+    status.add_css_class("dimmed");
     content.append(&status);
 
     let prompt = gettext("Search games or folders");
@@ -97,6 +99,8 @@ pub(super) fn add_library_page(
         search: search.downgrade(),
         empty,
         cards: RefCell::default(),
+        workspace,
+        on_open_mods,
     });
     let weak = Rc::downgrade(&rows);
     search.connect_changed(move |_| {
@@ -261,20 +265,22 @@ pub(super) fn add_library_page(
                     move |result| match result {
                         Ok(installation) if parse_single_installation(&installation).is_ok() => {
                             button.set_sensitive(true);
+                            let fallback = gettext("game");
                             let name = installation
                                 .get("display_name")
                                 .and_then(Value::as_str)
-                                .unwrap_or("game");
-                            status_for_render.set_text(&format_message(
+                                .unwrap_or(&fallback);
+                            let message = format_message(
                                 gettext("Added {detail} to the Waypoint library. Game files were not modified."),
                                 name,
-                            ));
+                            );
+                            status_for_render.set_text(&message);
                             refresh_installations(
                                 &manager_for_render,
                                 &rows_for_render,
                                 &status_for_render,
                                 &refresh_for_render,
-                                None,
+                                Some(message),
                             );
                         }
                         Ok(_) => {
@@ -400,9 +406,18 @@ struct LibraryRows {
     search: gtk::glib::WeakRef<gtk::Entry>,
     empty: Label,
     cards: RefCell<Vec<(GtkBox, String)>>,
+    workspace: crate::WorkspaceContext,
+    on_open_mods: crate::OpenModsAction,
 }
 
 impl LibraryRows {
+    fn open_mods(&self) {
+        self.on_open_mods.trigger();
+        if let Some(stack) = self.stack.upgrade() {
+            stack.set_visible_child_name("mods");
+        }
+    }
+
     fn filter(&self) {
         let Some(search) = self.search.upgrade() else {
             return;

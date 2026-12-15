@@ -62,7 +62,7 @@ pub(super) fn ask_profile_name(
 }
 
 pub(super) fn confirm_action(
-    parent: &ApplicationWindow,
+    parent: &impl IsA<gtk::Window>,
     title: &str,
     detail: &str,
     action: &str,
@@ -72,7 +72,7 @@ pub(super) fn confirm_action(
 }
 
 pub(super) fn confirm_action_with_cancel(
-    parent: &ApplicationWindow,
+    parent: &impl IsA<gtk::Window>,
     title: &str,
     detail: &str,
     action: &str,
@@ -105,11 +105,11 @@ pub(super) fn build_alert_dialog(
 }
 
 pub(super) fn choose_alert(
-    parent: &ApplicationWindow,
+    parent: &impl IsA<gtk::Window>,
     dialog: AlertDialog,
     completed: impl FnOnce(Option<i32>) + 'static,
 ) {
-    let parent = parent.clone();
+    let parent = parent.upcast_ref::<gtk::Window>().clone();
     gtk::glib::MainContext::default().spawn_local(async move {
         let response = dialog.choose_future(Some(&parent)).await.ok();
         completed(response);

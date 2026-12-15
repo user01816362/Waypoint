@@ -51,7 +51,7 @@ pub(crate) fn render_staged_update(
         || tag != expected_tag.unwrap_or_default()
         || size_bytes != expected_size.unwrap_or_default()
         || sha256 != expected_sha256.unwrap_or_default()
-        || platform_target != "linux-x86_64"
+        || platform_target != current_update_platform_target()
         || signature != "unsigned"
     {
         status.set_text(&gettext(
@@ -66,6 +66,8 @@ pub(crate) fn render_staged_update(
         return;
     }
 
+    let integrity_label = gettext("SHA-256 verified");
+    let signature_label = gettext("Unsigned");
     let staged_details = interpolate(
         gettext(
             "Staged package: {path}\nRelease tag: {tag}\nPlatform target: {platform_target}\nPackage size: {size}\nVerified SHA-256: {sha256}\nIntegrity: {integrity}\nPublisher signature: {signature}\n\nWaypoint has not installed this update. Close Waypoint, then open the staged package manually.",
@@ -76,8 +78,8 @@ pub(crate) fn render_staged_update(
             ("platform_target", platform_target),
             ("size", &size),
             ("sha256", sha256),
-            ("integrity", integrity),
-            ("signature", signature),
+            ("integrity", &integrity_label),
+            ("signature", &signature_label),
         ],
     );
     let update_summary = current_update

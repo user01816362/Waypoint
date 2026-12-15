@@ -1,5 +1,9 @@
 use super::*;
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "GTK callbacks pass individual widget handles and operation state"
+)]
 pub(crate) fn show_profile_history(
     parent: &ApplicationWindow,
     manager: &ManagerClient,
@@ -8,6 +12,7 @@ pub(crate) fn show_profile_history(
     profile_name: &str,
     current_revision: u64,
     status: &Label,
+    workspace: &WorkspaceContext,
 ) {
     let manager = manager.clone();
     let parent = parent.clone();
@@ -17,6 +22,7 @@ pub(crate) fn show_profile_history(
     let status = status.clone();
     let status_for_render = status.clone();
     let manager_for_render = manager.clone();
+    let workspace = workspace.clone();
     library::submit_command(
         &manager,
         json!({"type": "list-profile-history", "profile_id": profile_id}),
@@ -31,6 +37,7 @@ pub(crate) fn show_profile_history(
                 &profile_name,
                 current_revision,
                 &status_for_render,
+                &workspace,
                 history,
             ),
             Err(error) => status_for_render.set_text(&error),
@@ -50,6 +57,7 @@ fn render_profile_history(
     profile_name: &str,
     current_revision: u64,
     status: &Label,
+    workspace: &WorkspaceContext,
     history: Value,
 ) {
     let title = interpolate(gettext("{name} history"), &[("name", profile_name)]);
@@ -99,6 +107,7 @@ fn render_profile_history(
             let profile_id = profile_id.to_owned();
             let window_for_restore = window.clone();
             let parent_for_restore = parent.clone();
+            let workspace_for_restore = workspace.clone();
             let list = list.clone();
             let restore_button = restore.clone();
             restore.connect_clicked(move |_| {
@@ -108,10 +117,10 @@ fn render_profile_history(
                 let history_window = window_for_restore.clone();
                 let list = list.clone();
                 let restore_button = restore_button.clone();
-                let confirm_parent = parent_for_restore.clone();
                 let parent_for_completion = parent_for_restore.clone();
+                let workspace_for_completion = workspace_for_restore.clone();
                 confirm_action(
-                    &confirm_parent,
+                    &history_window,
                     &gettext("Restore this revision?"),
                     &gettext("Waypoint saves the restored state as a new revision."),
                     &gettext("Restore"),
@@ -125,6 +134,7 @@ fn render_profile_history(
                         let manager_for_completion = manager.clone();
                         let manager_for_request = manager.clone();
                         let parent_for_refresh = parent_for_completion.clone();
+                        let workspace_for_refresh = workspace_for_completion.clone();
                         library::submit_command(
                             &manager_for_request,
                             json!({
@@ -138,7 +148,8 @@ fn render_profile_history(
                             gettext("Restoring profile revision…"),
                             move |result| match result {
                                 Ok(_) => {
-                                    status_for_completion.set_text(&gettext("Profile restored."));
+                                    let message = gettext("Profile restored.");
+                                    status_for_completion.set_text(&message);
                                     window_for_completion.close();
                                     set_profiles_page_busy(&list_for_completion, false);
                                     refresh_profiles(
@@ -146,6 +157,8 @@ fn render_profile_history(
                                         &list_for_completion,
                                         &status_for_completion,
                                         &parent_for_refresh,
+                                        &workspace_for_refresh,
+                                        Some(message),
                                     );
                                 }
                                 Err(error) => {

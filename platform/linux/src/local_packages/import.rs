@@ -21,7 +21,6 @@ pub(super) fn choose_local_package(
         .title(gettext("Choose a local mod"))
         .build();
     let manager = manager.clone();
-    let profile = profile.clone();
     let active_profile = active_profile.clone();
     let profile_label = profile_label.clone();
     let rows = rows.clone();
@@ -63,6 +62,9 @@ pub(super) fn choose_local_package(
             move |response| match response {
                 Ok(review) => {
                     if !local_package_review_is_valid(&review) {
+                        if let Some(review_id) = review.get("review_id").and_then(Value::as_str) {
+                            discard_local_package_review(&manager, review_id);
+                        }
                         status.set_text(&gettext("Manager returned an invalid package review."));
                         return;
                     }
@@ -184,11 +186,12 @@ fn show_package_review(
         .build();
     layout.append(&summary);
     let mut entry_text = String::new();
+    let invalid_path = gettext("Invalid path");
     for entry in entries.iter().take(200) {
         let relative = entry
             .get("relative_path")
             .and_then(Value::as_str)
-            .unwrap_or("invalid path");
+            .unwrap_or(&invalid_path);
         let is_directory = entry
             .get("is_directory")
             .and_then(Value::as_bool)
@@ -200,7 +203,10 @@ fn show_package_review(
         entry_text.push_str(if is_directory { "▸ " } else { "  " });
         entry_text.push_str(relative);
         if !is_directory {
-            entry_text.push_str(&format!(" · {bytes} bytes"));
+            entry_text.push_str(&interpolate(
+                gettext(" · {bytes} bytes"),
+                &[("bytes", &bytes.to_string())],
+            ));
         }
         entry_text.push('\n');
     }
@@ -269,20 +275,24 @@ fn show_package_review(
     let cancel = Button::with_label(&gettext("Cancel"));
     let add = Button::with_label(&gettext("Import disabled package"));
     add.add_css_class("suggested-action");
-    add.set_sensitive(false);
+    add.set_sensitive(!id.text().trim().is_empty() && !version.text().trim().is_empty());
     buttons.append(&cancel);
     buttons.append(&add);
     layout.append(&buttons);
     window.set_child(Some(&layout));
 
+    let imported = Rc::new(Cell::new(false));
     let cancel_manager = manager.clone();
     let cancel_review_id = review
         .get("review_id")
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
+    let imported_for_close = Rc::clone(&imported);
     window.connect_close_request(move |_| {
-        discard_local_package_review(&cancel_manager, &cancel_review_id);
+        if !imported_for_close.get() {
+            discard_local_package_review(&cancel_manager, &cancel_review_id);
+        }
         gtk::glib::Propagation::Proceed
     });
 
@@ -321,7 +331,7 @@ fn show_package_review(
     let import_button = import_button.clone();
     let refresh = refresh.clone();
     let updates = updates.clone();
-    let parent_for_confirmation = parent.clone();
+    let imported_for_add = Rc::clone(&imported);
     add.connect_clicked(move |button| {
         let package_id = id_value.text().trim().to_owned();
         let package_version = version_value.text().trim().to_owned();
@@ -346,9 +356,10 @@ fn show_package_review(
         let import_for_confirm = import_button.clone();
         let refresh_for_confirm = refresh.clone();
         let updates_for_confirm = updates.clone();
+        let imported_for_confirm = Rc::clone(&imported_for_add);
         let add_for_confirm = button.clone();
         let add_for_cancel = button.clone();
-        confirm_action_with_cancel(&parent_for_confirmation, &gettext("Confirm local package import"), &details, &gettext("Import package"), move || {
+        confirm_action_with_cancel(&window_for_add, &gettext("Confirm local package import"), &details, &gettext("Import package"), move || {
             let command = json!({"type":"import-local-package","review_id":review_for_confirm,"profile_id":profile_for_confirm.id,"expected_revision":profile_for_confirm.revision,"package_id":package_for_confirm,"version":version_for_confirm,"confirmed":true});
             run_request(
                 manager_for_confirm,
@@ -367,6 +378,7 @@ fn show_package_review(
                             && result.get("cleanup_pending").and_then(Value::as_bool).is_some()
                             && result.get("source_sha256").and_then(Value::as_str).is_some_and(|actual| actual.eq_ignore_ascii_case(&expected_for_confirm)) =>
                     {
+                        imported_for_confirm.set(true);
                         window_for_confirm.close();
                         let message = if result.get("cleanup_pending").and_then(Value::as_bool) == Some(true) {
                             gettext("Package stored in the profile as disabled. Temporary cleanup is pending; no game files were changed.")

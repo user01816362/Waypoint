@@ -5,6 +5,7 @@ pub(crate) fn show_import_review(
     manager: &ManagerClient,
     list: &GtkBox,
     status: &Label,
+    workspace: &WorkspaceContext,
     archive: String,
 ) {
     let manager = manager.clone();
@@ -13,6 +14,7 @@ pub(crate) fn show_import_review(
     let status = status.clone();
     let status_for_render = status.clone();
     let manager_for_render = manager.clone();
+    let workspace = workspace.clone();
     let archive_for_render = archive.clone();
     library::submit_command(
         &manager,
@@ -28,6 +30,7 @@ pub(crate) fn show_import_review(
                 &manager_for_render,
                 &list,
                 &status_for_render,
+                &workspace,
                 json!({"type":"commit-profile-import","archive_json":archive_for_render}),
                 preview,
             ),
@@ -44,6 +47,7 @@ pub(crate) fn render_import_review(
     manager: &ManagerClient,
     list: &GtkBox,
     status: &Label,
+    workspace: &WorkspaceContext,
     archive: Value,
     preview: Value,
 ) {
@@ -219,6 +223,7 @@ pub(crate) fn render_import_review(
     let list_for_import = list.clone();
     let status_for_import = status.clone();
     let parent_for_import = parent.clone();
+    let workspace_for_import = workspace.clone();
     let window_for_import = window.clone();
     let actions_for_import = actions.clone();
     let result_status_for_import = result_status.clone();
@@ -239,6 +244,7 @@ pub(crate) fn render_import_review(
             &manager_for_import,
             &list_for_import,
             &status_for_import,
+            &workspace_for_import,
             &window_for_import,
             &actions_for_import,
             &result_status_for_import,
@@ -252,6 +258,7 @@ pub(crate) fn render_import_review(
         let list_for_replace = list.clone();
         let status_for_replace = status.clone();
         let parent_for_replace = parent.clone();
+        let workspace_for_replace = workspace.clone();
         let actions_for_replace = actions.clone();
         let result_status_for_replace = result_status.clone();
         let archive_for_replace = archive.clone();
@@ -263,8 +270,8 @@ pub(crate) fn render_import_review(
             let list = list_for_replace.clone();
             let status = status_for_replace.clone();
             let archive = archive_for_replace.clone();
-            let confirm_parent = parent_for_replace.clone();
             let commit_parent = parent_for_replace.clone();
+            let workspace = workspace_for_replace.clone();
             let window = window_for_replace.clone();
             let actions = actions_for_replace.clone();
             let result_status = result_status_for_replace.clone();
@@ -275,7 +282,7 @@ pub(crate) fn render_import_review(
             );
             let target_for_replace = target_for_replace.clone();
             confirm_action_with_cancel(
-                &confirm_parent,
+                &window,
                 &interpolate(gettext("Replace {name}?"), &[("name", &profile_name)]),
                 &confirmation,
                 &gettext("Replace existing"),
@@ -285,6 +292,7 @@ pub(crate) fn render_import_review(
                         &manager,
                         &list,
                         &status,
+                        &workspace,
                         &window,
                         &actions,
                         &result_status,
@@ -337,6 +345,7 @@ fn commit_profile_import(
     manager: &ManagerClient,
     list: &GtkBox,
     status: &Label,
+    workspace: &WorkspaceContext,
     review_window: &gtk::Window,
     actions: &adw::WrapBox,
     result_status: &Label,
@@ -353,6 +362,7 @@ fn commit_profile_import(
     let list = list.clone();
     let status = status.clone();
     let status_for_completion = status.clone();
+    let workspace = workspace.clone();
     let review_window = review_window.clone();
     let result_status = result_status.clone();
     archive["resolution"] = resolution;
@@ -364,7 +374,8 @@ fn commit_profile_import(
         gettext("Importing profile…"),
         move |result| match result {
             Ok(_) => {
-                status_for_completion.set_text(&gettext("Profile import completed."));
+                let message = gettext("Profile import completed.");
+                status_for_completion.set_text(&message);
                 review_window.close();
                 set_profiles_page_busy(&list, false);
                 refresh_profiles(
@@ -372,6 +383,8 @@ fn commit_profile_import(
                     &list,
                     &status_for_completion,
                     &parent,
+                    &workspace,
+                    Some(message),
                 );
             }
             Err(error) => {

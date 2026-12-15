@@ -15,6 +15,8 @@ pub(super) fn load_active_profile(
     updates: &UpdateControls,
     status_after_refresh: Option<String>,
 ) {
+    let generation = updates.load_generation.get().wrapping_add(1);
+    updates.load_generation.set(generation);
     clear_rows(rows);
     *active_profile.borrow_mut() = None;
     import.set_sensitive(false);
@@ -29,18 +31,22 @@ pub(super) fn load_active_profile(
     let refresh = refresh.clone();
     let updates = updates.clone();
     let manager = manager.clone();
-    let status_after_refresh = status_after_refresh.clone();
     run_request(
         manager.clone(),
         json!({"type":"open-mods"}),
-        Some(refresh.clone()),
+        None,
         status.clone(),
         gettext("Loading profiles…"),
         move |response| {
+            if updates.load_generation.get() != generation {
+                return;
+            }
             let profiles = match response {
                 Ok(ref value) => match value.as_array() {
                     Some(profiles) => profiles,
                     None => {
+                        refresh.set_sensitive(true);
+                        updates.workspace.set_profile(None);
                         profile_label
                             .set_text(&gettext("Manager returned an invalid profile list."));
                         status.set_text(&gettext("Refresh packages to try again."));
@@ -51,6 +57,8 @@ pub(super) fn load_active_profile(
                     }
                 },
                 Err(error) => {
+                    refresh.set_sensitive(true);
+                    updates.workspace.set_profile(None);
                     profile_label.set_text(&interpolate(
                         gettext("Could not read profiles: {detail}"),
                         &[("detail", &error)],
@@ -76,6 +84,8 @@ pub(super) fn load_active_profile(
                 })
             });
             let Some(profile) = active else {
+                refresh.set_sensitive(true);
+                updates.workspace.set_profile(None);
                 profile_label.set_text(&gettext(
                     "No active profile. Create and select a profile to manage local packages.",
                 ));
@@ -99,6 +109,7 @@ pub(super) fn load_active_profile(
                 &refresh,
                 &updates,
                 status_after_refresh,
+                generation,
             );
         },
     );
@@ -119,6 +130,7 @@ fn load_profile_mods(
     refresh: &Button,
     updates: &UpdateControls,
     status_after_refresh: Option<String>,
+    expected_generation: u64,
 ) {
     clear_rows(rows);
     import.set_sensitive(false);
@@ -129,14 +141,17 @@ fn load_profile_mods(
     let import = import.clone();
     let refresh = refresh.clone();
     let updates = updates.clone();
-    let status_after_refresh = status_after_refresh.clone();
     run_request(
         manager.clone(),
         json!({"type":"list-profile-mods","profile_id":profile.id.clone()}),
-        Some(refresh.clone()),
+        None,
         status.clone(),
         gettext("Loading profile packages…"),
         move |response| {
+            if updates.load_generation.get() != expected_generation {
+                return;
+            }
+            refresh.set_sensitive(true);
             let value = match response {
                 Ok(value) => value,
                 Err(error) => {
@@ -182,18 +197,22 @@ fn load_profile_mods(
                 ..profile
             };
             *active_profile.borrow_mut() = Some(current.clone());
+            updates.workspace.set_profile(Some(current.name.clone()));
             profile_label.set_text(&interpolate(
                 gettext("Active profile: {name} · revision {revision}"),
                 &[("name", &current.name), ("revision", &revision.to_string())],
             ));
+            clear_rows(&rows);
+            updates.search_rows.borrow_mut().clear();
             if mods.is_empty() {
                 let empty = Label::builder()
                     .label(gettext("No packages are in this profile yet."))
                     .xalign(0.0)
                     .build();
-                empty.add_css_class("dim-label");
+                empty.add_css_class("dimmed");
                 rows.append(&empty);
                 updates.set_candidates(Vec::new());
+                updates.search_empty.set_visible(false);
             } else {
                 let Some(stack) = updates.stack.upgrade() else {
                     return;

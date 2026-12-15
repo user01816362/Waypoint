@@ -1,6 +1,11 @@
 use super::*;
 
-pub(crate) fn refresh_recent_activity(manager: &ManagerClient, rows: &GtkBox, status: &Label) {
+pub(crate) fn refresh_recent_activity(
+    manager: &ManagerClient,
+    rows: &GtkBox,
+    status: &Label,
+    completion_status: Option<String>,
+) {
     while let Some(child) = rows.first_child() {
         rows.remove(&child);
     }
@@ -14,7 +19,9 @@ pub(crate) fn refresh_recent_activity(manager: &ManagerClient, rows: &GtkBox, st
         &status,
         gettext("Loading recent activity…"),
         move |result| match result {
-            Ok(events) => render_recent_activity(&rows, &status_for_render, events),
+            Ok(events) => {
+                render_recent_activity(&rows, &status_for_render, events, completion_status)
+            }
             Err(error) => status_for_render.set_text(&interpolate(
                 gettext("Could not load activity: {detail}"),
                 &[("detail", &error)],
@@ -23,11 +30,16 @@ pub(crate) fn refresh_recent_activity(manager: &ManagerClient, rows: &GtkBox, st
     );
 }
 
-pub(crate) fn render_recent_activity(rows: &GtkBox, status: &Label, events: Value) {
+fn render_recent_activity(
+    rows: &GtkBox,
+    status: &Label,
+    events: Value,
+    completion_status: Option<String>,
+) {
     while let Some(child) = rows.first_child() {
         rows.remove(&child);
     }
-    status.set_text("");
+    status.set_text(completion_status.as_deref().unwrap_or(""));
     let Some(events) = events.as_array() else {
         status.set_text(&gettext("The manager returned an invalid activity list."));
         return;
@@ -65,10 +77,9 @@ pub(crate) fn render_recent_activity(rows: &GtkBox, status: &Label, events: Valu
 
         let row = GtkBox::new(Orientation::Vertical, 4);
         row.add_css_class("card");
+        row.add_css_class("waypoint-card");
         row.set_margin_top(4);
         row.set_margin_bottom(4);
-        row.set_margin_start(6);
-        row.set_margin_end(6);
         row.append(
             &Label::builder()
                 .label(format!("{timestamp} · {}", activity_title(code)))
@@ -97,27 +108,28 @@ pub(crate) fn format_activity_timestamp(timestamp_unix_millis: u64) -> String {
 }
 
 fn activity_title(code: &str) -> String {
-    let key = match code {
-        "profile_created" => "Profile created",
-        "profile_selected" => "Active profile changed",
-        "profile_cloned" => "Profile duplicated",
-        "profile_renamed" => "Profile renamed",
-        "profile_deleted" => "Profile deleted",
-        "profile_restored" => "Profile restored",
-        "profile_exported" => "Profile exported",
-        "profile_imported" => "Profile imported",
-        "settings_saved" => "Settings saved",
-        "setup_resumed" => "Setup opened or resumed",
-        "setup_advanced" => "Setup step completed",
-        "setup_skipped" => "Setup skipped for now",
-        "setup_reset" => "Setup reset",
-        "setup_installation_selected" => "Setup installation selection changed",
-        "setup_profile_selected" => "Setup profile selected",
-        "setup_reviewed" => "Setup changes reviewed",
-        "manager_request_failed" => "Manager operation failed",
-        _ => "Manager operation",
-    };
-    gettext(key)
+    match code {
+        "profile_created" => gettext("Profile created"),
+        "profile_selected" => gettext("Active profile changed"),
+        "profile_cloned" => gettext("Profile duplicated"),
+        "profile_renamed" => gettext("Profile renamed"),
+        "profile_deleted" => gettext("Profile deleted"),
+        "profile_restored" => gettext("Profile restored"),
+        "profile_exported" => gettext("Profile exported"),
+        "profile_imported" => gettext("Profile imported"),
+        "settings_saved" => gettext("Settings saved"),
+        "setup_resumed" => gettext("Setup opened or resumed"),
+        "setup_advanced" => gettext("Setup step completed"),
+        "setup_skipped" => gettext("Setup skipped for now"),
+        "setup_reset" => gettext("Setup reset"),
+        "setup_installation_selected" => gettext("Setup installation selection changed"),
+        "setup_profile_selected" => gettext("Setup profile selected"),
+        "setup_reviewed" => gettext("Setup changes reviewed"),
+        "package_staging_discarded" => gettext("Incomplete package staging discarded"),
+        "package_uninstall_restored" => gettext("Interrupted package removal restored"),
+        "manager_request_failed" => gettext("Manager operation failed"),
+        _ => gettext("Manager operation"),
+    }
 }
 
 fn activity_component_label(component: &str) -> String {

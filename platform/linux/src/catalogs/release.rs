@@ -15,6 +15,7 @@ pub(super) fn append_catalog_release_action(
     release: &Value,
     generation_state: Rc<Cell<u64>>,
     expected_generation: u64,
+    on_installed_changed: Rc<dyn Fn()>,
 ) -> bool {
     let Some(version) = release.get("version").and_then(Value::as_str) else {
         return false;
@@ -25,7 +26,8 @@ pub(super) fn append_catalog_release_action(
         .and_then(|artifacts| {
             artifacts.iter().find(|artifact| {
                 artifact.get("operating_system").and_then(Value::as_str) == Some("linux")
-                    && artifact.get("architecture").and_then(Value::as_str) == Some("x86-64")
+                    && artifact.get("architecture").and_then(Value::as_str)
+                        == Some(crate::current_platform_arch())
             })
         })
     else {
@@ -81,6 +83,7 @@ pub(super) fn append_catalog_release_action(
         let download_button = button.clone();
         let generation_for_profile_request = Rc::clone(&generation_state);
         let generation_for_profile_result = Rc::clone(&generation_state);
+        let on_installed_changed = Rc::clone(&on_installed_changed);
         start_catalog_request_if_current(
             manager.clone(),
             json!({"type":"list-profiles"}),
@@ -173,7 +176,12 @@ pub(super) fn append_catalog_release_action(
                         let packages_summary = plan_packages.iter().map(|package| {
                             let id = package.get("package_id").and_then(Value::as_str).unwrap_or("");
                             let version = package.get("version").and_then(Value::as_str).unwrap_or("");
-                            let action = package.get("action").and_then(Value::as_str).unwrap_or("");
+                            let action = match package.get("action").and_then(Value::as_str).unwrap_or("") {
+                                "add" => gettext("Add"),
+                                "update" => gettext("Update"),
+                                "keep" => gettext("Keep"),
+                                _ => gettext("Unknown action"),
+                            };
                             let previous = package.get("previous_version").and_then(Value::as_str).unwrap_or("");
                             let dependencies = package.get("dependencies").and_then(Value::as_array)
                                 .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
@@ -189,7 +197,7 @@ pub(super) fn append_catalog_release_action(
                                 &[
                                     ("package", id),
                                     ("version", version),
-                                    ("action", action),
+                                    ("action", &action),
                                     ("previous", if previous.is_empty() { "—" } else { previous }),
                                     ("enabled", &if package.get("enabled").and_then(Value::as_bool) == Some(true) { gettext("Yes") } else { gettext("No") }),
                                     ("dependencies", &dependencies),
@@ -224,6 +232,7 @@ pub(super) fn append_catalog_release_action(
                         let parent_for_confirmation = parent.clone();
                         let expected_plan_sha256 = plan_sha256.to_owned();
                         let generation_for_confirmation = Rc::clone(&generation_for_preview_result);
+                        let on_installed_changed = Rc::clone(&on_installed_changed);
                         confirm_action(
                             &parent_for_confirmation,
                             &gettext("Review catalog package download"),
@@ -236,6 +245,7 @@ pub(super) fn append_catalog_release_action(
                                 let manager_for_refresh = manager_for_download.clone();
                                 let status_for_refresh = status_for_download.clone();
                                 let profile_for_refresh = profile_id.clone();
+                                let on_installed_changed = Rc::clone(&on_installed_changed);
                                 start_catalog_request(
                                     manager_for_download,
                                     json!({
@@ -290,6 +300,7 @@ pub(super) fn append_catalog_release_action(
                                             status_for_refresh.set_text(&gettext("Packages were staged, but the refreshed profile response was invalid."));
                                             return;
                                         }
+                                        on_installed_changed();
                                         status_for_refresh.set_text(&interpolate(
                                             gettext("Verified {packages} package entries ({downloaded} downloaded, {reused} reused) in profile revision {revision}. No game files were changed."),
                                             &[

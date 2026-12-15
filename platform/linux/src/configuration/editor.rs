@@ -97,12 +97,19 @@ pub(super) fn open_editor(
         let parent = window.downgrade();
         let status = status.clone();
         let busy = saving.clone();
-        move |_| {
+        move |button| {
             if busy.get() {
                 return;
             }
             if let Some(parent) = parent.upgrade() {
-                edit_fields(&parent, &manager, &buffer, &status);
+                edit_fields(
+                    &parent,
+                    &manager,
+                    &buffer,
+                    &status,
+                    button,
+                    Rc::clone(&busy),
+                );
             }
         }
     });
@@ -380,7 +387,6 @@ pub(super) fn open_editor(
     });
 
     reset.connect_clicked({
-        let parent = parent.downgrade();
         let manager = manager.clone();
         let profile_id = profile_id.clone();
         let package_id = package_id.clone();
@@ -424,7 +430,9 @@ pub(super) fn open_editor(
                     ("clear", gettext("Clear override")),
                 ],
             );
-            let Some(parent_window) = parent.upgrade() else { return };
+            let Some(editor_window) = window.upgrade() else {
+                return;
+            };
             let manager = manager.clone();
             let profile_id = profile_id.clone();
             let package_id = package_id.clone();
@@ -437,7 +445,7 @@ pub(super) fn open_editor(
             let window = window.clone();
             let on_saved = Rc::clone(&on_saved);
             gtk::glib::MainContext::default().spawn_local(async move {
-                if dialog.choose_future(Some(&parent_window)).await.ok() != Some(1) {
+                if dialog.choose_future(Some(&editor_window)).await.ok() != Some(1) {
                     return;
                 }
                 saving.set(true);

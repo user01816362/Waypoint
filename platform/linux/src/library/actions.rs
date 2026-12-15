@@ -58,15 +58,16 @@ pub(super) fn confirm_remove_installation(
                         && response.get("removed").and_then(Value::as_bool) == Some(true)
                         && response.get("game_files_modified").and_then(Value::as_bool) == Some(false) =>
                 {
-                    status_for_result.set_text(&gettext(
+                    let message = gettext(
                         "The installation was removed from the library. Game files were not modified.",
-                    ));
+                    );
+                    status_for_result.set_text(&message);
                     refresh_installations(
                         &manager_for_render,
                         &rows_for_render,
                         &status_for_result,
                         &button_for_render,
-                        None,
+                        Some(message),
                     );
                 }
                 Ok(_) => status_for_result.set_text(&gettext(
