@@ -63,7 +63,7 @@ struct ProfileModsPanel: View {
     }
 
     private var hasEnabledMods: Bool {
-        model.profileMods.contains(\.enabled)
+        model.profileMods.contains(where: \.enabled)
     }
 
     var body: some View {
@@ -761,6 +761,6 @@ private struct ProfileModDetailsPopover: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }
-        .frame(width: 400, maxHeight: 420)
+        .frame(minWidth: 400, maxWidth: 400, maxHeight: 420)
     }
 }
