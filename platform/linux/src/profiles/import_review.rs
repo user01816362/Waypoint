@@ -273,6 +273,7 @@ pub(crate) fn render_import_review(
             let commit_parent = parent_for_replace.clone();
             let workspace = workspace_for_replace.clone();
             let window = window_for_replace.clone();
+            let window_for_confirm = window.clone();
             let actions = actions_for_replace.clone();
             let result_status = result_status_for_replace.clone();
             let revision_text = revision.to_string();
@@ -293,7 +294,7 @@ pub(crate) fn render_import_review(
                         &list,
                         &status,
                         &workspace,
-                        &window,
+                        &window_for_confirm,
                         &actions,
                         &result_status,
                         archive,

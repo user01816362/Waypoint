@@ -115,6 +115,7 @@ fn render_profile_history(
                 let status = status.clone();
                 let id = profile_id.clone();
                 let history_window = window_for_restore.clone();
+                let history_window_for_confirm = history_window.clone();
                 let list = list.clone();
                 let restore_button = restore_button.clone();
                 let parent_for_completion = parent_for_restore.clone();
@@ -128,7 +129,7 @@ fn render_profile_history(
                         restore_button.set_sensitive(false);
                         set_profiles_page_busy(&list, true);
                         let button_for_completion = restore_button.clone();
-                        let window_for_completion = history_window.clone();
+                        let window_for_completion = history_window_for_confirm.clone();
                         let list_for_completion = list.clone();
                         let status_for_completion = status.clone();
                         let manager_for_completion = manager.clone();
