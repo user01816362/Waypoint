@@ -14,6 +14,7 @@ use profiles::refresh_workspace;
 
 use std::{
     cell::{Cell, RefCell},
+    cmp::Ordering,
     collections::BTreeMap,
     rc::Rc,
 };
@@ -30,34 +31,72 @@ use waypoint_desktop_ffi::ManagerClient;
 use crate::{
     WorkspaceContext,
     async_bridge::{request_async, spawn_blocking_ui},
-    dialogs::{confirm_action, confirm_discard_unsaved, open_local_folder},
+    dialogs::{confirm_action, confirm_discard_unsaved, confirm_unsaved_changes, open_local_folder},
 };
 
 const MAX_CONFIGURATION_BYTES: usize = 1024 * 1024;
 
+pub(crate) type SaveCompletion = Box<dyn FnOnce(bool)>;
+pub(crate) type DirtySaveCallback = Rc<dyn Fn(SaveCompletion)>;
+type DirtySaveSlot = Rc<RefCell<Option<DirtySaveCallback>>>;
+pub(crate) type OpenPackageCallback = Rc<dyn Fn(String)>;
+pub(crate) type ReloadConfigCallback = Rc<dyn Fn()>;
+pub(crate) type ConfigPageCallbacks = (OpenPackageCallback, ReloadConfigCallback);
+
 #[derive(Clone, Default)]
-pub(crate) struct ConfigDirtyState(Rc<Cell<bool>>);
+pub(crate) struct ConfigDirtyState {
+    dirty: Rc<Cell<bool>>,
+    prompt_open: Rc<Cell<bool>>,
+    save_handler: DirtySaveSlot,
+}
 
 impl ConfigDirtyState {
     pub(crate) fn is_dirty(&self) -> bool {
-        self.0.get()
+        self.dirty.get()
     }
 
     pub(crate) fn set_dirty(&self, dirty: bool) {
-        self.0.set(dirty);
+        self.dirty.set(dirty);
     }
 
     pub(crate) fn clear(&self) {
-        self.0.set(false);
+        self.dirty.set(false);
+    }
+
+    pub(crate) fn is_prompt_open(&self) -> bool {
+        self.prompt_open.get()
+    }
+
+    pub(crate) fn set_prompt_open(&self, open: bool) {
+        self.prompt_open.set(open);
+    }
+
+    pub(crate) fn set_save_handler(&self, handler: DirtySaveCallback) {
+        *self.save_handler.borrow_mut() = Some(handler);
+    }
+
+    pub(crate) fn clear_save_handler(&self) {
+        *self.save_handler.borrow_mut() = None;
+    }
+
+    pub(crate) fn save_handler(&self) -> Option<DirtySaveCallback> {
+        self.save_handler.borrow().clone()
     }
 }
 
-#[derive(Clone)]
 struct ConfigPackageSummary {
     package_id: String,
     version: String,
     has_override: bool,
     config_json: String,
+}
+
+type SharedConfigPackage = Rc<RefCell<ConfigPackageSummary>>;
+
+struct PackageRowButton {
+    package_id: String,
+    button: Button,
+    subtitle: Label,
 }
 
 #[derive(Clone)]
@@ -75,13 +114,44 @@ struct ConfigWorkspace {
     profile_label: Label,
     status: Label,
     package_rows: GtkBox,
-    package_buttons: Rc<RefCell<Vec<(String, Button)>>>,
+    package_buttons: Rc<RefCell<Vec<PackageRowButton>>>,
     editor_host: GtkBox,
 }
 
 impl ConfigWorkspace {
     fn set_status(&self, message: &str) {
         self.status.set_text(message);
+    }
+
+    fn next_editor_generation(&self) -> u64 {
+        let next = self.editor_generation.get().wrapping_add(1);
+        self.editor_generation.set(next);
+        next
+    }
+
+    fn update_package_summary(
+        &self,
+        pkg: &SharedConfigPackage,
+        config_json: String,
+        has_override: bool,
+    ) {
+        let (package_id, version) = {
+            let mut summary = pkg.borrow_mut();
+            summary.config_json = config_json;
+            summary.has_override = has_override;
+            (summary.package_id.clone(), summary.version.clone())
+        };
+        let sub_text = if has_override {
+            format!("{version} · {}", gettext("Modified"))
+        } else {
+            version
+        };
+        for row in self.package_buttons.borrow().iter() {
+            if row.package_id == package_id {
+                row.subtitle.set_text(&sub_text);
+                break;
+            }
+        }
     }
 }
 
@@ -93,7 +163,7 @@ pub(crate) fn add_configuration_page(
     navigation_enabled: Rc<Cell<bool>>,
     dirty: ConfigDirtyState,
     narrow_layout: &Breakpoint,
-) -> (Rc<dyn Fn(String)>, Rc<dyn Fn()>) {
+) -> ConfigPageCallbacks {
     let content = GtkBox::new(Orientation::Vertical, 12);
     content.set_margin_top(20);
     content.set_margin_bottom(20);
@@ -190,7 +260,7 @@ pub(crate) fn add_configuration_page(
 
     content.append(&split_view);
 
-    let (open_package, reload_config): (Rc<dyn Fn(String)>, Rc<dyn Fn()>) = match manager {
+    let (open_package, reload_config): ConfigPageCallbacks = match manager {
         Ok(manager) => {
             let ws = ConfigWorkspace {
                 manager,
@@ -213,16 +283,15 @@ pub(crate) fn add_configuration_page(
             let ws_for_refresh = ws.clone();
             refresh_button.connect_clicked(move |_| {
                 if ws_for_refresh.dirty.is_dirty() {
-                    let ws_for_discard = ws_for_refresh.clone();
-                    confirm_discard_unsaved(
+                    let ws_for_proceed = ws_for_refresh.clone();
+                    confirm_unsaved_changes(
                         &ws_for_refresh.parent,
-                        &gettext("Discard unsaved changes?"),
-                        &gettext("You have unsaved configuration edits. Refresh and discard them?"),
+                        &ws_for_refresh.dirty,
+                        &gettext("Unsaved configuration changes"),
+                        &gettext("Save or discard your configuration edits before refreshing?"),
                         move || {
-                            ws_for_discard.dirty.clear();
-                            refresh_workspace(&ws_for_discard);
+                            refresh_workspace(&ws_for_proceed);
                         },
-                        || {},
                     );
                 } else {
                     refresh_workspace(&ws_for_refresh);
@@ -241,7 +310,7 @@ pub(crate) fn add_configuration_page(
             refresh_workspace(&ws);
 
             let ws_for_reload = ws.clone();
-            let reload_config: Rc<dyn Fn()> = Rc::new(move || {
+            let reload_config: ReloadConfigCallback = Rc::new(move || {
                 *ws_for_reload.pending_package.borrow_mut() = None;
                 *ws_for_reload.selected_package.borrow_mut() = None;
                 if ws_for_reload.navigation_enabled.get() {
@@ -251,28 +320,27 @@ pub(crate) fn add_configuration_page(
 
             let ws_for_open = ws;
             let stack_for_open = stack.downgrade();
-            let open_package: Rc<dyn Fn(String)> = Rc::new(move |package_id: String| {
+            let open_package: OpenPackageCallback = Rc::new(move |package_id: String| {
                 let on_config = stack_for_open
                     .upgrade()
                     .and_then(|stack| stack.visible_child_name())
                     .as_deref()
                     == Some("configuration");
                 if ws_for_open.dirty.is_dirty() {
-                    let ws_for_discard = ws_for_open.clone();
-                    confirm_discard_unsaved(
+                    let ws_for_proceed = ws_for_open.clone();
+                    confirm_unsaved_changes(
                         &ws_for_open.parent,
-                        &gettext("Discard unsaved changes?"),
+                        &ws_for_open.dirty,
+                        &gettext("Unsaved configuration changes"),
                         &gettext(
-                            "You have unsaved configuration edits. Switch to another package?",
+                            "Save or discard your configuration edits before switching packages?",
                         ),
                         move || {
-                            ws_for_discard.dirty.clear();
-                            *ws_for_discard.pending_package.borrow_mut() = Some(package_id);
-                            if on_config && ws_for_discard.navigation_enabled.get() {
-                                refresh_workspace(&ws_for_discard);
+                            *ws_for_proceed.pending_package.borrow_mut() = Some(package_id);
+                            if on_config && ws_for_proceed.navigation_enabled.get() {
+                                refresh_workspace(&ws_for_proceed);
                             }
                         },
-                        || {},
                     );
                 } else {
                     *ws_for_open.pending_package.borrow_mut() = Some(package_id);

@@ -1,11 +1,17 @@
 use super::*;
 
+struct RowToggleHandles {
+    switch: Switch,
+    suppress: Rc<Cell<bool>>,
+    enabled: Rc<Cell<bool>>,
+}
+
 impl ModWorkspace {
     pub(super) fn enqueue_toggle(&self, package_id: String, requested: bool) {
         let row_handles = self.row_toggle_handles(&package_id);
         if self.active_profile.borrow().is_none() || self.busy.get() {
-            if let Some((switch, suppress, enabled_state)) = row_handles {
-                schedule_toggle_switch_revert(switch, suppress, enabled_state);
+            if let Some(handles) = row_handles {
+                schedule_toggle_switch_revert(handles.switch, handles.suppress, handles.enabled);
             }
             if self.busy.get() {
                 self.status
@@ -23,9 +29,9 @@ impl ModWorkspace {
                 queue.push_back((package_id.clone(), requested));
             }
         }
-        if let Some((switch, suppress, _)) = row_handles {
-            sync_switch_state(&switch, &suppress, requested);
-            switch.set_sensitive(false);
+        if let Some(handles) = row_handles {
+            sync_switch_state(&handles.switch, &handles.suppress, requested);
+            handles.switch.set_sensitive(false);
         }
 
         if !self.toggle_in_flight.get() {
@@ -33,20 +39,15 @@ impl ModWorkspace {
         }
     }
 
-    fn row_toggle_handles(
-        &self,
-        package_id: &str,
-    ) -> Option<(Switch, Rc<Cell<bool>>, Rc<Cell<bool>>)> {
+    fn row_toggle_handles(&self, package_id: &str) -> Option<RowToggleHandles> {
         self.rendered_rows
             .borrow()
             .iter()
             .find(|row| row.package_id == package_id)
-            .map(|row| {
-                (
-                    row.switch.clone(),
-                    Rc::clone(&row.suppress),
-                    Rc::clone(&row.enabled),
-                )
+            .map(|row| RowToggleHandles {
+                switch: row.switch.clone(),
+                suppress: Rc::clone(&row.suppress),
+                enabled: Rc::clone(&row.enabled),
             })
     }
 
@@ -70,10 +71,13 @@ impl ModWorkspace {
             self.set_toggle_busy(false);
             return;
         };
-        let Some((switch, suppress, enabled_state)) = self.row_toggle_handles(&package_id) else {
+        let Some(handles) = self.row_toggle_handles(&package_id) else {
             self.drain_next_toggle();
             return;
         };
+        let switch = handles.switch;
+        let suppress = handles.suppress;
+        let enabled_state = handles.enabled;
 
         let generation = self.load_generation.get();
         self.set_toggle_busy(true);
@@ -299,7 +303,9 @@ impl ModWorkspace {
                         if cascade || affected_count > 1 {
                             ws.pending_cascade_reload.set(true);
                         }
-                        if value.get("load_order").and_then(Value::as_array).is_some() {
+                        let load_order_updated =
+                            value.get("load_order").and_then(Value::as_array).is_some();
+                        if load_order_updated {
                             let next_order = string_array(&value, "load_order");
                             *ws.load_order.borrow_mut() = next_order.clone();
                             for item in ws.mods.borrow_mut().iter_mut() {
@@ -338,10 +344,19 @@ impl ModWorkspace {
                             }
                             ws.refresh_hero();
                             ws.status.set_text(&saved_message);
-                            ws.apply_search_filter();
                             if has_more_queued {
+                                ws.apply_search_filter();
                                 ws.drain_next_toggle();
                             } else {
+                                if load_order_updated {
+                                    render_mod_list(&ws);
+                                    let inspected = ws.inspected_id.borrow().clone();
+                                    if let Some(id) = inspected.as_deref() {
+                                        render_inspector(&ws, Some(id));
+                                    }
+                                } else {
+                                    ws.apply_search_filter();
+                                }
                                 ws.set_toggle_busy(false);
                                 refresh_profile_health(&ws, updated.id, generation, true);
                             }

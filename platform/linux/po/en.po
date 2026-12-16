@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Waypoint\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 01:59+0300\n"
+"POT-Creation-Date: 2026-12-16 03:04+0300\n"
 "PO-Revision-Date: 2026-12-16 01:28+0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -1059,11 +1059,13 @@ msgstr "Open Config Folder"
 msgid "Edit JSON"
 msgstr "Edit JSON"
 
-msgid "Discard unsaved changes?"
-msgstr "Discard unsaved changes?"
+msgid "Unsaved configuration changes"
+msgstr "Unsaved configuration changes"
 
-msgid "You have unsaved configuration edits. Switch to the JSON editor?"
-msgstr "You have unsaved configuration edits. Switch to the JSON editor?"
+msgid ""
+"Save or discard your configuration edits before switching to the JSON editor?"
+msgstr ""
+"Save or discard your configuration edits before switching to the JSON editor?"
 
 msgid "Configuration file"
 msgstr "Configuration file"
@@ -1097,11 +1099,15 @@ msgstr ""
 "Only files under BepInEx/config, UserData, or config can be synced directly "
 "to the game folder."
 
-msgid "You have unsaved configuration edits. Switch to another file?"
-msgstr "You have unsaved configuration edits. Switch to another file?"
+msgid "Save or discard your configuration edits before switching files?"
+msgstr "Save or discard your configuration edits before switching files?"
 
-msgid "Switching between Form and Raw Text will discard your unsaved edits."
-msgstr "Switching between Form and Raw Text will discard your unsaved edits."
+msgid ""
+"Save or discard your configuration edits before switching between Form and "
+"Raw Text?"
+msgstr ""
+"Save or discard your configuration edits before switching between Form and "
+"Raw Text?"
 
 msgid "Unsaved edits reverted."
 msgstr "Unsaved edits reverted."
@@ -1225,8 +1231,8 @@ msgstr "{name} · JSON configuration"
 msgid "Back to .cfg"
 msgstr "Back to .cfg"
 
-msgid "You have unsaved JSON edits. Switch back to .cfg editing?"
-msgstr "You have unsaved JSON edits. Switch back to .cfg editing?"
+msgid "Save or discard your JSON edits before switching back to .cfg editing?"
+msgstr "Save or discard your JSON edits before switching back to .cfg editing?"
 
 #, rust-format
 msgid "Stored in preset {profile}."
@@ -1292,11 +1298,11 @@ msgstr "Edit .cfg/.ini files and JSON overrides."
 msgid "Refresh configuration list"
 msgstr "Refresh configuration list"
 
-msgid "You have unsaved configuration edits. Refresh and discard them?"
-msgstr "You have unsaved configuration edits. Refresh and discard them?"
+msgid "Save or discard your configuration edits before refreshing?"
+msgstr "Save or discard your configuration edits before refreshing?"
 
-msgid "You have unsaved configuration edits. Switch to another package?"
-msgstr "You have unsaved configuration edits. Switch to another package?"
+msgid "Save or discard your configuration edits before switching packages?"
+msgstr "Save or discard your configuration edits before switching packages?"
 
 msgid "Configuration manager unavailable"
 msgstr "Configuration manager unavailable"
@@ -2334,10 +2340,6 @@ msgstr "Load order updated."
 msgid "Could not update load order: {detail}"
 msgstr "Could not update load order: {detail}"
 
-#, rust-format
-msgid "{game} · {profile}"
-msgstr "{game} · {profile}"
-
 msgid "0 mods"
 msgstr "0 mods"
 
@@ -3012,6 +3014,10 @@ msgstr "Application"
 msgid "No automatic Steam launch route for this installation."
 msgstr "No automatic Steam launch route for this installation."
 
+#, rust-format
+msgid "{game} · {profile}"
+msgstr "{game} · {profile}"
+
 msgid "Select Game & Preset"
 msgstr "Select Game & Preset"
 
@@ -3027,11 +3033,11 @@ msgstr "Launch active game"
 msgid "Review Recovery"
 msgstr "Review Recovery"
 
-msgid "You have unsaved configuration edits. Leave without saving?"
-msgstr "You have unsaved configuration edits. Leave without saving?"
+msgid "Save or discard your configuration edits before leaving this page?"
+msgstr "Save or discard your configuration edits before leaving this page?"
 
-msgid "You have unsaved configuration edits. Close Waypoint without saving?"
-msgstr "You have unsaved configuration edits. Close Waypoint without saving?"
+msgid "Save or discard your configuration edits before closing Waypoint?"
+msgstr "Save or discard your configuration edits before closing Waypoint?"
 
 msgid "Loading games and presets…"
 msgstr "Loading games and presets…"
@@ -3039,8 +3045,8 @@ msgstr "Loading games and presets…"
 msgid "Games"
 msgstr "Games"
 
-msgid "You have unsaved configuration edits. Switch game without saving?"
-msgstr "You have unsaved configuration edits. Switch game without saving?"
+msgid "Save or discard your configuration edits before switching games?"
+msgstr "Save or discard your configuration edits before switching games?"
 
 msgid "No games added yet."
 msgstr "No games added yet."
@@ -3048,8 +3054,8 @@ msgstr "No games added yet."
 msgid "Presets"
 msgstr "Presets"
 
-msgid "You have unsaved configuration edits. Switch preset without saving?"
-msgstr "You have unsaved configuration edits. Switch preset without saving?"
+msgid "Save or discard your configuration edits before switching presets?"
+msgstr "Save or discard your configuration edits before switching presets?"
 
 msgid "No presets for this game yet."
 msgstr "No presets for this game yet."
@@ -3228,11 +3234,11 @@ msgstr ""
 "Replace the existing preset at revision {revision} with this inspected "
 "archive?"
 
-msgid "Could not read the selected preset file."
-msgstr "Could not read the selected preset file."
-
 msgid "Choose a regular preset archive no larger than 8 MiB."
 msgstr "Choose a regular preset archive no larger than 8 MiB."
+
+msgid "Could not read the selected preset file."
+msgstr "Could not read the selected preset file."
 
 msgid "Importing preset…"
 msgstr "Importing preset…"

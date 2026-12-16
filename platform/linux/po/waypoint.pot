@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Waypoint\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 01:59+0300\n"
+"POT-Creation-Date: 2026-12-16 03:04+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1034,10 +1034,11 @@ msgstr ""
 msgid "Edit JSON"
 msgstr ""
 
-msgid "Discard unsaved changes?"
+msgid "Unsaved configuration changes"
 msgstr ""
 
-msgid "You have unsaved configuration edits. Switch to the JSON editor?"
+msgid ""
+"Save or discard your configuration edits before switching to the JSON editor?"
 msgstr ""
 
 msgid "Configuration file"
@@ -1068,10 +1069,12 @@ msgid ""
 "to the game folder."
 msgstr ""
 
-msgid "You have unsaved configuration edits. Switch to another file?"
+msgid "Save or discard your configuration edits before switching files?"
 msgstr ""
 
-msgid "Switching between Form and Raw Text will discard your unsaved edits."
+msgid ""
+"Save or discard your configuration edits before switching between Form and "
+"Raw Text?"
 msgstr ""
 
 msgid "Unsaved edits reverted."
@@ -1192,7 +1195,7 @@ msgstr ""
 msgid "Back to .cfg"
 msgstr ""
 
-msgid "You have unsaved JSON edits. Switch back to .cfg editing?"
+msgid "Save or discard your JSON edits before switching back to .cfg editing?"
 msgstr ""
 
 #, rust-format
@@ -1258,10 +1261,10 @@ msgstr ""
 msgid "Refresh configuration list"
 msgstr ""
 
-msgid "You have unsaved configuration edits. Refresh and discard them?"
+msgid "Save or discard your configuration edits before refreshing?"
 msgstr ""
 
-msgid "You have unsaved configuration edits. Switch to another package?"
+msgid "Save or discard your configuration edits before switching packages?"
 msgstr ""
 
 msgid "Configuration manager unavailable"
@@ -2241,10 +2244,6 @@ msgstr ""
 msgid "Could not update load order: {detail}"
 msgstr ""
 
-#, rust-format
-msgid "{game} · {profile}"
-msgstr ""
-
 msgid "0 mods"
 msgstr ""
 
@@ -2875,6 +2874,10 @@ msgstr ""
 msgid "No automatic Steam launch route for this installation."
 msgstr ""
 
+#, rust-format
+msgid "{game} · {profile}"
+msgstr ""
+
 msgid "Select Game & Preset"
 msgstr ""
 
@@ -2890,10 +2893,10 @@ msgstr ""
 msgid "Review Recovery"
 msgstr ""
 
-msgid "You have unsaved configuration edits. Leave without saving?"
+msgid "Save or discard your configuration edits before leaving this page?"
 msgstr ""
 
-msgid "You have unsaved configuration edits. Close Waypoint without saving?"
+msgid "Save or discard your configuration edits before closing Waypoint?"
 msgstr ""
 
 msgid "Loading games and presets…"
@@ -2902,7 +2905,7 @@ msgstr ""
 msgid "Games"
 msgstr ""
 
-msgid "You have unsaved configuration edits. Switch game without saving?"
+msgid "Save or discard your configuration edits before switching games?"
 msgstr ""
 
 msgid "No games added yet."
@@ -2911,7 +2914,7 @@ msgstr ""
 msgid "Presets"
 msgstr ""
 
-msgid "You have unsaved configuration edits. Switch preset without saving?"
+msgid "Save or discard your configuration edits before switching presets?"
 msgstr ""
 
 msgid "No presets for this game yet."
@@ -3078,10 +3081,10 @@ msgid ""
 "archive?"
 msgstr ""
 
-msgid "Could not read the selected preset file."
+msgid "Choose a regular preset archive no larger than 8 MiB."
 msgstr ""
 
-msgid "Choose a regular preset archive no larger than 8 MiB."
+msgid "Could not read the selected preset file."
 msgstr ""
 
 msgid "Importing preset…"

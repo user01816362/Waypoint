@@ -42,21 +42,37 @@ impl ModWorkspace {
 pub(super) fn attach_load_order_dnd(
     ws: &ModWorkspace,
     row: &GtkBox,
-    drag_handle: &impl IsA<gtk::Widget>,
+    drag_handle: &gtk::Image,
     package_id: &str,
     target_index: usize,
-) {
+    allow_dnd: bool,
+) -> LoadOrderDndHandles {
+    let actions = if allow_dnd {
+        gtk::gdk::DragAction::MOVE
+    } else {
+        gtk::gdk::DragAction::empty()
+    };
+    drag_handle.set_visible(allow_dnd);
+
     let source = gtk::DragSource::new();
-    source.set_actions(gtk::gdk::DragAction::MOVE);
+    source.set_actions(actions);
+    let ws_for_prepare = ws.clone();
     let drag_pkg = package_id.to_owned();
     source.connect_prepare(move |_, _, _| {
+        if !ws_for_prepare.can_reorder_load_order() {
+            return None;
+        }
         Some(gtk::gdk::ContentProvider::for_value(&drag_pkg.to_value()))
     });
-    drag_handle.add_controller(source);
+    drag_handle.add_controller(source.clone());
 
-    let drop_target = gtk::DropTarget::new(String::static_type(), gtk::gdk::DragAction::MOVE);
+    let drop_target = gtk::DropTarget::new(String::static_type(), actions);
+    let ws_for_enter = ws.clone();
     let row_for_enter = row.downgrade();
     drop_target.connect_enter(move |_, _, _| {
+        if !ws_for_enter.can_reorder_load_order() {
+            return gtk::gdk::DragAction::empty();
+        }
         if let Some(widget) = row_for_enter.upgrade() {
             widget.add_css_class("waypoint-drop-target");
         }
@@ -75,6 +91,9 @@ pub(super) fn attach_load_order_dnd(
         if let Some(widget) = row_for_drop.upgrade() {
             widget.remove_css_class("waypoint-drop-target");
         }
+        if !ws_for_drop.can_reorder_load_order() {
+            return false;
+        }
         let Ok(dragged_id) = value.get::<String>() else {
             return false;
         };
@@ -84,5 +103,11 @@ pub(super) fn attach_load_order_dnd(
         ws_for_drop.reorder_mod(&dragged_id, target_index);
         true
     });
-    row.add_controller(drop_target);
+    row.add_controller(drop_target.clone());
+
+    LoadOrderDndHandles {
+        drag_handle: drag_handle.clone(),
+        drag_source: source,
+        drop_target,
+    }
 }

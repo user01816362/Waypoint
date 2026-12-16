@@ -440,13 +440,43 @@ pub(super) fn open_launch_options_dialog(
         }
     });
 
+    let preview_state = Rc::new(RefCell::new(LaunchPlanPreviewState::default()));
+    let syncing_fields = Rc::new(Cell::new(false));
+    let update_live_preview: Rc<dyn Fn()> = {
+        let custom_args_row = custom_args_row.clone();
+        let proton_override_row = proton_override_row.clone();
+        let preview_label = preview_label.clone();
+        let copy_feedback = copy_feedback.clone();
+        let preview_state = Rc::clone(&preview_state);
+        let syncing_fields = Rc::clone(&syncing_fields);
+        Rc::new(move || {
+            if syncing_fields.get() {
+                return;
+            }
+            copy_feedback.set_text("");
+            let preview = build_live_steam_launch_options_preview(
+                &custom_args_row.text(),
+                &proton_override_row.text(),
+                &preview_state.borrow(),
+            );
+            preview_label.set_text(&preview);
+        })
+    };
+    let on_args_changed = Rc::clone(&update_live_preview);
+    custom_args_row.connect_changed(move |_| on_args_changed());
+    let on_override_changed = Rc::clone(&update_live_preview);
+    proton_override_row.connect_changed(move |_| on_override_changed());
+
     let apply_plan: Rc<dyn Fn(&Value)> = {
         let custom_args_row = custom_args_row.clone();
         let proton_override_row = proton_override_row.clone();
         let env_label = env_label.clone();
         let preview_label = preview_label.clone();
+        let copy_feedback = copy_feedback.clone();
         let notes_label = notes_label.clone();
         let save_button = save_button.clone();
+        let preview_state = Rc::clone(&preview_state);
+        let syncing_fields = Rc::clone(&syncing_fields);
         Rc::new(move |plan: &Value| {
             let custom_args = plan
                 .pointer("/launch_options/custom_args")
@@ -456,13 +486,6 @@ pub(super) fn open_launch_options_dialog(
                 .pointer("/launch_options/proton_dll_override")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            custom_args_row.set_text(custom_args);
-            proton_override_row.set_text(proton_override);
-
-            let exec_env = plan
-                .get("execution_environment")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
             let proton_detected = plan
                 .get("proton_detected")
                 .and_then(Value::as_bool)
@@ -471,6 +494,30 @@ pub(super) fn open_launch_options_dialog(
                 .get("suggested_dll_override")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            let preview = plan
+                .get("steam_launch_options_preview")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("%command%");
+
+            *preview_state.borrow_mut() = LaunchPlanPreviewState {
+                saved_custom_args: custom_args.to_owned(),
+                saved_proton_override: proton_override.trim().to_owned(),
+                server_preview: Some(preview.to_owned()),
+                proton_detected,
+                suggested_dll_override: (!suggested.is_empty()).then(|| suggested.to_owned()),
+            };
+
+            syncing_fields.set(true);
+            custom_args_row.set_text(custom_args);
+            proton_override_row.set_text(proton_override);
+            syncing_fields.set(false);
+            copy_feedback.set_text("");
+
+            let exec_env = plan
+                .get("execution_environment")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
             let effective = plan
                 .get("effective_dll_override")
                 .and_then(Value::as_str)
@@ -500,11 +547,6 @@ pub(super) fn open_launch_options_dialog(
             };
             env_label.set_text(&env_summary);
 
-            let preview = plan
-                .get("steam_launch_options_preview")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .unwrap_or("%command%");
             preview_label.set_text(preview);
 
             let notes = plan
@@ -595,6 +637,123 @@ pub(super) fn open_launch_options_dialog(
     });
 
     dialog.present(Some(parent));
+}
+
+#[derive(Default)]
+struct LaunchPlanPreviewState {
+    saved_custom_args: String,
+    saved_proton_override: String,
+    server_preview: Option<String>,
+    proton_detected: bool,
+    suggested_dll_override: Option<String>,
+}
+
+fn build_live_steam_launch_options_preview(
+    custom_args: &str,
+    proton_override: &str,
+    state: &LaunchPlanPreviewState,
+) -> String {
+    let trimmed_override = proton_override.trim();
+    let unchanged =
+        custom_args == state.saved_custom_args && trimmed_override == state.saved_proton_override;
+    if unchanged {
+        let server = state.server_preview.as_deref().unwrap_or_default();
+        if !server.is_empty() {
+            return server.to_owned();
+        }
+    }
+
+    let trimmed_args = custom_args.trim();
+    let suggested = state.suggested_dll_override.as_deref().unwrap_or_default();
+    let effective_override = if !trimmed_override.is_empty() {
+        Some(trimmed_override)
+    } else if state.proton_detected && !suggested.is_empty() {
+        Some(suggested)
+    } else {
+        None
+    };
+
+    let mut parts = Vec::new();
+    if let Some(dll) = effective_override {
+        let base = strip_dll_suffix(dll).to_ascii_lowercase();
+        if !base.is_empty() && !trimmed_args.contains("WINEDLLOVERRIDES=") {
+            let quoted = escape_double_quoted(&base);
+            parts.push(format!("WINEDLLOVERRIDES=\"{quoted}=n,b\""));
+        }
+    }
+
+    if !trimmed_args.is_empty() {
+        if trimmed_args
+            .split_whitespace()
+            .any(|token| token == "%command%")
+        {
+            parts.push(trimmed_args.to_owned());
+        } else {
+            let mut rest = trimmed_args;
+            while !rest.is_empty() {
+                let token_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                let token = &rest[..token_end];
+                if !is_valid_env_assignment_token(token) {
+                    break;
+                }
+                parts.push(token.to_owned());
+                rest = rest[token_end..].trim_start();
+            }
+            parts.push("%command%".to_owned());
+            if !rest.is_empty() {
+                parts.push(rest.to_owned());
+            }
+        }
+    } else if !parts.is_empty() {
+        parts.push("%command%".to_owned());
+    }
+
+    if parts.is_empty() {
+        "%command%".to_owned()
+    } else {
+        parts.join(" ")
+    }
+}
+
+fn is_valid_env_assignment_token(token: &str) -> bool {
+    if token.contains('"') || token.contains('\'') {
+        return false;
+    }
+    let Some((key, _)) = token.split_once('=') else {
+        return false;
+    };
+    let Some(&first) = key.as_bytes().first() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == b'_')
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+fn strip_dll_suffix(name: &str) -> &str {
+    let Some(split_at) = name.len().checked_sub(4).filter(|&index| index > 0) else {
+        return name;
+    };
+    if name
+        .get(split_at..)
+        .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".dll"))
+    {
+        &name[..split_at]
+    } else {
+        name
+    }
+}
+
+fn escape_double_quoted(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '"' | '\\' | '$' | '`') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped
 }
 
 fn is_supported_steam_uri(uri: &str, expected_app_id: &str) -> bool {

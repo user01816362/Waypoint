@@ -568,24 +568,18 @@ pub(crate) fn render_import_review(
 }
 
 pub(crate) fn read_profile_archive(path: &std::path::Path) -> Result<String, String> {
-    let metadata =
-        fs::metadata(path).map_err(|_| gettext("Could not read the selected preset file."))?;
-    if !metadata.is_file() || metadata.len() > MAX_PROFILE_ARCHIVE_BYTES {
-        return Err(gettext(
-            "Choose a regular preset archive no larger than 8 MiB.",
-        ));
-    }
-    let file =
-        fs::File::open(path).map_err(|_| gettext("Could not read the selected preset file."))?;
-    let mut bytes = Vec::with_capacity(MAX_PROFILE_ARCHIVE_BYTES as usize + 1);
-    file.take(MAX_PROFILE_ARCHIVE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| gettext("Could not read the selected preset file."))?;
-    if bytes.len() as u64 > MAX_PROFILE_ARCHIVE_BYTES {
-        return Err(gettext(
-            "Choose a regular preset archive no larger than 8 MiB.",
-        ));
-    }
+    let bytes =
+        waypoint_domain::fs_atomic::read_bounded_regular_file(path, MAX_PROFILE_ARCHIVE_BYTES)
+            .map_err(|error| {
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData
+                ) {
+                    gettext("Choose a regular preset archive no larger than 8 MiB.")
+                } else {
+                    gettext("Could not read the selected preset file.")
+                }
+            })?;
     String::from_utf8(bytes).map_err(|_| gettext("Could not read the selected preset file."))
 }
 

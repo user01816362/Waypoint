@@ -18,8 +18,10 @@ enum ConfigLoadOutcome {
 
 pub(super) fn refresh_workspace(ws: &ConfigWorkspace) {
     ws.dirty.clear();
+    ws.dirty.clear_save_handler();
     let expected_generation = ws.profile_generation.get().wrapping_add(1);
     ws.profile_generation.set(expected_generation);
+    ws.next_editor_generation();
     clear_box(&ws.package_rows);
     ws.package_buttons.borrow_mut().clear();
     clear_box(&ws.editor_host);
@@ -197,16 +199,17 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
             ));
             return;
         };
-        packages.push(ConfigPackageSummary {
+        let summary = ConfigPackageSummary {
             package_id: package_id.to_owned(),
             version: version.to_owned(),
             has_override,
             config_json: config_json.to_owned(),
-        });
+        };
+        packages.push(Rc::new(RefCell::new(summary)));
     }
 
     let shared_revision = Rc::new(Cell::new(revision));
-    let mut initial_choice: Option<ConfigPackageSummary> = None;
+    let mut initial_choice: Option<SharedConfigPackage> = None;
     let preferred_id = ws
         .pending_package
         .borrow_mut()
@@ -214,26 +217,26 @@ fn render_loaded_workspace(ws: &ConfigWorkspace, outcome: ConfigLoadOutcome) {
         .or_else(|| ws.selected_package.borrow().clone());
 
     for pkg in &packages {
-        let button = build_package_row_button(
+        let row = build_package_row_button(
             ws,
             &profile_id,
             &profile_name,
             Rc::clone(&shared_revision),
-            pkg,
+            Rc::clone(pkg),
         );
-        ws.package_rows.append(&button);
-        let mut buttons = ws.package_buttons.borrow_mut();
-        buttons.push((pkg.package_id.clone(), button));
-        drop(buttons);
+        ws.package_rows.append(&row.button);
+        let package_id = row.package_id.clone();
+        ws.package_buttons.borrow_mut().push(row);
 
-        if preferred_id.as_deref() == Some(pkg.package_id.as_str()) {
-            initial_choice = Some(pkg.clone());
+        if preferred_id.as_deref() == Some(package_id.as_str()) {
+            initial_choice = Some(Rc::clone(pkg));
         }
     }
 
     ws.status.set_text("");
     if let Some(selected) = initial_choice.or_else(|| packages.first().cloned()) {
-        select_package_button(ws, &selected.package_id);
+        let selected_id = selected.borrow().package_id.clone();
+        select_package_button(ws, &selected_id);
         load_package_editor(ws, profile_id, profile_name, shared_revision, selected);
     }
 }
@@ -243,21 +246,27 @@ fn build_package_row_button(
     profile_id: &str,
     profile_name: &str,
     revision: Rc<Cell<u64>>,
-    pkg: &ConfigPackageSummary,
-) -> Button {
+    pkg: SharedConfigPackage,
+) -> PackageRowButton {
+    let summary = pkg.borrow();
+    let package_id = summary.package_id.clone();
+    let version = summary.version.clone();
+    let has_override = summary.has_override;
+    drop(summary);
+
     let inner = GtkBox::new(Orientation::Vertical, 2);
     inner.set_margin_top(4);
     inner.set_margin_bottom(4);
     let title = Label::builder()
-        .label(&pkg.package_id)
+        .label(&package_id)
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .xalign(0.0)
         .build();
     title.add_css_class("heading");
-    let sub_text = if pkg.has_override {
-        format!("{} · {}", pkg.version, gettext("Modified"))
+    let sub_text = if has_override {
+        format!("{version} · {}", gettext("Modified"))
     } else {
-        pkg.version.clone()
+        version
     };
     let subtitle = Label::builder()
         .label(sub_text)
@@ -271,14 +280,14 @@ fn build_package_row_button(
 
     let button = Button::builder().has_frame(false).child(&inner).build();
     button.add_css_class("card");
-    button.set_tooltip_text(Some(&pkg.package_id));
+    button.set_tooltip_text(Some(&package_id));
 
     let ws_for_click = ws.clone();
     let profile_id = profile_id.to_owned();
     let profile_name = profile_name.to_owned();
-    let pkg = pkg.clone();
+    let click_package_id = package_id.clone();
     button.connect_clicked(move |_| {
-        if ws_for_click.selected_package.borrow().as_deref() == Some(pkg.package_id.as_str()) {
+        if ws_for_click.selected_package.borrow().as_deref() == Some(click_package_id.as_str()) {
             if ws_for_click.split_view.is_collapsed() {
                 ws_for_click.split_view.set_show_sidebar(false);
             }
@@ -289,37 +298,42 @@ fn build_package_row_button(
             let profile_id = profile_id.clone();
             let profile_name = profile_name.clone();
             let revision = Rc::clone(&revision);
-            let pkg = pkg.clone();
+            let pkg = Rc::clone(&pkg);
+            let open_package_id = click_package_id.clone();
             move || {
                 if ws_for_open.split_view.is_collapsed() {
                     ws_for_open.split_view.set_show_sidebar(false);
                 }
-                select_package_button(&ws_for_open, &pkg.package_id);
+                select_package_button(&ws_for_open, &open_package_id);
                 load_package_editor(&ws_for_open, profile_id, profile_name, revision, pkg);
             }
         };
         if ws_for_click.dirty.is_dirty() {
-            confirm_discard_unsaved(
+            confirm_unsaved_changes(
                 &ws_for_click.parent,
-                &gettext("Discard unsaved changes?"),
-                &gettext("You have unsaved configuration edits. Switch to another package?"),
+                &ws_for_click.dirty,
+                &gettext("Unsaved configuration changes"),
+                &gettext("Save or discard your configuration edits before switching packages?"),
                 open_selected,
-                || {},
             );
         } else {
             open_selected();
         }
     });
-    button
+    PackageRowButton {
+        package_id,
+        button,
+        subtitle,
+    }
 }
 
 fn select_package_button(ws: &ConfigWorkspace, package_id: &str) {
     *ws.selected_package.borrow_mut() = Some(package_id.to_owned());
-    for (id, button) in ws.package_buttons.borrow().iter() {
-        if id == package_id {
-            button.add_css_class("waypoint-card-active");
+    for row in ws.package_buttons.borrow().iter() {
+        if row.package_id == package_id {
+            row.button.add_css_class("waypoint-card-active");
         } else {
-            button.remove_css_class("waypoint-card-active");
+            row.button.remove_css_class("waypoint-card-active");
         }
     }
 }

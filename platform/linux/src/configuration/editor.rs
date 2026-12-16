@@ -34,11 +34,11 @@ pub(super) fn load_package_editor(
     profile_id: String,
     profile_name: String,
     revision: Rc<Cell<u64>>,
-    pkg: ConfigPackageSummary,
+    pkg: SharedConfigPackage,
 ) {
     ws.dirty.clear();
-    let generation = ws.editor_generation.get().wrapping_add(1);
-    ws.editor_generation.set(generation);
+    ws.dirty.clear_save_handler();
+    let generation = ws.next_editor_generation();
     clear_box(&ws.editor_host);
 
     let loading = Label::builder()
@@ -50,7 +50,7 @@ pub(super) fn load_package_editor(
 
     let ws_for_result = ws.clone();
     let req_profile = profile_id.clone();
-    let req_package = pkg.package_id.clone();
+    let req_package = pkg.borrow().package_id.clone();
     request_async(
         &ws.manager,
         json!({

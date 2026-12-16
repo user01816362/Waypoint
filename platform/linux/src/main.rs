@@ -14,8 +14,6 @@ use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
     env,
-    fs::{self, OpenOptions},
-    io::{Read, Write},
     path::PathBuf,
     rc::Rc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -37,7 +35,7 @@ use dialogs::build_alert_dialog;
 use dialogs::choose_alert;
 use dialogs::confirm_action;
 use dialogs::confirm_action_with_cancel;
-use dialogs::confirm_discard_unsaved;
+use dialogs::confirm_unsaved_changes;
 use dialogs::plural_count;
 use dialogs::plural_count_u64;
 use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, ngettext, textdomain};
@@ -317,14 +315,6 @@ impl WorkspaceContext {
         *self.profile.borrow_mut() = profile;
         self.refresh_subtitle();
         self.notify();
-    }
-
-    pub(crate) fn game_name(&self) -> Option<String> {
-        self.game.borrow().clone()
-    }
-
-    pub(crate) fn profile_name(&self) -> Option<String> {
-        self.profile.borrow().clone()
     }
 
     pub(crate) fn active_installation(&self) -> Option<ActiveInstallationInfo> {
@@ -653,18 +643,19 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
             reverting_for_nav.set(true);
             stack.set_visible_child_name("configuration");
             reverting_for_nav.set(false);
-            let stack_for_discard = stack.clone();
-            let dirty_for_discard = dirty_for_navigation.clone();
-            let target_for_discard = target;
-            confirm_discard_unsaved(
+            if dirty_for_navigation.is_prompt_open() {
+                return;
+            }
+            let stack_for_proceed = stack.clone();
+            let target_for_proceed = target;
+            confirm_unsaved_changes(
                 &window_for_navigation,
-                &gettext("Discard unsaved changes?"),
-                &gettext("You have unsaved configuration edits. Leave without saving?"),
+                &dirty_for_navigation,
+                &gettext("Unsaved configuration changes"),
+                &gettext("Save or discard your configuration edits before leaving this page?"),
                 move || {
-                    dirty_for_discard.clear();
-                    stack_for_discard.set_visible_child_name(&target_for_discard);
+                    stack_for_proceed.set_visible_child_name(&target_for_proceed);
                 },
-                || {},
             );
             return;
         }
@@ -683,17 +674,18 @@ fn build_window(application: &adw::Application) -> (ApplicationWindow, ViewStack
         if !dirty_for_close.is_dirty() {
             return gtk::glib::Propagation::Proceed;
         }
-        let win_for_discard = win.clone();
-        let dirty_for_discard = dirty_for_close.clone();
-        confirm_discard_unsaved(
+        if dirty_for_close.is_prompt_open() {
+            return gtk::glib::Propagation::Stop;
+        }
+        let win_for_proceed = win.clone();
+        confirm_unsaved_changes(
             win,
-            &gettext("Discard unsaved changes?"),
-            &gettext("You have unsaved configuration edits. Close Waypoint without saving?"),
+            &dirty_for_close,
+            &gettext("Unsaved configuration changes"),
+            &gettext("Save or discard your configuration edits before closing Waypoint?"),
             move || {
-                dirty_for_discard.clear();
-                win_for_discard.close();
+                win_for_proceed.close();
             },
-            || {},
         );
         gtk::glib::Propagation::Stop
     });
@@ -820,16 +812,12 @@ fn run_with_config_dirty_guard(
         .as_deref()
         == Some("configuration");
     if on_config && config_dirty.is_dirty() {
-        let dirty_for_discard = config_dirty.clone();
-        confirm_discard_unsaved(
+        confirm_unsaved_changes(
             window,
-            &gettext("Discard unsaved changes?"),
+            config_dirty,
+            &gettext("Unsaved configuration changes"),
             detail,
-            move || {
-                dirty_for_discard.clear();
-                on_proceed();
-            },
-            || {},
+            on_proceed,
         );
     } else {
         on_proceed();
@@ -967,7 +955,7 @@ fn wire_header_context_switcher(
                             &stack_click,
                             &dirty_click,
                             &gettext(
-                                "You have unsaved configuration edits. Switch game without saving?",
+                                "Save or discard your configuration edits before switching games?",
                             ),
                             move || {
                                 async_bridge::spawn_blocking_ui(
@@ -1095,7 +1083,7 @@ fn wire_header_context_switcher(
                             &stack_click,
                             &dirty_click,
                             &gettext(
-                                "You have unsaved configuration edits. Switch preset without saving?",
+                                "Save or discard your configuration edits before switching presets?",
                             ),
                             move || {
                                 async_bridge::request_async(
@@ -1253,51 +1241,7 @@ impl ProfileTargetUi {
 }
 
 fn write_user_file_atomically(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| std::path::Path::new("."));
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy())
-        .unwrap_or_default();
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-
-    for attempt in 0..16_u8 {
-        let temporary = parent.join(format!(
-            ".{name}.waypoint-{}-{timestamp}-{attempt}.tmp",
-            std::process::id()
-        ));
-        let mut file = match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        };
-        if let Err(error) = file.write_all(contents).and_then(|()| file.sync_all()) {
-            let _ = fs::remove_file(&temporary);
-            return Err(error);
-        }
-        drop(file);
-        if let Err(error) = fs::rename(&temporary, path) {
-            let _ = fs::remove_file(&temporary);
-            return Err(error);
-        }
-        return Ok(());
-    }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::AlreadyExists,
-        "could not allocate a temporary export file",
-    ))
+    waypoint_domain::fs_atomic::write_atomic(path, contents)
 }
 
 fn page_content(title: impl AsRef<str>, subtitle: impl AsRef<str>) -> GtkBox {

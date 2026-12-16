@@ -119,6 +119,77 @@ pub(crate) fn confirm_discard_unsaved(
     });
 }
 
+pub(crate) fn confirm_unsaved_changes(
+    parent: &impl IsA<gtk::Widget>,
+    dirty: &crate::configuration::ConfigDirtyState,
+    title: &str,
+    detail: &str,
+    on_proceed: impl FnOnce() + 'static,
+) {
+    if dirty.is_prompt_open() {
+        return;
+    }
+    dirty.set_prompt_open(true);
+
+    let Some(save_handler) = dirty.save_handler() else {
+        let dirty_for_discard = dirty.clone();
+        let dirty_for_cancel = dirty.clone();
+        confirm_discard_unsaved(
+            parent,
+            title,
+            detail,
+            move || {
+                dirty_for_discard.set_prompt_open(false);
+                dirty_for_discard.clear();
+                on_proceed();
+            },
+            move || {
+                dirty_for_cancel.set_prompt_open(false);
+            },
+        );
+        return;
+    };
+
+    let cancel_label = gettext("Keep Editing");
+    let discard_label = gettext("Discard");
+    let save_label = gettext("Save");
+    let dialog = adw::AlertDialog::builder()
+        .heading(title)
+        .body(detail)
+        .close_response("cancel")
+        .default_response("save")
+        .build();
+    dialog.add_responses(&[
+        ("cancel", &cancel_label),
+        ("discard", &discard_label),
+        ("save", &save_label),
+    ]);
+    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+    let parent = parent.upcast_ref::<gtk::Widget>().clone();
+    let dirty_for_choice = dirty.clone();
+    gtk::glib::spawn_future_local(async move {
+        let response = dialog.choose_future(Some(&parent)).await;
+        dirty_for_choice.set_prompt_open(false);
+        match response.as_str() {
+            "save" => {
+                let dirty_for_save = dirty_for_choice.clone();
+                save_handler(Box::new(move |saved| {
+                    if saved {
+                        dirty_for_save.clear();
+                        on_proceed();
+                    }
+                }));
+            }
+            "discard" => {
+                dirty_for_choice.clear();
+                on_proceed();
+            }
+            _ => {}
+        }
+    });
+}
+
 pub(crate) fn open_local_folder(
     parent: &impl IsA<gtk::Window>,
     path: impl AsRef<std::path::Path>,

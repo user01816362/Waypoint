@@ -13,28 +13,20 @@ pub(crate) fn add_local_packages_section(
     main_pane.set_hexpand(true);
     main_pane.set_vexpand(true);
 
-    // 1. Game Hero + Preset Health & Deployment Pills
+    // 1. Concise Status Strip: Mod Counts + Preset Health & Deployment Pills
     let hero_bar = GtkBox::new(Orientation::Horizontal, 10);
     hero_bar.set_hexpand(true);
 
-    let hero_text = GtkBox::new(Orientation::Vertical, 2);
-    hero_text.set_hexpand(true);
-    hero_text.set_valign(gtk::Align::Center);
-    let hero_title = Label::builder()
-        .label(gettext("Mods"))
-        .ellipsize(gtk::pango::EllipsizeMode::End)
-        .xalign(0.0)
-        .build();
-    hero_title.add_css_class("title-3");
     let hero_meta = Label::builder()
         .label(gettext("Loading active preset…"))
+        .ellipsize(gtk::pango::EllipsizeMode::End)
         .xalign(0.0)
+        .hexpand(true)
+        .valign(gtk::Align::Center)
         .build();
     hero_meta.add_css_class("dimmed");
     hero_meta.add_css_class("caption");
-    hero_text.append(&hero_title);
-    hero_text.append(&hero_meta);
-    hero_bar.append(&hero_text);
+    hero_bar.append(&hero_meta);
 
     let health_popover = gtk::Popover::new();
     let health_content = GtkBox::new(Orientation::Vertical, 8);
@@ -235,7 +227,6 @@ pub(crate) fn add_local_packages_section(
         busy: Rc::new(Cell::new(false)),
         pending_reload: Rc::new(Cell::new(false)),
         load_generation: Rc::new(Cell::new(0_u64)),
-        hero_title,
         hero_meta,
         health_button,
         health_popover,
@@ -368,7 +359,24 @@ pub(crate) fn add_local_packages_section(
     let picker = Rc::clone(&review_file);
     ws.import.connect_clicked(move |_| picker(None));
     let drop = gtk::DropTarget::new(gtk::gio::File::static_type(), gtk::gdk::DragAction::COPY);
+    let content_for_enter = content.downgrade();
+    drop.connect_enter(move |_, _, _| {
+        if let Some(widget) = content_for_enter.upgrade() {
+            widget.add_css_class("waypoint-drop-target");
+        }
+        gtk::gdk::DragAction::COPY
+    });
+    let content_for_leave = content.downgrade();
+    drop.connect_leave(move |_| {
+        if let Some(widget) = content_for_leave.upgrade() {
+            widget.remove_css_class("waypoint-drop-target");
+        }
+    });
+    let content_for_drop = content.downgrade();
     drop.connect_drop(move |_, value, _, _| {
+        if let Some(widget) = content_for_drop.upgrade() {
+            widget.remove_css_class("waypoint-drop-target");
+        }
         let Ok(file) = value.get::<gtk::gio::File>() else {
             return false;
         };

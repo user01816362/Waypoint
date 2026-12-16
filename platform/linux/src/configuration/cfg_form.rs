@@ -10,10 +10,23 @@ type FieldReaders = Rc<RefCell<Vec<(String, String, FieldReader)>>>;
 
 fn is_syncable_config_path(relative_path: &str) -> bool {
     const ALLOWED_PREFIXES: &[&str] = &["bepinex/config/", "userdata/", "config/"];
-    ALLOWED_PREFIXES.iter().any(|prefix| {
+    const BLOCKED_PREFIXES: &[&str] = &["userdata/saves", "userdata/savedata", "userdata/save"];
+    let in_allowed_dir = ALLOWED_PREFIXES.iter().any(|prefix| {
         relative_path
             .get(..prefix.len())
             .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    });
+    if !in_allowed_dir {
+        return false;
+    }
+    !BLOCKED_PREFIXES.iter().any(|prefix| {
+        relative_path
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+            && relative_path
+                .as_bytes()
+                .get(prefix.len())
+                .is_none_or(|byte| *byte == b'/')
     })
 }
 
@@ -22,10 +35,12 @@ pub(super) fn render_cfg_ini_editor(
     profile_id: String,
     profile_name: String,
     revision: Rc<Cell<u64>>,
-    pkg: ConfigPackageSummary,
+    pkg: SharedConfigPackage,
     data: CfgEditorData,
 ) {
     ws.dirty.clear();
+    let editor_generation = ws.next_editor_generation();
+    let package_id = pkg.borrow().package_id.clone();
     let has_config_folders = data.has_config_folders;
     let files_state = Rc::new(RefCell::new(data.files));
     let saving = Rc::new(Cell::new(false));
@@ -44,7 +59,7 @@ pub(super) fn render_cfg_ini_editor(
 
     let top_bar = GtkBox::new(Orientation::Horizontal, 8);
     let title = Label::builder()
-        .label(&pkg.package_id)
+        .label(&package_id)
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .xalign(0.0)
         .hexpand(true)
@@ -68,7 +83,7 @@ pub(super) fn render_cfg_ini_editor(
     let pid_for_json = profile_id.clone();
     let pname_for_json = profile_name.clone();
     let rev_for_json = Rc::clone(&revision);
-    let pkg_for_json = pkg.clone();
+    let pkg_for_json = Rc::clone(&pkg);
     let files_for_json = Rc::clone(&files_state);
     json_btn.connect_clicked(move |_| {
         let open_json = {
@@ -76,9 +91,10 @@ pub(super) fn render_cfg_ini_editor(
             let pid = pid_for_json.clone();
             let pname = pname_for_json.clone();
             let rev = Rc::clone(&rev_for_json);
-            let pkg = pkg_for_json.clone();
-            let files_snapshot = files_for_json.borrow().clone();
+            let pkg = Rc::clone(&pkg_for_json);
+            let files_for_open = Rc::clone(&files_for_json);
             move || {
+                let files_snapshot = files_for_open.borrow().clone();
                 ws_for_open.dirty.clear();
                 clear_box(&ws_for_open.editor_host);
                 render_inline_json_editor(
@@ -95,12 +111,14 @@ pub(super) fn render_cfg_ini_editor(
             }
         };
         if ws_for_json.dirty.is_dirty() {
-            confirm_discard_unsaved(
+            confirm_unsaved_changes(
                 &ws_for_json.parent,
-                &gettext("Discard unsaved changes?"),
-                &gettext("You have unsaved configuration edits. Switch to the JSON editor?"),
+                &ws_for_json.dirty,
+                &gettext("Unsaved configuration changes"),
+                &gettext(
+                    "Save or discard your configuration edits before switching to the JSON editor?",
+                ),
                 open_json,
-                || {},
             );
         } else {
             open_json();
@@ -285,20 +303,18 @@ pub(super) fn render_cfg_ini_editor(
             let syncing_for_switch = Rc::clone(&syncing_for_select);
             let active_for_switch = Rc::clone(&active_for_select);
             let render_for_switch = Rc::clone(&render_for_select);
-            let dirty_for_switch = ws_for_select.dirty.clone();
-            confirm_discard_unsaved(
+            confirm_unsaved_changes(
                 &ws_for_select.parent,
-                &gettext("Discard unsaved changes?"),
-                &gettext("You have unsaved configuration edits. Switch to another file?"),
+                &ws_for_select.dirty,
+                &gettext("Unsaved configuration changes"),
+                &gettext("Save or discard your configuration edits before switching files?"),
                 move || {
-                    dirty_for_switch.clear();
                     active_for_switch.set(next_idx);
                     syncing_for_switch.set(true);
                     dropdown_for_switch.set_selected(next_idx);
                     syncing_for_switch.set(false);
                     render_for_switch();
                 },
-                || {},
             );
         } else {
             active_for_select.set(next_idx);
@@ -321,19 +337,19 @@ pub(super) fn render_cfg_ini_editor(
             let toggle_for_switch = toggle.clone();
             let syncing_for_switch = Rc::clone(&syncing_for_raw);
             let render_for_switch = Rc::clone(&render_for_toggle);
-            let dirty_for_switch = ws_for_raw.dirty.clone();
-            confirm_discard_unsaved(
+            confirm_unsaved_changes(
                 &ws_for_raw.parent,
-                &gettext("Discard unsaved changes?"),
-                &gettext("Switching between Form and Raw Text will discard your unsaved edits."),
+                &ws_for_raw.dirty,
+                &gettext("Unsaved configuration changes"),
+                &gettext(
+                    "Save or discard your configuration edits before switching between Form and Raw Text?",
+                ),
                 move || {
-                    dirty_for_switch.clear();
                     syncing_for_switch.set(true);
                     toggle_for_switch.set_active(target_raw);
                     syncing_for_switch.set(false);
                     render_for_switch();
                 },
-                || {},
             );
         } else {
             render_for_toggle();
@@ -347,147 +363,188 @@ pub(super) fn render_cfg_ini_editor(
         status_for_revert.set_text(&gettext("Unsaved edits reverted."));
     });
 
-    let ws_for_save = ws.clone();
-    let profile_for_save = profile_id.clone();
-    let pkg_for_save = pkg.package_id.clone();
-    let rev_for_save = Rc::clone(&revision);
-    let files_for_save = Rc::clone(&files_state);
-    let active_for_save = Rc::clone(&active_index);
-    let dropdown_for_save = file_dropdown.clone();
-    let raw_toggle_for_save = raw_toggle.clone();
-    let sync_check_for_save = sync_check.clone();
-    let readers_for_save = Rc::clone(&field_readers);
-    let raw_buf_for_save = Rc::clone(&raw_buffer);
-    let status_for_save = file_status.clone();
-    let saving_for_save = Rc::clone(&saving);
-    let syncing_for_save = Rc::clone(&syncing_dropdown);
-    let reset_for_save = reset_button.clone();
-    let render_for_save = Rc::clone(&render_active_file);
-    save_button.connect_clicked(move |button| {
-        if saving_for_save.get() {
-            return;
-        }
-        let selected_idx = active_for_save.get() as usize;
-        let Some(file) = files_for_save.borrow().get(selected_idx).cloned() else {
-            return;
-        };
-        let sync_to_installation = has_config_folders
-            && is_syncable_config_path(&file.relative_path)
-            && sync_check_for_save.is_sensitive()
-            && sync_check_for_save.is_active();
-        let command = if raw_toggle_for_save.is_active() {
-            let Some(buffer) = raw_buf_for_save.borrow().clone() else {
+    let trigger_save: DirtySaveCallback = {
+        let ws_for_save = ws.clone();
+        let profile_for_save = profile_id.clone();
+        let pkg_for_save = package_id.clone();
+        let rev_for_save = Rc::clone(&revision);
+        let files_for_save = Rc::clone(&files_state);
+        let active_for_save = Rc::clone(&active_index);
+        let dropdown_for_save = file_dropdown.clone();
+        let raw_toggle_for_save = raw_toggle.clone();
+        let sync_check_for_save = sync_check.clone();
+        let readers_for_save = Rc::clone(&field_readers);
+        let raw_buf_for_save = Rc::clone(&raw_buffer);
+        let status_for_save = file_status.clone();
+        let saving_for_save = Rc::clone(&saving);
+        let syncing_for_save = Rc::clone(&syncing_dropdown);
+        let save_btn_for_save = save_button.downgrade();
+        let reset_for_save = reset_button.clone();
+        let render_for_save = Rc::clone(&render_active_file);
+        Rc::new(move |on_done: SaveCompletion| {
+            if saving_for_save.get() {
+                on_done(false);
+                return;
+            }
+            let selected_idx = active_for_save.get() as usize;
+            let Some(file) = files_for_save.borrow().get(selected_idx).cloned() else {
+                on_done(false);
                 return;
             };
-            let raw = buffer
-                .text(&buffer.start_iter(), &buffer.end_iter(), true)
-                .to_string();
-            json!({
-                "type": "save-profile-config-file",
-                "profile_id": profile_for_save,
-                "package_id": pkg_for_save,
-                "relative_path": file.relative_path,
-                "edits": {},
-                "raw_text": raw,
-                "expected_revision": rev_for_save.get(),
-                "sync_to_installation": sync_to_installation,
-            })
-        } else {
-            let mut edits = BTreeMap::new();
-            for (composite_key, original, read) in readers_for_save.borrow().iter() {
-                let updated = read();
-                if updated != *original {
-                    edits.insert(composite_key.clone(), updated);
-                }
-            }
-            if edits.is_empty() && !sync_to_installation {
-                status_for_save.set_text(&gettext("No changes to save."));
-                return;
-            }
-            json!({
-                "type": "save-profile-config-file",
-                "profile_id": profile_for_save,
-                "package_id": pkg_for_save,
-                "relative_path": file.relative_path,
-                "edits": edits,
-                "raw_text": null,
-                "expected_revision": rev_for_save.get(),
-                "sync_to_installation": sync_to_installation,
-            })
-        };
-
-        saving_for_save.set(true);
-        button.set_sensitive(false);
-        reset_for_save.set_sensitive(false);
-        status_for_save.set_text(&gettext("Saving configuration file…"));
-
-        let button_weak = button.downgrade();
-        let reset_weak = reset_for_save.downgrade();
-        let saving = Rc::clone(&saving_for_save);
-        let status = status_for_save.clone();
-        let rev = Rc::clone(&rev_for_save);
-        let files_state = Rc::clone(&files_for_save);
-        let dropdown = dropdown_for_save.clone();
-        let syncing = Rc::clone(&syncing_for_save);
-        let render = Rc::clone(&render_for_save);
-        request_async(&ws_for_save.manager, command, move |result| {
-            saving.set(false);
-            if let Some(button) = button_weak.upgrade() {
-                button.set_sensitive(true);
-            }
-            match result {
-                Ok(response) => {
-                    if let Some(new_rev) = response.get("revision").and_then(Value::as_u64) {
-                        rev.set(new_rev);
+            let sync_to_installation = has_config_folders
+                && is_syncable_config_path(&file.relative_path)
+                && sync_check_for_save.is_sensitive()
+                && sync_check_for_save.is_active();
+            let command = if raw_toggle_for_save.is_active() {
+                let Some(buffer) = raw_buf_for_save.borrow().clone() else {
+                    on_done(false);
+                    return;
+                };
+                let raw = buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                    .to_string();
+                json!({
+                    "type": "save-profile-config-file",
+                    "profile_id": profile_for_save,
+                    "package_id": pkg_for_save,
+                    "relative_path": file.relative_path,
+                    "edits": {},
+                    "raw_text": raw,
+                    "expected_revision": rev_for_save.get(),
+                    "sync_to_installation": sync_to_installation,
+                })
+            } else {
+                let mut edits = BTreeMap::new();
+                for (composite_key, original, read) in readers_for_save.borrow().iter() {
+                    let updated = read();
+                    if updated != *original {
+                        edits.insert(composite_key.clone(), updated);
                     }
-                    let synced = response
-                        .get("synced_to_installation")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    if let Some(updated_file) = response.get("file").and_then(parse_single_cfg_file)
-                    {
-                        if let Some(slot) = files_state.borrow_mut().get_mut(selected_idx) {
-                            *slot = updated_file;
+                }
+                if edits.is_empty() && !sync_to_installation {
+                    status_for_save.set_text(&gettext("No changes to save."));
+                    ws_for_save.dirty.clear();
+                    on_done(true);
+                    return;
+                }
+                json!({
+                    "type": "save-profile-config-file",
+                    "profile_id": profile_for_save,
+                    "package_id": pkg_for_save,
+                    "relative_path": file.relative_path,
+                    "edits": edits,
+                    "raw_text": null,
+                    "expected_revision": rev_for_save.get(),
+                    "sync_to_installation": sync_to_installation,
+                })
+            };
+
+            saving_for_save.set(true);
+            if let Some(button) = save_btn_for_save.upgrade() {
+                button.set_sensitive(false);
+            }
+            reset_for_save.set_sensitive(false);
+            status_for_save.set_text(&gettext("Saving configuration file…"));
+
+            let ws_after_save = ws_for_save.clone();
+            let button_weak = save_btn_for_save.clone();
+            let reset_weak = reset_for_save.downgrade();
+            let saving = Rc::clone(&saving_for_save);
+            let status = status_for_save.clone();
+            let rev = Rc::clone(&rev_for_save);
+            let files_state = Rc::clone(&files_for_save);
+            let active = Rc::clone(&active_for_save);
+            let dropdown = dropdown_for_save.clone();
+            let syncing = Rc::clone(&syncing_for_save);
+            let render = Rc::clone(&render_for_save);
+            request_async(&ws_for_save.manager, command, move |result| {
+                saving.set(false);
+                if let Some(button) = button_weak.upgrade() {
+                    button.set_sensitive(true);
+                }
+                if ws_after_save.editor_generation.get() != editor_generation {
+                    on_done(false);
+                    return;
+                }
+                match result {
+                    Ok(response) => {
+                        if let Some(new_rev) = response.get("revision").and_then(Value::as_u64) {
+                            rev.set(new_rev);
                         }
-                        sync_file_dropdown_model(
-                            &dropdown,
-                            &files_state.borrow(),
-                            selected_idx as u32,
-                            &syncing,
-                        );
-                        render();
-                        status.set_text(&if synced {
-                            gettext("Configuration saved and synced to game folder.")
+                        let synced = response
+                            .get("synced_to_installation")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        if let Some(updated_file) =
+                            response.get("file").and_then(parse_single_cfg_file)
+                        {
+                            if let Some(slot) = files_state.borrow_mut().get_mut(selected_idx) {
+                                *slot = updated_file;
+                            }
+                            let current_idx = active.get();
+                            sync_file_dropdown_model(
+                                &dropdown,
+                                &files_state.borrow(),
+                                current_idx,
+                                &syncing,
+                            );
+                            if current_idx as usize == selected_idx {
+                                render();
+                            } else if let Some(reset) = reset_weak.upgrade() {
+                                let has_ov = files_state
+                                    .borrow()
+                                    .get(current_idx as usize)
+                                    .is_some_and(|item| item.has_override);
+                                reset.set_sensitive(has_ov);
+                            }
+                            status.set_text(&if synced {
+                                gettext("Configuration saved and synced to game folder.")
+                            } else {
+                                gettext("Configuration saved.")
+                            });
+                            on_done(true);
                         } else {
-                            gettext("Configuration saved.")
-                        });
-                    } else {
-                        if let Some(reset) = reset_weak.upgrade() {
-                            reset.set_sensitive(true);
+                            if let Some(reset) = reset_weak.upgrade() {
+                                let has_ov = active.get() as usize == selected_idx
+                                    || files_state
+                                        .borrow()
+                                        .get(active.get() as usize)
+                                        .is_some_and(|item| item.has_override);
+                                reset.set_sensitive(has_ov);
+                            }
+                            status.set_text(&gettext("Saved configuration could not be parsed."));
+                            on_done(false);
                         }
-                        status.set_text(&gettext("Saved configuration could not be parsed."));
+                    }
+                    Err(error) => {
+                        if let Some(reset) = reset_weak.upgrade() {
+                            let has_ov = files_state
+                                .borrow()
+                                .get(active.get() as usize)
+                                .is_some_and(|item| item.has_override);
+                            reset.set_sensitive(has_ov);
+                        }
+                        status.set_text(&interpolate_error(
+                            &gettext("Could not save configuration"),
+                            &error,
+                        ));
+                        on_done(false);
                     }
                 }
-                Err(error) => {
-                    if let Some(reset) = reset_weak.upgrade() {
-                        let has_ov = files_state
-                            .borrow()
-                            .get(selected_idx)
-                            .is_some_and(|item| item.has_override);
-                        reset.set_sensitive(has_ov);
-                    }
-                    status.set_text(&interpolate_error(
-                        &gettext("Could not save configuration"),
-                        &error,
-                    ));
-                }
-            }
-        });
+            });
+        })
+    };
+    let save_on_click = Rc::clone(&trigger_save);
+    save_button.connect_clicked(move |_| {
+        save_on_click(Box::new(|_| {}));
     });
+    ws.dirty.set_save_handler(trigger_save);
 
     let ws_for_reset = ws.clone();
     let profile_for_reset = profile_id;
-    let pkg_for_reset = pkg.package_id;
+    let pname_for_reset = profile_name;
+    let pkg_id_for_reset = package_id;
+    let pkg_for_reset = pkg;
     let rev_for_reset = Rc::clone(&revision);
     let files_for_reset = Rc::clone(&files_state);
     let active_for_reset = Rc::clone(&active_index);
@@ -506,11 +563,14 @@ pub(super) fn render_cfg_ini_editor(
             return;
         };
         let parent_for_dialog = ws_for_reset.parent.clone();
-        let manager = ws_for_reset.manager.clone();
+        let ws_confirm = ws_for_reset.clone();
         let profile_id = profile_for_reset.clone();
-        let package_id = pkg_for_reset.clone();
+        let profile_name = pname_for_reset.clone();
+        let package_id = pkg_id_for_reset.clone();
+        let pkg = Rc::clone(&pkg_for_reset);
         let rev = Rc::clone(&rev_for_reset);
         let files_state = Rc::clone(&files_for_reset);
+        let active = Rc::clone(&active_for_reset);
         let dropdown = dropdown_for_reset.clone();
         let syncing = Rc::clone(&syncing_for_reset);
         let status = status_for_reset.clone();
@@ -524,6 +584,9 @@ pub(super) fn render_cfg_ini_editor(
             &gettext("Restore this configuration file to the package's default values?"),
             &gettext("Reset to Default"),
             move || {
+                if ws_confirm.editor_generation.get() != editor_generation || saving.get() {
+                    return;
+                }
                 saving.set(true);
                 if let Some(btn) = save_btn.upgrade() {
                     btn.set_sensitive(false);
@@ -539,10 +602,14 @@ pub(super) fn render_cfg_ini_editor(
                     "relative_path": file.relative_path,
                     "expected_revision": rev.get(),
                 });
-                request_async(&manager, command, move |result| {
+                let ws_done = ws_confirm.clone();
+                request_async(&ws_confirm.manager, command, move |result| {
                     saving.set(false);
                     if let Some(btn) = save_btn.upgrade() {
                         btn.set_sensitive(true);
+                    }
+                    if ws_done.editor_generation.get() != editor_generation {
+                        return;
                     }
                     match result {
                         Ok(response) => {
@@ -556,15 +623,79 @@ pub(super) fn render_cfg_ini_editor(
                                 if let Some(slot) = files_state.borrow_mut().get_mut(selected_idx) {
                                     *slot = reset_file;
                                 }
+                                let current_idx = active.get();
                                 sync_file_dropdown_model(
                                     &dropdown,
                                     &files_state.borrow(),
-                                    selected_idx as u32,
+                                    current_idx,
                                     &syncing,
                                 );
-                                render();
+                                if current_idx as usize == selected_idx {
+                                    render();
+                                } else if let Some(btn) = reset_btn.upgrade() {
+                                    let has_ov = files_state
+                                        .borrow()
+                                        .get(current_idx as usize)
+                                        .is_some_and(|item| item.has_override);
+                                    btn.set_sensitive(has_ov);
+                                }
                                 status.set_text(&gettext("Configuration reset to default."));
+                            } else if response.get("file").is_some_and(Value::is_null) {
+                                let remaining_len = {
+                                    let mut files = files_state.borrow_mut();
+                                    if selected_idx < files.len() {
+                                        files.remove(selected_idx);
+                                    }
+                                    files.len()
+                                };
+                                if remaining_len == 0 {
+                                    ws_done.dirty.clear();
+                                    clear_box(&ws_done.editor_host);
+                                    render_inline_json_editor(
+                                        &ws_done,
+                                        profile_id,
+                                        profile_name,
+                                        rev,
+                                        pkg,
+                                        None,
+                                    );
+                                    let msg = gettext("Configuration reset to default.");
+                                    ws_done.set_status(&msg);
+                                } else {
+                                    let prev_active = active.get() as usize;
+                                    let raw_idx = match prev_active.cmp(&selected_idx) {
+                                        Ordering::Equal => selected_idx,
+                                        Ordering::Greater => prev_active - 1,
+                                        Ordering::Less => prev_active,
+                                    };
+                                    let next_idx = raw_idx.min(remaining_len - 1) as u32;
+                                    active.set(next_idx);
+                                    sync_file_dropdown_model(
+                                        &dropdown,
+                                        &files_state.borrow(),
+                                        next_idx,
+                                        &syncing,
+                                    );
+                                    if prev_active == selected_idx {
+                                        ws_done.dirty.clear();
+                                        render();
+                                    } else if let Some(btn) = reset_btn.upgrade() {
+                                        let has_ov = files_state
+                                            .borrow()
+                                            .get(next_idx as usize)
+                                            .is_some_and(|item| item.has_override);
+                                        btn.set_sensitive(has_ov);
+                                    }
+                                    status.set_text(&gettext("Configuration reset to default."));
+                                }
                             } else {
+                                if let Some(btn) = reset_btn.upgrade() {
+                                    let has_ov = files_state
+                                        .borrow()
+                                        .get(active.get() as usize)
+                                        .is_some_and(|item| item.has_override);
+                                    btn.set_sensitive(has_ov);
+                                }
                                 status.set_text(&gettext(
                                     "The manager returned an invalid configuration reset result.",
                                 ));
@@ -572,7 +703,11 @@ pub(super) fn render_cfg_ini_editor(
                         }
                         Err(error) => {
                             if let Some(btn) = reset_btn.upgrade() {
-                                btn.set_sensitive(true);
+                                let has_ov = files_state
+                                    .borrow()
+                                    .get(active.get() as usize)
+                                    .is_some_and(|item| item.has_override);
+                                btn.set_sensitive(has_ov);
                             }
                             status.set_text(&interpolate_error(
                                 &gettext("Could not reset configuration"),
@@ -834,4 +969,24 @@ fn entry_compact_hint(entry: &CfgEntry) -> String {
         (None, None) => {}
     }
     parts.join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_syncable_config_path;
+
+    #[test]
+    fn syncable_config_path_excludes_protected_save_prefixes() {
+        assert!(is_syncable_config_path("BepInEx/config/mod.cfg"));
+        assert!(is_syncable_config_path("UserData/MelonPreferences.cfg"));
+        assert!(is_syncable_config_path("UserData/save.cfg"));
+        assert!(is_syncable_config_path("config/settings.ini"));
+        assert!(!is_syncable_config_path("mods/mod.cfg"));
+        assert!(!is_syncable_config_path("UserData/Saves/slot1.cfg"));
+        assert!(!is_syncable_config_path("userdata/savedata/slot1.ini"));
+        assert!(!is_syncable_config_path("UserData/Save/slot1.cfg"));
+        assert!(!is_syncable_config_path("userdata/saves"));
+        assert!(!is_syncable_config_path("userdata/savedata"));
+        assert!(!is_syncable_config_path("userdata/save"));
+    }
 }

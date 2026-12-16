@@ -58,9 +58,9 @@ pub(super) fn render_mod_list(ws: &ModWorkspace) {
 
     let load_order_len = ws.load_order.borrow().len();
     let health = ws.health.borrow().clone();
-    let allow_dnd = sort_mode == 0;
+    let is_load_order_sort = sort_mode == 0;
     for item in &items {
-        append_compact_mod_row(ws, item, load_order_len, &health, allow_dnd);
+        append_compact_mod_row(ws, item, load_order_len, &health, is_load_order_sort);
     }
     ws.apply_search_filter();
 }
@@ -70,7 +70,7 @@ fn append_compact_mod_row(
     item: &ModItemData,
     load_order_len: usize,
     health: &HealthSnapshot,
-    allow_dnd: bool,
+    is_load_order_sort: bool,
 ) {
     let row = GtkBox::new(Orientation::Horizontal, 8);
     row.add_css_class("card");
@@ -80,23 +80,27 @@ fn append_compact_mod_row(
         row.add_css_class("waypoint-card-active");
     }
 
-    // 0. Drag handle when sorted by Load Order (native GTK 4 DragSource + DropTarget)
-    if allow_dnd {
-        if let Some(target_index) = item.load_order_index {
+    // 0. Drag handle gated to Load Order sort with empty search and All filter
+    let dnd = if is_load_order_sort {
+        item.load_order_index.map(|target_index| {
             let drag_handle = gtk::Image::from_icon_name("list-drag-handle-symbolic");
             drag_handle.add_css_class("dimmed");
             drag_handle.set_valign(gtk::Align::Center);
             drag_handle.set_tooltip_text(Some(&gettext("Drag to reorder load order")));
-            load_order::attach_load_order_dnd(
+            let handles = load_order::attach_load_order_dnd(
                 ws,
                 &row,
                 &drag_handle,
                 &item.package_id,
                 target_index,
+                ws.can_reorder_load_order(),
             );
             row.append(&drag_handle);
-        }
-    }
+            handles
+        })
+    } else {
+        None
+    };
 
     // 1. Leading checkbox strictly for multi-select bulk actions
     let checkbox = CheckButton::new();
@@ -260,6 +264,7 @@ fn append_compact_mod_row(
         checkbox,
         subtitle_label: subtitle,
         subtitle_css: Rc::new(RefCell::new(subtitle_css_name)),
+        dnd,
     });
     ws.rows.append(&row);
 }
@@ -719,7 +724,22 @@ pub(super) fn render_inspector(ws: &ModWorkspace, package_id: Option<&str>) {
         &item.source_description,
     );
     if let Some(sha256) = &item.local_sha256 {
-        append_inspector_field(&ws.inspector_box, &gettext("SHA-256"), sha256);
+        let group = adw::PreferencesGroup::new();
+        let expander = adw::ExpanderRow::builder()
+            .title(gettext("Technical Details"))
+            .expanded(false)
+            .use_markup(false)
+            .build();
+        let sha_row = adw::ActionRow::builder()
+            .title(gettext("SHA-256"))
+            .subtitle(sha256)
+            .subtitle_selectable(true)
+            .use_markup(false)
+            .build();
+        sha_row.add_css_class("property");
+        expander.add_row(&sha_row);
+        group.add(&expander);
+        ws.inspector_box.append(&group);
     }
     append_inspector_field(
         &ws.inspector_box,

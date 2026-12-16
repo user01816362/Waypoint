@@ -17,12 +17,12 @@ use std::{
     rc::Rc,
 };
 
-use adw::ApplicationWindow;
+use adw::{ApplicationWindow, prelude::*};
 use batch::run_catalog_update_batch;
 use gettextrs::ngettext;
 use gtk::{
     Box as GtkBox, Button, CheckButton, DropDown, Entry, FileDialog, Label, Orientation,
-    ScrolledWindow, Switch, TextView, prelude::*,
+    ScrolledWindow, Switch, TextView,
 };
 use import::choose_local_package;
 pub(super) use import_panel::add_local_packages_section;
@@ -151,6 +151,12 @@ struct DeploymentSnapshot {
     backup_count: usize,
 }
 
+struct LoadOrderDndHandles {
+    drag_handle: gtk::Image,
+    drag_source: gtk::DragSource,
+    drop_target: gtk::DropTarget,
+}
+
 struct RenderedRow {
     widget: GtkBox,
     package_id: String,
@@ -161,6 +167,7 @@ struct RenderedRow {
     checkbox: CheckButton,
     subtitle_label: Label,
     subtitle_css: Rc<RefCell<&'static str>>,
+    dnd: Option<LoadOrderDndHandles>,
 }
 
 #[derive(Clone)]
@@ -187,7 +194,6 @@ struct ModWorkspace {
     busy: Rc<Cell<bool>>,
     pending_reload: Rc<Cell<bool>>,
     load_generation: Rc<Cell<u64>>,
-    hero_title: Label,
     hero_meta: Label,
     health_button: gtk::MenuButton,
     health_popover: gtk::Popover,
@@ -238,24 +244,6 @@ impl ModWorkspace {
     }
 
     fn refresh_hero(&self) {
-        let game = self.workspace.game_name();
-        let profile_name = self
-            .active_profile
-            .borrow()
-            .as_ref()
-            .map(|profile| profile.name.clone())
-            .or_else(|| self.workspace.profile_name());
-        let title = match (game.as_deref(), profile_name.as_deref()) {
-            (Some(game), Some(profile)) => interpolate(
-                gettext("{game} · {profile}"),
-                &[("game", game), ("profile", profile)],
-            ),
-            (Some(game), None) => game.to_owned(),
-            (None, Some(profile)) => profile.to_owned(),
-            (None, None) => gettext("Mods"),
-        };
-        self.hero_title.set_text(&title);
-
         let mods = self.mods.borrow();
         if self.active_profile.borrow().is_none() {
             self.hero_meta.set_text(&gettext("No active preset"));
@@ -277,6 +265,12 @@ impl ModWorkspace {
         }
     }
 
+    fn can_reorder_load_order(&self) -> bool {
+        self.sort.selected() == 0
+            && self.search.text().trim().is_empty()
+            && self.filter.selected() == 0
+    }
+
     fn set_candidates(&self, candidates: Vec<CatalogUpdateCandidate>) {
         let count = candidates.len();
         *self.eligible_updates.borrow_mut() = candidates;
@@ -294,9 +288,20 @@ impl ModWorkspace {
     fn apply_search_filter(&self) {
         let query = self.search.text().trim().to_lowercase();
         let mode = self.filter.selected();
+        let allow_dnd = self.sort.selected() == 0 && query.is_empty() && mode == 0;
+        let dnd_actions = if allow_dnd {
+            gtk::gdk::DragAction::MOVE
+        } else {
+            gtk::gdk::DragAction::empty()
+        };
         let rows = self.rendered_rows.borrow();
         let mut visible_count = 0_usize;
         for row in rows.iter() {
+            if let Some(dnd) = &row.dnd {
+                dnd.drag_handle.set_visible(allow_dnd);
+                dnd.drag_source.set_actions(dnd_actions);
+                dnd.drop_target.set_actions(dnd_actions);
+            }
             let state_matches = match mode {
                 1 => row.enabled.get(),
                 2 => !row.enabled.get(),
@@ -887,12 +892,12 @@ impl ModWorkspace {
                             Ok(value) => {
                                 let removed = value
                                     .get("removed_files")
-                                    .and_then(Value::as_u64)
-                                    .unwrap_or(0);
+                                    .and_then(Value::as_array)
+                                    .map_or(0, Vec::len);
                                 let restored = value
                                     .get("restored_backups")
-                                    .and_then(Value::as_u64)
-                                    .unwrap_or(0);
+                                    .and_then(Value::as_array)
+                                    .map_or(0, Vec::len);
                                 let preserved = value
                                     .get("preserved_modified_files")
                                     .and_then(Value::as_array)

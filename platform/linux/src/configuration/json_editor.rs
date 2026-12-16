@@ -8,10 +8,16 @@ pub(super) fn render_inline_json_editor(
     profile_id: String,
     profile_name: String,
     revision: Rc<Cell<u64>>,
-    pkg: ConfigPackageSummary,
+    pkg: SharedConfigPackage,
     cfg_data: Option<CfgEditorData>,
 ) {
     ws.dirty.clear();
+    let editor_generation = ws.next_editor_generation();
+    let summary = pkg.borrow();
+    let package_id = summary.package_id.clone();
+    let has_override = summary.has_override;
+    let initial_config_json = summary.config_json.clone();
+    drop(summary);
     let status = Label::builder()
         .wrap(true)
         .xalign(0.0)
@@ -22,7 +28,7 @@ pub(super) fn render_inline_json_editor(
     let heading = Label::builder()
         .label(interpolate_profile(
             &gettext("{name} · JSON configuration"),
-            &pkg.package_id,
+            &package_id,
         ))
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .xalign(0.0)
@@ -48,14 +54,14 @@ pub(super) fn render_inline_json_editor(
         let pid_for_back = profile_id.clone();
         let pname_for_back = profile_name.clone();
         let rev_for_back = Rc::clone(&revision);
-        let pkg_for_back = pkg.clone();
+        let pkg_for_back = Rc::clone(&pkg);
         back_btn.connect_clicked(move |_| {
             let open_cfg = {
                 let ws_for_open = ws_for_back.clone();
                 let pid = pid_for_back.clone();
                 let pname = pname_for_back.clone();
                 let rev = Rc::clone(&rev_for_back);
-                let pkg = pkg_for_back.clone();
+                let pkg = Rc::clone(&pkg_for_back);
                 let cfg_data = cfg_data.clone();
                 move || {
                     ws_for_open.dirty.clear();
@@ -64,12 +70,14 @@ pub(super) fn render_inline_json_editor(
                 }
             };
             if ws_for_back.dirty.is_dirty() {
-                confirm_discard_unsaved(
+                confirm_unsaved_changes(
                     &ws_for_back.parent,
-                    &gettext("Discard unsaved changes?"),
-                    &gettext("You have unsaved JSON edits. Switch back to .cfg editing?"),
+                    &ws_for_back.dirty,
+                    &gettext("Unsaved configuration changes"),
+                    &gettext(
+                        "Save or discard your JSON edits before switching back to .cfg editing?",
+                    ),
                     open_cfg,
-                    || {},
                 );
             } else {
                 open_cfg();
@@ -78,7 +86,7 @@ pub(super) fn render_inline_json_editor(
         header.append(&back_btn);
     }
 
-    let state_label = Label::new(Some(&if pkg.has_override {
+    let state_label = Label::new(Some(&if has_override {
         gettext("Preset override saved")
     } else {
         gettext("No preset override")
@@ -109,9 +117,9 @@ pub(super) fn render_inline_json_editor(
     let editor_buffer = editor.buffer();
     editor.update_property(&[gtk::accessible::Property::Label(&interpolate_profile(
         &gettext("JSON configuration for {name}"),
-        &pkg.package_id,
+        &package_id,
     ))]);
-    editor_buffer.set_text(&pkg.config_json);
+    editor_buffer.set_text(&initial_config_json);
     let scrolled = ScrolledWindow::builder()
         .min_content_height(300)
         .hexpand(true)
@@ -123,7 +131,7 @@ pub(super) fn render_inline_json_editor(
 
     let buttons = crate::responsive_row();
     let reset = Button::with_label(&gettext("Clear override"));
-    reset.set_visible(pkg.has_override);
+    reset.set_visible(has_override);
     let reload = Button::with_label(&gettext("Reload"));
     let fields_btn = Button::with_label(&gettext("Edit fields"));
     let save = Button::with_label(&gettext("Save to preset"));
@@ -134,7 +142,7 @@ pub(super) fn render_inline_json_editor(
     buttons.append(&save);
     ws.editor_host.append(&buttons);
 
-    let original = Rc::new(RefCell::new(pkg.config_json));
+    let original = Rc::new(RefCell::new(initial_config_json));
     let saving = Rc::new(Cell::new(false));
     let parent_window: Window = ws.parent.clone().upcast();
 
@@ -169,16 +177,14 @@ pub(super) fn render_inline_json_editor(
     });
 
     reload.connect_clicked({
-        let manager = ws.manager.clone();
+        let ws = ws.clone();
         let profile_id = profile_id.clone();
-        let package_id = pkg.package_id.clone();
+        let pkg = Rc::clone(&pkg);
         let editor_buffer = editor_buffer.clone();
         let original = Rc::clone(&original);
         let revision = Rc::clone(&revision);
         let saving = Rc::clone(&saving);
-        let dirty = ws.dirty.clone();
         let status = status.clone();
-        let parent = ws.parent.clone();
         let state_label = state_label.downgrade();
         let reset_button = reset.downgrade();
         let save_button = save.downgrade();
@@ -190,14 +196,14 @@ pub(super) fn render_inline_json_editor(
             let current =
                 editor_buffer.text(&editor_buffer.start_iter(), &editor_buffer.end_iter(), true);
             if current.as_str() != original.borrow().as_str() {
-                let manager = manager.clone();
+                let parent = ws.parent.clone();
+                let ws = ws.clone();
                 let profile_id = profile_id.clone();
-                let package_id = package_id.clone();
+                let pkg = Rc::clone(&pkg);
                 let editor_buffer = editor_buffer.clone();
                 let original = Rc::clone(&original);
                 let revision = Rc::clone(&revision);
                 let saving = Rc::clone(&saving);
-                let dirty = dirty.clone();
                 let status = status.clone();
                 let state_label = state_label.clone();
                 let reset_button = reset_button.clone();
@@ -209,14 +215,14 @@ pub(super) fn render_inline_json_editor(
                     &gettext("This replaces the draft with the current saved JSON."),
                     move || {
                         reload_profile_configuration(
-                            manager,
+                            ws,
                             profile_id,
-                            package_id,
+                            pkg,
+                            editor_generation,
                             editor_buffer,
                             original,
                             revision,
                             saving,
-                            dirty,
                             status,
                             state_label,
                             reset_button,
@@ -228,14 +234,14 @@ pub(super) fn render_inline_json_editor(
                 );
             } else {
                 reload_profile_configuration(
-                    manager.clone(),
+                    ws.clone(),
                     profile_id.clone(),
-                    package_id.clone(),
+                    Rc::clone(&pkg),
+                    editor_generation,
                     editor_buffer.clone(),
                     Rc::clone(&original),
                     Rc::clone(&revision),
                     Rc::clone(&saving),
-                    dirty.clone(),
                     status.clone(),
                     state_label.clone(),
                     reset_button.clone(),
@@ -246,10 +252,12 @@ pub(super) fn render_inline_json_editor(
         }
     });
 
-    save.connect_clicked({
+    let trigger_save: DirtySaveCallback = {
+        let ws_for_save = ws.clone();
         let manager = ws.manager.clone();
         let profile_id = profile_id.clone();
-        let package_id = pkg.package_id.clone();
+        let package_id = package_id.clone();
+        let pkg = Rc::clone(&pkg);
         let revision = Rc::clone(&revision);
         let status = status.clone();
         let saving = Rc::clone(&saving);
@@ -259,11 +267,13 @@ pub(super) fn render_inline_json_editor(
         let reset = reset.downgrade();
         let state_label = state_label.downgrade();
         let save_button = save.downgrade();
-        move |_| {
+        Rc::new(move |on_done: SaveCompletion| {
             let Some(button) = save_button.upgrade() else {
+                on_done(false);
                 return;
             };
             if saving.get() {
+                on_done(false);
                 return;
             }
             let raw = editor_buffer
@@ -271,6 +281,7 @@ pub(super) fn render_inline_json_editor(
                 .to_string();
             if raw.len() > MAX_CONFIGURATION_BYTES {
                 status.set_text(&gettext("Configuration must be no larger than 1 MiB."));
+                on_done(false);
                 return;
             }
             if let Err(error) = serde_json::from_str::<Value>(&raw) {
@@ -278,6 +289,7 @@ pub(super) fn render_inline_json_editor(
                     &gettext("Invalid JSON"),
                     &error.to_string(),
                 ));
+                on_done(false);
                 return;
             }
             saving.set(true);
@@ -294,8 +306,10 @@ pub(super) fn render_inline_json_editor(
                 "config_json": raw,
                 "expected_revision": expected_revision,
             });
+            let ws_after_save = ws_for_save.clone();
             let expected_profile_id = profile_id.clone();
             let expected_package_id = package_id.clone();
+            let pkg = Rc::clone(&pkg);
             let status = status.clone();
             let saving = Rc::clone(&saving);
             let dirty = dirty.clone();
@@ -308,6 +322,10 @@ pub(super) fn render_inline_json_editor(
                 saving.set(false);
                 if let Some(button) = button_weak.upgrade() {
                     button.set_sensitive(true);
+                }
+                if ws_after_save.editor_generation.get() != editor_generation {
+                    on_done(false);
+                    return;
                 }
                 match result {
                     Ok(response) => {
@@ -326,6 +344,7 @@ pub(super) fn render_inline_json_editor(
                                 revision.set(returned_revision);
                             }
                             original.borrow_mut().clone_from(&raw);
+                            ws_after_save.update_package_summary(&pkg, raw, has_override);
                             dirty.clear();
                             if let Some(state_label) = state_label.upgrade() {
                                 state_label.set_text(&if has_override {
@@ -339,6 +358,7 @@ pub(super) fn render_inline_json_editor(
                                 reset.set_sensitive(true);
                             }
                             status.set_text(&gettext("Configuration saved."));
+                            on_done(true);
                         } else {
                             if let Some(reset) = reset_weak.upgrade() {
                                 reset.set_sensitive(true);
@@ -346,6 +366,7 @@ pub(super) fn render_inline_json_editor(
                             status.set_text(&gettext(
                                 "The manager returned an invalid configuration save result.",
                             ));
+                            on_done(false);
                         }
                     }
                     Err(error) => {
@@ -356,34 +377,38 @@ pub(super) fn render_inline_json_editor(
                             &gettext("Could not save configuration"),
                             &error,
                         ));
+                        on_done(false);
                     }
                 }
             });
-        }
+        })
+    };
+    let save_on_click = Rc::clone(&trigger_save);
+    save.connect_clicked(move |_| {
+        save_on_click(Box::new(|_| {}));
     });
+    ws.dirty.set_save_handler(trigger_save);
 
     reset.connect_clicked({
-        let manager = ws.manager.clone();
+        let ws = ws.clone();
         let revision = Rc::clone(&revision);
         let original = Rc::clone(&original);
         let state_label = state_label.downgrade();
         let saving = Rc::clone(&saving);
-        let dirty = ws.dirty.clone();
-        let parent = ws.parent.clone();
         let reset_button = reset.downgrade();
-        let package_id = pkg.package_id;
         move |_| {
             if saving.get() {
                 return;
             }
-            let manager = manager.clone();
+            let parent = ws.parent.clone();
+            let ws_confirm = ws.clone();
             let profile_id = profile_id.clone();
             let package_id = package_id.clone();
+            let pkg = Rc::clone(&pkg);
             let revision = Rc::clone(&revision);
             let status = status.clone();
             let state_label = state_label.clone();
             let saving = Rc::clone(&saving);
-            let dirty = dirty.clone();
             let reset = reset_button.clone();
             let editor_buffer = editor_buffer.clone();
             let original = Rc::clone(&original);
@@ -395,6 +420,9 @@ pub(super) fn render_inline_json_editor(
                 ),
                 &gettext("Clear override"),
                 move || {
+                    if ws_confirm.editor_generation.get() != editor_generation || saving.get() {
+                        return;
+                    }
                     saving.set(true);
                     if let Some(button) = reset.upgrade() {
                         button.set_sensitive(false);
@@ -407,8 +435,12 @@ pub(super) fn render_inline_json_editor(
                         "package_id": package_id,
                         "expected_revision": expected_revision,
                     });
-                    request_async(&manager, command, move |result| {
+                    let ws_done = ws_confirm.clone();
+                    request_async(&ws_confirm.manager, command, move |result| {
                         saving.set(false);
+                        if ws_done.editor_generation.get() != editor_generation {
+                            return;
+                        }
                         match result {
                             Ok(response) => {
                                 let valid = response.get("profile_id").and_then(Value::as_str)
@@ -430,7 +462,9 @@ pub(super) fn render_inline_json_editor(
                                         *original.borrow_mut() = defaults.to_owned();
                                         editor_buffer.set_text(defaults);
                                     }
-                                    dirty.clear();
+                                    let latest_json = original.borrow().clone();
+                                    ws_done.update_package_summary(&pkg, latest_json, false);
+                                    ws_done.dirty.clear();
                                     if let Some(state_label) = state_label.upgrade() {
                                         state_label.set_text(&gettext("No preset override"));
                                     }

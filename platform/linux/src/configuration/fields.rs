@@ -5,21 +5,21 @@ use super::*;
     reason = "GTK callbacks pass individual widget handles and operation state"
 )]
 pub(super) fn reload_profile_configuration(
-    manager: ManagerClient,
+    ws: ConfigWorkspace,
     profile_id: String,
-    package_id: String,
+    pkg: SharedConfigPackage,
+    expected_generation: u64,
     editor_buffer: gtk::TextBuffer,
     original: Rc<RefCell<String>>,
     expected_revision: Rc<Cell<u64>>,
     saving: Rc<Cell<bool>>,
-    dirty: ConfigDirtyState,
     status: Label,
     state_label: gtk::glib::WeakRef<Label>,
     reset_button: gtk::glib::WeakRef<Button>,
     save_button: gtk::glib::WeakRef<Button>,
     reload_button: gtk::glib::WeakRef<Button>,
 ) {
-    if saving.get() {
+    if ws.editor_generation.get() != expected_generation || saving.get() {
         return;
     }
     saving.set(true);
@@ -34,12 +34,17 @@ pub(super) fn reload_profile_configuration(
     }
     status.set_text(&gettext("Reloading saved preset JSON…"));
 
+    let package_id = pkg.borrow().package_id.clone();
     let command = json!({
         "type": "list-profile-mods",
         "profile_id": profile_id,
     });
-    request_async(&manager, command, move |response| {
+    let ws_done = ws.clone();
+    request_async(&ws.manager, command, move |response| {
         saving.set(false);
+        if ws_done.editor_generation.get() != expected_generation {
+            return;
+        }
         match response {
             Ok(response) => {
                 let result = (|| {
@@ -64,7 +69,8 @@ pub(super) fn reload_profile_configuration(
                 if let Some((revision, has_override, config_json)) = result {
                     *original.borrow_mut() = config_json.clone();
                     editor_buffer.set_text(&config_json);
-                    dirty.clear();
+                    ws_done.update_package_summary(&pkg, config_json, has_override);
+                    ws_done.dirty.clear();
                     expected_revision.set(revision);
                     if let Some(label) = state_label.upgrade() {
                         label.set_text(&if has_override {
