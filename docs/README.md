@@ -1,14 +1,25 @@
 # Documentation index
 
-## Product
+Find Waypoint's user guides, product contracts, architecture documents, references, and contributor standards here.
 
+## User documentation
+
+- [Using Waypoint (user guide)](user-guide/README.md)
+- [Library, modes, and launch routes](onboarding-and-modes.md)
+
+## Project and product
+
+- [README](../README.md)
+- [Product context and terminology](../CONTEXT.md)
 - [First-release scope](product/first-release-scope.md)
 - [First-release feature list](../FEATURES.md)
-- [Library and launch routes](onboarding-and-modes.md)
+- [Changelog](../CHANGELOG.md)
+- [Security policy](../SECURITY.md)
 
 ## Architecture
 
 - [System overview](architecture/overview.md)
+- [Shared Rust crates](../crates/README.md)
 - [Desktop and in-game UI/UX](architecture/ui-ux.md)
 - [Game discovery](architecture/game-discovery.md)
 - [Catalogs and updates](architecture/catalogs.md)
@@ -27,13 +38,13 @@
 
 ## Development and operations
 
+- [Contributing](../CONTRIBUTING.md)
 - [Agent workflow](development/agent-workflow.md)
 - [Documentation standard](development/documentation-standard.md)
 - [Localization guide](development/localization.md)
 - [Verification plan](development/verification-plan.md)
 - [Release packages](release-packages.md)
 - [Release checklist](release-checklist.md)
-- [User guide](user-guide/README.md)
 
 ## Decisions
 

@@ -1,6 +1,8 @@
 # Waypoint app updates
 
-**Status:** stable/nightly release selection and size/digest-verified staging are implemented in `crates/updates` and exposed through the versioned manager API. Native Settings flows for update checks and explicit or opt-in startup staging are connected in all three shells, but have not yet been built or runtime verified. Manual checks always require a separate staging confirmation, even when startup staging is enabled. The Rust staging store retains receipts for offline recovery of previously staged packages. Last-success cache presentation, OS installation, automatic rollback, and first-launch verification remain incomplete. The shared core never replaces the running application.
+**Status:** Implemented (stable/nightly checks, SHA-256 staging, and offline staged-update recovery in Rust core and all three native Settings UIs; last-success cache presentation, OS installation, automatic rollback, first-launch verification, and interactive runtime verification remain incomplete).
+
+Stable and nightly release selection, size/digest-verified staging, and receipt-backed offline recovery are implemented in `crates/updates` and exposed through the versioned manager API. Native Settings flows for update checks, explicit or opt-in startup staging, and offline staged-update recovery are connected in all three desktop shells; manual checks always require a separate staging confirmation even when startup staging is enabled. The shared core never replaces the running application.
 
 ## Separate update and support checks
 
@@ -28,7 +30,7 @@ The release checker uses the official GitHub Releases API and requires a platfor
 
 Stable checks use the [latest full GitHub release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). Nightly checks inspect the most recent 100 releases for a newer nightly sequence. The update checker selects the same installable package filenames published by the release pipeline: `Waypoint-windows-x86_64.zip`, `Waypoint-macos-arm64.zip`, and `Waypoint-linux-x86_64.AppImage`. Stable and nightly releases reuse these names; the selected release tag identifies the package. Nightly builds embed the GitHub run number only when the workflow is publishing a release, so a nightly comparison can distinguish the installed run from the latest published run.
 
-Each published release must have platform-built packages and a `PACKAGE-METADATA.json` artifact record containing release platform, Rust target, source commit, explicit unsigned status, package paths, and SHA-256 for each file. The hosted release gate rejects missing or inaccurate integrity metadata and publishes a build-provenance attestation. It does not claim that an unsigned package is publisher-signed or trusted by the operating system.
+Each published release must have platform-built packages and a `PACKAGE-METADATA.json` artifact record containing release platform, Rust target, source commit, explicit unsigned status, package paths, and SHA-256 for each file. The hosted release gate rejects missing or inaccurate integrity metadata and publishes a build-provenance attestation when supported by the repository visibility and GitHub plan, otherwise retaining `SHA256SUMS` and workflow provenance links. It does not claim that an unsigned package is publisher-signed or trusted by the operating system.
 
 Build packages on the matching GitHub-hosted OS runner. Do not publish raw `target/release` directories as user-installable releases. Keep unsigned-package warnings and platform-specific installation limitations visible in update and release screens.
 
@@ -36,9 +38,12 @@ Build packages on the matching GitHub-hosted OS runner. Do not publish raw `targ
 
 Each download uses a private temporary path. Waypoint checks the byte count and digest before publishing the package at its final name. It then writes and syncs a separate versioned receipt before renaming it into place. A failed or interrupted download cannot produce a new valid receipt. A crash may leave a temporary file, which recovery ignores. Staging the same release again rechecks the file and recreates any missing receipt.
 
-The Rust API `staged_update_tags` lists candidate tags for the current target without reading package contents. Call `recover_staged_update` on a worker before offering a package for manual installation. It derives the filename from the target and tag, checks the receipt schema, rejects links and non-regular files, and recomputes the package digest offline. This check detects corruption but cannot authenticate a locally modified receipt. Keep the unsigned warning visible.
+The Rust API (`crates/updates/src/recovery.rs`) exposes `staged_update_tags` and `recover_staged_update`, wired to the versioned manager commands `list-staged-updates` and `recover-staged-update`:
 
-Older staged releases remain available by tag. A prior package may never have run successfully, so this history alone cannot prove that a rollback will work. Recovery does not write profiles, settings, installation directories, or game files.
+- `list-staged-updates` (`staged_update_tags`) lists candidate tags for the current platform target without reading package contents.
+- `recover-staged-update` (`recover_staged_update`) runs on a worker thread before offering a package for manual installation. It derives the filename from the target and tag, validates the receipt schema, rejects links and non-regular files, and recomputes the package SHA-256 offline. This check detects corruption but cannot authenticate a locally modified receipt.
+
+All three native desktop shells surface retained staged releases in Settings with offline SHA-256 re-verification, verified staged file path display, and visible unsigned-package warnings. Older staged releases remain available by tag. A prior package may never have run successfully, so this history alone cannot prove that a rollback will work. Recovery does not write profiles, settings, installation directories, or game files.
 
 ## Acceptance criteria
 

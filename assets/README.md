@@ -1,3 +1,5 @@
 # Shared assets
 
-Store Waypoint-owned icons and externalized user-facing strings here. Do not copy art, brand assets, or catalog content from reference projects without license and provenance review. Shells load the same message IDs while keeping platform layout/native controls local.
+Store Waypoint-owned artwork and cross-platform icons in this directory (see [icon assets](icons/README.md)). Do not copy or redistribute third-party art, brand assets, or catalog content without license and provenance review.
+
+Localized user-facing strings do not live here; each native desktop shell owns its platform localization resources as documented in [the localization guide](../docs/development/localization.md).

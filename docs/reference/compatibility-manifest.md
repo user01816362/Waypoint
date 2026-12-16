@@ -1,39 +1,54 @@
 # Compatibility manifest
 
-**Status:** proposed schema. No game entries are supported yet.
+**Status:** Implemented (schema version 1 enforced by CI; `cells` remains `[]` with zero runtime-verified games).
 
-The machine-readable release matrix is [`support/compatibility.json`](../../support/compatibility.json). This document defines its intent. An empty `cells` list means no game/mod runtime is supported; it is not permission to infer compatibility from a manager's own game-detection result.
+The machine-readable release matrix is [`support/compatibility.json`](../../support/compatibility.json). An empty `cells` list means no game or mod runtime is supported; it is not permission to infer compatibility from a manager's own game-detection result. Both `crates/compatibility` (with `#[serde(deny_unknown_fields)]`) and CI ([`.github/scripts/check_docs.py`](../../.github/scripts/check_docs.py) and [`.github/scripts/check_release_ready.py`](../../.github/scripts/check_release_ready.py)) enforce this exact schema.
 
-## Required fields
+## Root fields
 
-The root object contains `schema_version`, `release_platforms`, `build_targets`, and `cells`. `build_targets` maps each release key to its GitHub runner, optional digest-pinned build container, and Rust target triple. CI asserts the actual runner host and builds the declared target; runtime verification remains separate.
+The root object contains four required fields and rejects unknown fields:
 
-| Field | Purpose |
+| Field | Requirement |
 |---|---|
-| `schema_version` | Version the manifest format independently of the app |
-| `game_id` | Stable internal game identifier |
-| `game_version` / `build_fingerprint` | Exact tested game release or executable evidence |
-| `release_platform` | Release target key, such as `windows-x86_64`, `macos-arm64`, or `linux-x86_64` |
-| `os` / `os_version` | Platform and tested OS baseline |
-| `cpu` | Exact CPU architecture and process bitness |
-| `engine` / `runtime` | Engine and backend, such as Unity Mono or IL2CPP, only when verified |
-| `execution_environment` / `process_namespace` | Native vs Proton/Wine and the process/filesystem namespace in which the game executes |
-| `graphics_api` | Render integration target for the in-game menu |
-| `loader_id` / `loader_version` | Exact supported loader or native adapter |
-| `payload_id` / `payload_version` | Expected Waypoint payload identity and version |
-| `launch_route` | Verified launcher/process hand-off |
-| `capabilities` | Supported install, ordering, config, reload, and shutdown behaviors |
-| `artifacts` | Source, version, hash/signature, destination, and owned files |
-| `status` | One of `source-reviewed`, `build-verified`, `runtime-verified`, or `unsupported` |
-| `verified_on` / `evidence_ref` | Date and review/test record |
-| `limitations` | Known unsupported behaviors and user-facing explanation |
+| `schema_version` | Must be `1`. |
+| `release_platforms` | Non-empty deduplicated list of release target keys (`windows-x86_64`, `macos-arm64`, `linux-x86_64`). |
+| `build_targets` | Exactly one object per declared release platform with required non-empty strings `release_platform`, `runner`, `rust_target`, and `host_target`, plus an optional `container_image` string that must include an `@sha256:` digest when set. |
+| `cells` | Array of compatibility cell objects (currently `[]`). |
+
+CI asserts that the hosted runner's Rust `host_target` matches the declared entry and builds `rust_target`. Compilation and packaging verify the build target only; runtime game verification remains separate (see [supported platforms](supported-platforms.md)).
+
+## Cell fields
+
+Each object in `cells` requires all 16 non-empty string fields below and accepts one optional `capabilities` object. Any unknown field is rejected by `crates/compatibility`.
+
+| Field | Required | Purpose and allowed values |
+|---|---|---|
+| `release_platform` | Yes | Declared release target key (`windows-x86_64`, `macos-arm64`, or `linux-x86_64`). |
+| `game_id` | Yes | Stable internal game identifier. |
+| `game_build` | Yes | Exact tested game build or release identifier. |
+| `os_version` | Yes | Tested operating-system baseline version. |
+| `cpu` | Yes | Exact CPU architecture (for example, `x86_64` or `arm64`). |
+| `runtime` | Yes | Verified engine/runtime backend (for example, Unity Mono or IL2CPP). |
+| `loader` | Yes | Verified loader or native adapter identifier. |
+| `adapter_version` | Yes | Exact Waypoint adapter version for this cell. |
+| `graphics_api` | Yes | Graphics API target for the in-game menu integration. |
+| `launch_route` | Yes | Verified launcher or process hand-off route. |
+| `menu_route` | Yes | Verified in-game menu rendering and input route. |
+| `execution_environment` | Yes | One of `native`, `proton`, or `wine`. |
+| `process_namespace` | Yes | Process and filesystem namespace in which the game executes (for example, `host`). |
+| `status` | Yes | One of `source-reviewed`, `build-verified`, `runtime-verified`, or `unsupported`. |
+| `verified_on` | Yes | Verification date string. |
+| `evidence_ref` | Yes | URL or safe repository-relative path (no leading `/` and no `..` path segments) pointing to the narrative verification record. |
+| `capabilities` | Optional | `AdapterCapabilities` object declaring independent Tier 1 and Tier 2 booleans (all default to `false`): `identity_verified`, `content_deployment`, `loader_orchestration`, and `waypoint_payload_menu`. See [ADR-0002](../decisions/ADR-0002-runtime-loading.md). |
+
+Both `crates/compatibility` and CI reject duplicate cell identities across the 13 identity fields (`release_platform`, `game_id`, `game_build`, `os_version`, `cpu`, `runtime`, `loader`, `adapter_version`, `graphics_api`, `launch_route`, `menu_route`, `execution_environment`, and `process_namespace`).
 
 ## Matching behavior
 
 1. Identify the game from read-only metadata and the user-selected path.
-2. Collect build, architecture, runtime, loader, and platform evidence.
-3. Compare every required field with a manifest entry.
-4. Permit Modded launch only for a matching `runtime-verified` entry.
-5. If evidence is missing or contradictory, report `unsupported` and leave game files unchanged.
+2. Collect build, architecture, runtime, loader, execution-environment, namespace, graphics, and platform evidence.
+3. Compare all 13 identity fields against the manifest entries.
+4. Permit Modded launch only for a unique matching `runtime-verified` entry.
+5. If evidence is missing, unverified, or contradictory, report `unsupported` and leave game files unchanged.
 
-Stable release publication checks that each declared `release_platform` has a `runtime-verified` cell with required evidence. An unsigned nightly may be published without game support only as a manager preview that keeps modded launch disabled. The manifest is not a means to bypass a failed check. Updating support requires new evidence and a reviewed manifest change.
+Stable release publication runs [`.github/scripts/check_release_ready.py`](../../.github/scripts/check_release_ready.py) to verify that each declared `release_platform` has a `runtime-verified` cell with required evidence. An unsigned nightly may be published without game support only with `--allow-unsupported-games` as a manager preview that keeps modded launch disabled. The manifest is not a means to bypass a failed check; updating support requires new evidence and a reviewed manifest change.

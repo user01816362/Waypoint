@@ -8,12 +8,12 @@ Use Diátaxis to match the reader's task:
 
 | Type | Reader need | Waypoint example |
 |---|---|---|
-| Tutorial | Learn through a guided first result | Set up one supported game and launch a profile |
-| How-to | Complete or recover a task | Update a mod, switch profiles, restore original game files |
+| Tutorial | Learn through a guided first result | Set up one supported game and launch a preset |
+| How-to | Complete or recover a task | Update a mod, switch presets, restore original game files |
 | Explanation | Understand why the system behaves this way | Runtime adapter boundary and platform differences |
-| Reference | Look up exact facts | Compatibility matrix, manifest fields, settings, error codes |
+| Reference | Look up exact facts | Compatibility matrix, manifest fields, settings, error codes, activity codes |
 
-Product requirements and ADRs are planning records; user guides do not carry unresolved design debate.
+Product requirements and ADRs are planning records; user guides do not carry unresolved design debate. User-facing documentation uses **Preset** for the UI concept, while internal specifications, storage formats, and command protocols use `profile` (see the [glossary](../reference/glossary.md)).
 
 ## Markdown rules
 
@@ -35,4 +35,4 @@ Use `Draft`, `Proposed`, `Accepted`, `Implemented`, `Verified`, and `Superseded`
 
 ## Keep docs current
 
-Update the canonical spec and relevant user guide in the same change as product behavior. Keep `README.md`, compatibility status, index, and release notes aligned. Explain rationale and gotchas that cannot be found directly in code/config; link to cheap lookups instead of copying them.
+Update the canonical spec and relevant user guide in the same change as product behavior. Keep [README.md](../../README.md), [supported-platform status](../reference/supported-platforms.md), the [documentation index](../README.md), and [CHANGELOG.md](../../CHANGELOG.md) aligned. Explain rationale and gotchas that cannot be found directly in code/config; link to cheap lookups instead of copying them.

@@ -1,6 +1,6 @@
 # Windows release packaging
 
-Windows release assets are unsigned. The GitHub-hosted Windows x64 job packages a test-only unsigned MSIX and a portable ZIP; no code-signing certificate, timestamp service, or signing secret is used. SHA-256 hashes and GitHub build provenance provide integrity and build-origin information, not publisher authenticity.
+Windows release assets are unsigned. The GitHub-hosted Windows x64 job runs [`packaging/windows/package.ps1`](package.ps1) to package a test-only unsigned MSIX and a portable ZIP; no code-signing certificate, timestamp service, or signing secret is used. SHA-256 hashes and GitHub build provenance (attached when repository visibility and plan support it) provide integrity and build-origin information, not publisher authenticity.
 
 ## Inputs
 
@@ -35,9 +35,9 @@ The workflow must put that OID in the disposable manifest used to create the uns
 
 ## Package verification and output
 
-The script rejects missing or ambiguous build inputs, reparse-point files, non-x64 application binaries, version or package-identity mismatches, and unsafe or duplicate ZIP entry paths. It extracts the generated ZIP into a temporary directory and compares each entry digest with its source. It records a SHA-256 digest for every release file. It does not claim that an unsigned file has a platform signature.
+`packaging/windows/package.ps1` rejects missing or ambiguous build inputs, reparse-point files, non-x64 native binaries (allowing only x64 or managed AnyCPU IL-only app-local runtime DLLs), version or package-identity mismatches, and unsafe or duplicate ZIP entry paths. It validates both the staged and final copied MSIX identities and extracts both the staged and final copied portable ZIP archives into temporary directories to compare every entry's SHA-256 digest against its source. It records a SHA-256 digest for every release file and does not claim that an unsigned file has a platform signature.
 
-Only after the MSIX identity and portable ZIP contents pass validation does the script write `PACKAGE-METADATA.json`. The release checker validates the exact package file list and SHA-256 values. GitHub provenance is attached separately by the release workflow.
+Only after the MSIX identity and portable ZIP contents pass validation does `packaging/windows/package.ps1` atomically write `PACKAGE-METADATA.json`. The release checker validates the exact package file list and SHA-256 values. GitHub build-provenance attestation is attached separately by the release workflow when repository visibility and plan support it.
 
 Final files:
 

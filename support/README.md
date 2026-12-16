@@ -1,3 +1,6 @@
-# Compatibility data
+# Support data
 
-`compatibility.json` is the machine-readable source of release support cells. The schema guide is [the compatibility manifest reference](../docs/reference/compatibility-manifest.md). The empty cell list means Waypoint currently supports no game/runtime combinations. A public release must not claim support until the exact cells are runtime-verified.
+This directory holds machine-readable support and catalog metadata embedded with or published for Waypoint.
+
+- `compatibility.json`: the machine-readable manifest of release platforms, build targets, and runtime-verified game support cells. See [the compatibility manifest reference](../docs/reference/compatibility-manifest.md). The empty `cells: []` list means Waypoint currently supports no runtime-verified game/runtime combinations; a public release must not claim support until exact cells are runtime-verified.
+- `catalog.json`: the included official Waypoint catalog index (`waypoint-official`). See [catalog sources and cached metadata](../docs/architecture/catalogs.md). It currently publishes `"packages": []` until official catalog listings are reviewed and published.

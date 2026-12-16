@@ -1,10 +1,10 @@
 # Localization
 
-This guide records the localization resource conventions for Waypoint’s three native desktop shells: macOS SwiftPM `.lproj` tables, Linux GNU gettext catalogs, and Windows WinUI `.resw` resources.
+This guide records the localization resource conventions and CI verification gates for Waypoint's three native desktop shells: macOS SwiftPM `.lproj` tables, Windows WinUI `.resw` resources, and Linux GNU gettext catalogs.
 
 ## Resource ownership
 
-Each shell owns the strings presented by its native UI and loads them through that platform’s resource system. Keep translation resources near the shell that consumes them. Shared Rust use cases should return stable error codes and structured values rather than translated prose; each shell can then present the same state using its native localization resources.
+Each shell owns the strings presented by its native UI and loads them through that platform's resource system. Keep translation resources near the shell that consumes them. Shared Rust use cases return stable error codes, activity event codes, and structured values rather than translated prose; each shell presents the same state using its native localization resources.
 
 Do not localize protocol field names, enum values, serialized identifiers, file formats, SF Symbols, URLs, or paths. Translate labels and descriptions at the presentation boundary. Keep dynamic values as separate arguments and use positional placeholders when a sentence may need a different word order in another language.
 
@@ -16,9 +16,11 @@ The SwiftPM executable target declares `defaultLocalization: "en"` and processes
 platform/macos/Sources/Waypoint/Resources/en.lproj/Localizable.strings
 ```
 
-SwiftPM generates `Bundle.module` for targets that declare resources. The macOS shell resolves keys through that package bundle; it must not assume the resource bundle’s installed path or rely on the app’s main bundle. Add another locale as a matching `<locale>.lproj/Localizable.strings` directory while keeping key names stable. Apple documents both package localization and resource-bundle access in [Localizing Package Resources](https://developer.apple.com/documentation/xcode/localizing-package-resources) and [Bundling Resources with a Swift Package](https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/bundlingresources/).
+SwiftPM generates `Bundle.module` for targets that declare resources. The macOS shell resolves keys through that package bundle; it must not assume the resource bundle's installed path or rely on the app's main bundle. Add another locale as a matching `<locale>.lproj/Localizable.strings` directory while keeping key names stable. Apple documents both package localization and resource-bundle access in [Localizing Package Resources](https://developer.apple.com/documentation/xcode/localizing-package-resources) and [Bundling Resources with a Swift Package](https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/bundlingresources/).
 
-For an Xcode-managed app target, Apple’s [String Catalog](https://developer.apple.com/documentation/Xcode/localizing-and-varying-text-with-a-string-catalog) is its current catalog-based workflow. Waypoint’s macOS shell is presently a SwiftPM executable, so this implementation uses the SwiftPM `.lproj` resource layout rather than assuming an Xcode project or catalog build phase.
+The macOS shell externalizes its visible labels, help text, accessibility labels, and shell-owned status and error messages into `Localizable.strings`. English is the default locale, and the shell follows the operating-system locale without an in-app language selector.
+
+For an Xcode-managed app target, Apple's [String Catalog](https://developer.apple.com/documentation/Xcode/localizing-and-varying-text-with-a-string-catalog) is its current catalog-based workflow. Waypoint's macOS shell is presently a SwiftPM executable, so this implementation uses the SwiftPM `.lproj` resource layout rather than assuming an Xcode project or catalog build phase.
 
 ## Windows: WinUI resource files
 
@@ -41,51 +43,74 @@ platform/linux/po/waypoint.pot
 platform/linux/po/en.po
 ```
 
-`POTFILES.in` lists Rust sources for extraction and `LINGUAS` lists `en`. GNU gettext 0.24 or newer supports Rust source files. From `platform/linux`, refresh catalogs with:
+`platform/linux/po/POTFILES.in` currently lists **49** Rust source files for extraction, and `LINGUAS` lists `en`. Register any new GTK `.rs` file that calls `gettext` or `ngettext` in `POTFILES.in`. GNU gettext 0.24 or newer supports Rust source files; hosted validation builds checksum-pinned **GNU gettext 1.0** from the official source archive to avoid runner packages that predate Rust extraction and runs the exact catalog check from [`.github/workflows/build.yml`](../../.github/workflows/build.yml):
 
 ```sh
+set -euo pipefail
+cd platform/linux
+sources=()
+while IFS= read -r source; do
+  [[ -z "$source" ]] || sources+=("$source")
+done < po/POTFILES.in
 xgettext --language=Rust --from-code=UTF-8 \
   --keyword=gettext --keyword=ngettext:1,2 \
-  --package-name=Waypoint --package-version=0.1.0 \
-  --msgid-bugs-address=https://github.com/user01816362/Waypoint/issues \
-  --output=po/waypoint.pot $(cat po/POTFILES.in)
-msgmerge --update --backup=none po/en.po po/waypoint.pot
+  --package-name=Waypoint \
+  --output="$RUNNER_TEMP/waypoint-current.pot" "${sources[@]}"
+msgmerge --quiet --no-fuzzy-matching --no-location \
+  --output-file="$RUNNER_TEMP/waypoint-template.po" \
+  po/en.po po/waypoint.pot
+msgcmp "$RUNNER_TEMP/waypoint-template.po" "$RUNNER_TEMP/waypoint-current.pot"
+msgmerge --quiet --no-fuzzy-matching --no-location \
+  --output-file="$RUNNER_TEMP/waypoint-en.po" \
+  po/en.po "$RUNNER_TEMP/waypoint-current.pot"
+msgcmp "$RUNNER_TEMP/waypoint-en.po" "$RUNNER_TEMP/waypoint-current.pot"
 msgfmt --check --check-header --check-format \
-  --output-file=/dev/null po/en.po
+  --output-file=/dev/null "$RUNNER_TEMP/waypoint-en.po"
 ```
 
-The call sites use `gettext` and `ngettext`; plural strings are kept as plural catalog entries. Named placeholders in dynamic messages must be preserved and can be reordered by translators. GNU’s Rust extractor marks these entries for Rust-format checking, so `msgfmt --check-format` checks placeholder syntax and matching names.
+When adding or changing strings, regenerate `po/waypoint.pot` with `xgettext`, update `po/en.po` with `msgmerge --update --backup=none`, and run the validation commands above. The call sites use `gettext` and `ngettext`; plural strings are kept as plural catalog entries. Named placeholders in dynamic messages must be preserved and can be reordered by translators. GNU's Rust extractor marks these entries for Rust-format checking, so `msgfmt --check-format` checks placeholder syntax and matching names.
 
-At startup the Linux shell binds the `waypoint` domain and UTF-8 output codeset before the GTK application runs. GTK initializes the process locale from the user’s system locale before the activation callback builds translated widgets. The shell does not call `gettextrs::setlocale` or `TextDomain::init`: RustSec advisory RUSTSEC-2026-0244 identifies the pre-0.8 `setlocale` API and `TextDomain::init` as unsound because they access process environment without synchronization; the APIs were marked unsafe in 0.8.0. The Linux shell uses gettext-rs 0.9.0 and avoids those global-locale APIs.
+At startup the Linux shell binds the `waypoint` domain and UTF-8 output codeset before the GTK application runs. GTK initializes the process locale from the user's system locale before the activation callback builds translated widgets. The shell does not call `gettextrs::setlocale` or `TextDomain::init`: RustSec advisory RUSTSEC-2026-0244 identifies the pre-0.8 `setlocale` API and `TextDomain::init` as unsound because they access process environment without synchronization; the APIs were marked unsafe in 0.8.0. The Linux shell uses `gettext-rs` 0.9.0 and avoids those global-locale APIs.
 
-Package compiled catalogs at `share/locale/<locale>/LC_MESSAGES/waypoint.mo`; the runtime finds this directory relative to the installed executable prefix. `WAYPOINT_LOCALEDIR` can override it for development or a nonstandard bundle layout. Linux package creation compiles each catalog listed in `LINGUAS` and places it beside the binary's locale directory in both portable package formats. English is the only locale included in the current release source. Adding a language requires a matching `.po` file and an entry in `LINGUAS`.
+The Linux packaging script compiles each catalog listed in `LINGUAS` with `msgfmt` and installs it at `usr/share/locale/<locale>/LC_MESSAGES/waypoint.mo` inside `AppDir`, which is packaged into both `.AppImage` and `.tar.zst`; the runtime resolves that directory relative to the installed executable prefix (with `WAYPOINT_LOCALEDIR` available as a development override). English is the only locale currently included; adding another language requires a matching `.po` file and an entry in `LINGUAS`. GTK's Rust book covers [internationalization with gettext](https://gtk-rs.org/gtk4-rs/stable/latest/book/i18n.html), and the [GNU gettext manual](https://www.gnu.org/software/gettext/manual/gettext.html) defines extraction, plural forms, and compilation.
 
-GTK’s Rust book covers [internationalization with gettext](https://gtk-rs.org/gtk4-rs/stable/latest/book/i18n.html); the [GNU gettext manual](https://www.gnu.org/software/gettext/manual/gettext.html) defines catalog extraction, plural forms, and compilation. The Linux package scripts compile the catalogs listed in `LINGUAS` and place them under `usr/share/locale` in both portable package formats. Hosted validation builds checksum-pinned GNU gettext 1.0 from the official source archive, regenerates the Rust message template into a temporary file, and compares its message set against both the checked-in template and English catalog. This avoids runner images whose packaged `xgettext` predates Rust extraction support and catches source changes that would otherwise leave the catalog set stale.
+## Error and activity code verification
+
+The `validate` job in [`.github/workflows/build.yml`](../../.github/workflows/build.yml) runs two cross-platform parity gates across all three native shells:
+
+| Gate | Scope | Native shell coverage verified |
+|---|---|---|
+| `python3 .github/scripts/check_error_resources.py` | **29** manager error codes extracted from `crates/desktop-ffi/src/protocol/errors.rs` and `crates/desktop-ffi/src/**/*.rs` | macOS `manager.error.<code>` in `Localizable.strings`, Windows `ManagerError_<code>` in `Resources.resw`, and Linux match arms in `platform/linux/src/errors.rs` |
+| `python3 .github/scripts/check_activity_resources.py` | **91** registered user-visible activity codes in `KNOWN_ACTIVITY_CODES` (`crates/desktop-ffi/src/protocol/activity.rs`, excluding internal `"activity_cleared"`) with 1:1 Rust emission parity | macOS `activity.event.<code>` in `Localizable.strings`, Windows `platform/windows/Activity/Diagnostics.cpp` plus **103** verified `Activity*` keys in `Resources.resw` (91 event titles, `ActivityUnknownOperation`, 8 component labels, and 3 level labels), and Linux `platform/linux/src/activity/events.rs` |
+
+Run `python3 .github/scripts/check_activity_resources.py --rust-only` when validating Rust emission-to-registry parity independently of the desktop shells.
+
+All three shells map manager error codes to localized messages and provide a localized fallback for unclassified failures while keeping raw diagnostic details in the Rust response for diagnostic tooling. Because `crates/desktop-ffi/src/protocol/errors.rs` still classifies several legacy errors from English text, update and test the code mapping whenever an existing Rust error message changes.
 
 ## Locale behavior and accessible text
 
-- Follow the operating system’s chosen application locale by default. Waypoint’s stored `system` locale value is a machine setting, not a display string.
-- Use each toolkit’s locale-aware plural facilities when count grammar changes. Do not construct translated sentences by concatenating English fragments.
-- Use leading and trailing layout semantics instead of fixed left and right alignment. Test right-to-left layouts, bidirectional text, expansion, and mixed-script profile names.
+- Follow the operating system's chosen application locale by default. Waypoint's stored `system` locale value is a machine setting, not a display string.
+- Use each toolkit's locale-aware plural facilities when count grammar changes. Do not construct translated sentences by concatenating English fragments.
+- Use leading and trailing layout semantics instead of fixed left and right alignment. Test right-to-left layouts, bidirectional text, expansion, and mixed-script preset (stored `profile`) names.
 - Localize accessible names, hints, dialog titles, and status announcements along with visible labels. Icons do not replace accessible text.
-- Preserve translators’ ability to reorder placeholders. Avoid putting entire sentences into a sequence of interpolated fragments.
+- Preserve translators' ability to reorder placeholders. Avoid putting entire sentences into a sequence of interpolated fragments.
 - Keep app-specific file names and serialized formats stable. A localized display name may differ from a stored ID or filename.
 
 Apple documents [SwiftUI layout direction](https://developer.apple.com/documentation/swiftui/layoutdirection); GTK provides locale direction and bidirectional text through [GTK locale direction](https://docs.gtk.org/gtk4/func.get_locale_direction.html) and [Pango bidirectional text](https://docs.gtk.org/Pango/pango_bidi.html); Microsoft documents [right-to-left layout guidance](https://learn.microsoft.com/en-us/windows/uwp/design/globalizing/adjust-layout-and-fonts--and-support-rtl).
 
 ## API limitations and known boundary
 
-Gettext uses process-global locale and text-domain state. Waypoint binds one domain at process startup and follows the operating-system locale; a runtime language switch or simultaneous per-window locales are not supported. Restart Waypoint after changing the system locale. The settings schema’s `locale` value remains `system` rather than being rewritten to English.
-
-Linux uses the manager error code to select a gettext message. The raw diagnostic stays in the Rust response for diagnostic tools. The bridge still classifies several legacy errors from English text, so test the code mapping when changing existing messages.
-
-## Current macOS scope and known boundary
-
-The macOS shell externalizes its visible labels, help text, accessibility labels, and shell-owned status and error messages into `Localizable.strings`. The English resource is the default locale. The shell follows the operating-system locale; an in-app language selector is not implemented.
-
-The Mac bridge uses `manager.error.<code>` keys and Windows uses `ManagerError_<code>`. All three shells provide a localized fallback for unclassified failures. Run `python3 .github/scripts/check_error_resources.py` to check coverage of the manager codes in the English source resources.
+Gettext uses process-global locale and text-domain state. Waypoint binds one domain at process startup and follows the operating-system locale; a runtime language switch or simultaneous per-window locales are not supported. Restart Waypoint after changing the system locale. The settings schema's `locale` value remains `system` rather than being rewritten to English.
 
 ## Sources
+
+Repository scripts and workflows verified on 2026-12-16:
+
+- [`.github/scripts/check_error_resources.py`](../../.github/scripts/check_error_resources.py)
+- [`.github/scripts/check_activity_resources.py`](../../.github/scripts/check_activity_resources.py)
+- [`.github/workflows/build.yml`](../../.github/workflows/build.yml)
+
+External platform references:
 
 - Apple, [Localizing Package Resources](https://developer.apple.com/documentation/xcode/localizing-package-resources).
 - Apple, [Bundling Resources with a Swift Package](https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/bundlingresources/).
