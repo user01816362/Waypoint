@@ -2,6 +2,7 @@
 import argparse
 import re
 from pathlib import Path
+from xml.etree import ElementTree
 
 EXCLUDED_CODES = {"activity_cleared"}
 
@@ -126,11 +127,23 @@ def main() -> None:
         platform / "macos/Sources/Waypoint/Resources/en.lproj/Localizable.strings"
     ).read_text(encoding="utf-8")
     windows = (platform / "windows/Activity/Diagnostics.cpp").read_text(encoding="utf-8")
+    windows_resw = ElementTree.parse(platform / "windows/Strings/en-US/Resources.resw")
+    windows_resw_keys = {
+        row.attrib["name"]
+        for row in windows_resw.findall("data")
+        if row.attrib.get("name") and (row.findtext("value") or "").strip()
+    }
+    windows_code_keys = dict(
+        re.findall(
+            r'if\s*\(\s*code\s*==\s*L"([a-z][a-z0-9_]*)"\s*\)\s*return\s+Text\(\s*L"(Activity[A-Za-z0-9_]+)"\s*\)\s*;',
+            windows,
+        )
+    )
     linux = (platform / "linux/src/activity/events.rs").read_text(encoding="utf-8")
 
     resources = {
         "macOS": set(re.findall(r'^"activity\.event\.([a-z0-9_]+)" = ".+";', mac, re.M)),
-        "Windows": set(re.findall(r'L"([a-z][a-z0-9_]*)"', windows)),
+        "Windows": set(windows_code_keys),
         "Linux": set(re.findall(r'"([a-z][a-z0-9_]*)"\s*=>', linux)),
     }
 
@@ -139,10 +152,37 @@ def main() -> None:
         missing = sorted(known - available)
         if missing:
             missing_any.append(f"{system} missing {len(missing)} activity codes: {missing}")
+
+    missing_windows_code_keys = sorted(
+        f"{code} -> {key}"
+        for code, key in windows_code_keys.items()
+        if key not in windows_resw_keys
+    )
+    if missing_windows_code_keys:
+        missing_any.append(
+            f"Windows Resources.resw missing {len(missing_windows_code_keys)} activity title keys: "
+            f"{missing_windows_code_keys}"
+        )
+
+    all_windows_activity_keys = set(
+        re.findall(r'Text\(\s*L"(Activity[A-Za-z0-9_]+)"\s*\)', windows)
+    )
+    missing_other_activity_keys = sorted(
+        (all_windows_activity_keys - set(windows_code_keys.values())) - windows_resw_keys
+    )
+    if missing_other_activity_keys:
+        missing_any.append(
+            f"Windows Resources.resw missing {len(missing_other_activity_keys)} Activity* keys "
+            f"referenced by Diagnostics.cpp: {missing_other_activity_keys}"
+        )
+
     if missing_any:
         raise SystemExit("\n".join(missing_any))
 
-    print(f"All native shells cover {len(known)} manager activity codes.")
+    print(
+        f"All native shells cover {len(known)} manager activity codes "
+        f"(including {len(all_windows_activity_keys)} verified Windows Resources.resw keys)."
+    )
 
 
 if __name__ == "__main__":

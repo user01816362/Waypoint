@@ -2,8 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt,
-    fs::{self, File},
+    fmt, fs,
     io::{self, Read},
     path::{Path, PathBuf},
 };
@@ -213,7 +212,7 @@ impl SettingsStore {
         match fs::symlink_metadata(&self.file) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(UserSettings::default()),
             Err(error) => Err(SettingsError::Io(error)),
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            Ok(metadata) if !fs_atomic::is_non_symlink_regular_file(&metadata) => {
                 Err(SettingsError::UnsafePath)
             }
             Ok(metadata) if metadata.len() > MAX_SETTINGS_BYTES => Err(SettingsError::TooLarge {
@@ -221,9 +220,15 @@ impl SettingsStore {
                 limit: MAX_SETTINGS_BYTES,
             }),
             Ok(_) => {
-                let file = File::open(&self.file)?;
+                let file = fs_atomic::open_regular_file_nofollow(&self.file).map_err(|error| {
+                    if error.kind() == io::ErrorKind::InvalidInput {
+                        SettingsError::UnsafePath
+                    } else {
+                        SettingsError::Io(error)
+                    }
+                })?;
                 let opened = file.metadata()?;
-                if !opened.is_file() {
+                if !fs_atomic::is_non_symlink_regular_file(&opened) {
                     return Err(SettingsError::UnsafePath);
                 }
                 if opened.len() > MAX_SETTINGS_BYTES {
@@ -269,7 +274,7 @@ impl SettingsStore {
         settings.validate()?;
         ensure_directory(&self.root)?;
         match fs::symlink_metadata(&self.file) {
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            Ok(metadata) if !fs_atomic::is_non_symlink_regular_file(&metadata) => {
                 return Err(SettingsError::UnsafePath);
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -283,7 +288,13 @@ impl SettingsStore {
                 limit: MAX_SETTINGS_BYTES,
             });
         }
-        fs_atomic::write_atomic(&self.file, &bytes)?;
+        fs_atomic::write_atomic(&self.file, &bytes).map_err(|error| {
+            if error.kind() == io::ErrorKind::InvalidInput {
+                SettingsError::UnsafePath
+            } else {
+                SettingsError::Io(error)
+            }
+        })?;
         Ok(())
     }
 }
@@ -362,7 +373,7 @@ fn migrate_navigation_shortcuts(
 
 fn ensure_directory(path: &Path) -> Result<(), SettingsError> {
     let metadata = fs::symlink_metadata(path)?;
-    if metadata.is_dir() && !metadata.file_type().is_symlink() {
+    if fs_atomic::is_non_symlink_directory(&metadata) {
         Ok(())
     } else {
         Err(SettingsError::UnsafePath)

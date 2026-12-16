@@ -1,7 +1,12 @@
-//! Safe package review and storage in Waypoint-owned application data.
+//! Safe package review, immutable storage in Waypoint-owned application data,
+//! and optional user-confirmed transactional game-folder deployment.
 //!
-//! This crate never writes to a game directory. A future, verified game adapter
-//! must consume the staged package through its own explicit install contract.
+//! Package review, staging, and store operations remain confined to
+//! Waypoint-owned data. Explicit game-folder deployment applies
+//! Thunderstore/BepInEx/MelonLoader layout normalization, protects player save
+//! directories, backs up overwritten files, and supports vanilla restore;
+//! verified modded-launch game adapters remain separate and fail closed in
+//! `support/compatibility.json`.
 
 mod commit;
 mod config_files;
@@ -9,6 +14,7 @@ mod configuration;
 mod conflicts;
 mod deploy;
 mod extraction;
+mod layout;
 mod metadata;
 mod ownership;
 mod recovery;
@@ -24,8 +30,10 @@ pub use config_files::{
 pub use conflicts::ProfileFileConflict;
 pub use deploy::{
     DeploymentBackup, DeploymentEngine, DeploymentFile, DeploymentJournal, DeploymentPhase,
-    DeploymentPlan, DeploymentVerification, RestoreOutcome,
+    DeploymentPlan, DeploymentVerification, PROTECTED_SAVE_PREFIXES, RestoreOutcome,
+    is_protected_save_path,
 };
+pub use layout::PackageLayout;
 
 use extraction::create_directory_tree;
 use extraction::extract_archive;
@@ -41,6 +49,7 @@ use ownership::read_manifest;
 use ownership::validate_manifest;
 use ownership::verify_package_tree;
 use zip_validation::inspect_open_archive;
+use zip_validation::is_windows_reserved_name;
 use zip_validation::preflight_archive;
 use zip_validation::preflight_archive_file;
 use zip_validation::validate_archive_path;

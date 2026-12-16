@@ -42,7 +42,7 @@ use fs4::FileExt;
 use semver::Version as SemanticVersion;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use waypoint_domain::GameId;
+use waypoint_domain::{GameId, fs_atomic};
 
 const REGISTRY_SCHEMA_VERSION: u32 = 4;
 const MAX_REGISTRY_BYTES: u64 = 4 * 1024 * 1024;
@@ -277,7 +277,7 @@ impl InstallationRegistry {
     pub fn open(root: impl AsRef<Path>) -> Result<Self, DiscoveryError> {
         let requested_root = root.as_ref();
         match fs::symlink_metadata(requested_root) {
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Ok(metadata) if !fs_atomic::is_non_symlink_directory(&metadata) => {
                 return Err(DiscoveryError::UnsafeRegistry);
             }
             Ok(_) => {}
@@ -665,7 +665,7 @@ impl InstallationRegistry {
             return Err(DiscoveryError::InvalidPath);
         }
         let metadata = fs::symlink_metadata(path).map_err(|_| DiscoveryError::InvalidPath)?;
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        if !fs_atomic::is_non_symlink_directory(&metadata) {
             return Err(DiscoveryError::InvalidPath);
         }
         let canonical_path = fs::canonicalize(path).map_err(|_| DiscoveryError::InvalidPath)?;
@@ -765,7 +765,7 @@ impl InstallationRegistry {
         }
         ensure_real_directory(&self.root)?;
         match fs::symlink_metadata(&self.file) {
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            Ok(metadata) if !fs_atomic::is_non_symlink_regular_file(&metadata) => {
                 return Err(DiscoveryError::UnsafeRegistry);
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -790,7 +790,7 @@ impl InstallationRegistry {
                 limit: MAX_REGISTRY_BYTES,
             });
         }
-        waypoint_domain::fs_atomic::write_atomic(&self.file, &bytes)?;
+        fs_atomic::write_atomic(&self.file, &bytes)?;
         self.file_digest = Some(Sha256::digest(&bytes).into());
         Ok(())
     }

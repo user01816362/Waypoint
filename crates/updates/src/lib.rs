@@ -8,7 +8,7 @@ pub use recovery::{recover_staged_update, staged_update_tags};
 
 use std::{
     fmt,
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::{self, Read},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -21,7 +21,7 @@ use semver::Version as SemanticVersion;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use url::Url;
-use waypoint_domain::{fs_atomic::sync_directory, sha256_eq, validate_sha256};
+use waypoint_domain::{fs_atomic, sha256_eq, validate_sha256};
 use waypoint_network::{HttpsClient, NetworkError};
 use waypoint_settings::UpdateChannel;
 
@@ -349,7 +349,7 @@ impl UpdateChecker {
         let staging_root = staging_root.as_ref();
         fs::create_dir_all(staging_root)?;
         let metadata = fs::symlink_metadata(staging_root)?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        if !fs_atomic::is_non_symlink_directory(&metadata) {
             return Err(UpdateError::UnsafeStagingPath);
         }
         #[cfg(unix)]
@@ -395,7 +395,7 @@ impl UpdateChecker {
             }
             fs::rename(&temporary, &path)?;
             if let Some(parent) = path.parent() {
-                sync_directory(parent);
+                fs_atomic::sync_directory(parent);
             }
             Ok(())
         })();
@@ -444,7 +444,7 @@ fn reuse_verified_staged(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(UpdateError::Io(error)),
     };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) {
         return Err(UpdateError::UnsafeStagingPath);
     }
     if metadata.len() != update.asset.size_bytes {
@@ -587,7 +587,7 @@ fn expected_asset_name(target: &str) -> Result<&'static str, UpdateError> {
 }
 
 fn digest_file(path: &Path, limit: u64) -> Result<String, UpdateError> {
-    let mut file = File::open(path)?;
+    let mut file = fs_atomic::open_regular_file_nofollow(path)?;
     let mut total = 0_u64;
     let mut digest = Sha256::new();
     let mut buffer = [0_u8; 64 * 1024];

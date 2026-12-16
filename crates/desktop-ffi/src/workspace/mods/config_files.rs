@@ -415,7 +415,9 @@ impl CoreState {
             if target_installation.is_none() {
                 return Err("selected installation is unavailable".to_owned());
             }
-            if !is_under_allowed_installation_config_dir(&relative_path) {
+            if !is_under_allowed_installation_config_dir(&relative_path)
+                || waypoint_packages::is_protected_save_path(&relative_path)
+            {
                 return Err(
                     "package configuration file cannot be synced outside allowed config folders"
                         .to_owned(),

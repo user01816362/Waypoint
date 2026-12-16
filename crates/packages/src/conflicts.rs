@@ -58,11 +58,16 @@ impl PackageStore {
             if manifest.package_id != *package_id || manifest.version != *version {
                 continue;
             }
+            let layout = PackageLayout::detect(&manifest.files);
             for file in &manifest.files {
-                let folded = file.relative_path.to_lowercase();
+                let Some(deploy_path) = layout.map_deploy_path(package_id, &file.relative_path)
+                else {
+                    continue;
+                };
+                let folded = deploy_path.to_lowercase();
                 let entry = by_path
                     .entry(folded)
-                    .or_insert_with(|| (file.relative_path.clone(), Vec::new()));
+                    .or_insert_with(|| (deploy_path, Vec::new()));
                 if !entry.1.iter().any(|(owner, _)| owner == package_id) {
                     entry.1.push((package_id.clone(), file.sha256.clone()));
                 }

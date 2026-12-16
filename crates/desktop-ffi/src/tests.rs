@@ -2363,3 +2363,137 @@ fn prune_unused_packages_completes_batch_when_one_package_is_missing_or_tampered
     drop(manager);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn userdata_mod_config_deploys_and_syncs_while_protected_saves_are_blocked() {
+    let root = test_root("ffi-userdata-saves");
+    let game_dir = root.join("MelonGame");
+    fs::create_dir_all(game_dir.join("UserData/Saves")).unwrap();
+    fs::create_dir_all(game_dir.join("saves")).unwrap();
+    let save_cfg = game_dir.join("UserData/Saves/slot1.cfg");
+    fs::write(save_cfg, "[Save]\nS = 1\n").unwrap();
+    fs::write(game_dir.join("saves/slot1.dat"), b"player-save").unwrap();
+
+    let manager = ManagerClient::open(root.join("app-data")).unwrap();
+    let installation = manager
+        .request(json!({
+            "type": "add-game-installation",
+            "path": game_dir.to_string_lossy()
+        }))
+        .unwrap();
+    let installation_id = installation["id"].as_str().unwrap().to_owned();
+    manager
+        .request(json!({
+            "type": "select-game-installation",
+            "installation_id": installation_id
+        }))
+        .unwrap();
+
+    let profiles = manager.request(json!({"type": "open-mods"})).unwrap();
+    let profile_id = profiles[0]["id"].as_str().unwrap().to_owned();
+
+    let mod_cfg = "[General]\n# Setting type: Boolean\nEnabled = true\n";
+    let melon_zip = root.join("melon-mod.zip");
+    write_custom_zip(
+        &melon_zip,
+        &[
+            ("manifest.json", br#"{"name":"MelonMod"}"#),
+            ("Mods/Sample.dll", b"melon-dll"),
+            ("UserData/ModConfig.cfg", mod_cfg.as_bytes()),
+        ],
+    );
+    let mut rev = import_local_zip(&manager, &profile_id, 1, &melon_zip, "melon-mod", "1.0.0");
+    let enabled = manager
+        .request(json!({
+            "type": "set-profile-mod-enabled",
+            "profile_id": profile_id,
+            "package_id": "melon-mod",
+            "enabled": true,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    rev = enabled["revision"].as_u64().unwrap();
+
+    // Installation config discovery skips UserData/Saves while exposing UserData/ModConfig.cfg.
+    let listed = manager
+        .request(json!({
+            "type": "list-profile-config-files",
+            "profile_id": profile_id,
+            "package_id": "melon-mod"
+        }))
+        .unwrap();
+    let cfg_paths: Vec<&str> = listed["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|file| file["relative_path"].as_str())
+        .collect();
+    assert_eq!(cfg_paths, vec!["UserData/ModConfig.cfg"]);
+
+    let saved = manager
+        .request(json!({
+            "type": "save-profile-config-file",
+            "profile_id": profile_id,
+            "package_id": "melon-mod",
+            "relative_path": "UserData/ModConfig.cfg",
+            "edits": {"General::Enabled": "false"},
+            "expected_revision": rev,
+            "sync_to_installation": true
+        }))
+        .unwrap();
+    rev = saved["revision"].as_u64().unwrap();
+    assert_eq!(saved["synced_to_installation"], true);
+    assert!(
+        fs::read_to_string(game_dir.join("UserData/ModConfig.cfg"))
+            .unwrap()
+            .contains("Enabled = false")
+    );
+
+    let deployed = manager
+        .request(json!({
+            "type": "deploy-profile-to-installation",
+            "profile_id": profile_id,
+            "installation_id": installation_id,
+            "expected_revision": rev,
+            "confirmed": true
+        }))
+        .unwrap();
+    assert_eq!(deployed["phase"], "committed");
+    assert_eq!(deployed["deployed_file_count"], 2);
+    assert!(game_dir.join("Mods/Sample.dll").is_file());
+    assert!(!game_dir.join("manifest.json").exists());
+
+    // Packages targeting UserData/Saves or saves/ must be blocked during preview and deploy.
+    let bad_zip = root.join("bad-save-mod.zip");
+    write_custom_zip(
+        &bad_zip,
+        &[
+            ("manifest.json", br#"{"name":"BadSave"}"#),
+            ("UserData/Saves/slot1.cfg", b"[Save]\nS = 9\n"),
+        ],
+    );
+    rev = import_local_zip(&manager, &profile_id, rev, &bad_zip, "bad-save", "1.0.0");
+    let enabled_bad = manager
+        .request(json!({
+            "type": "set-profile-mod-enabled",
+            "profile_id": profile_id,
+            "package_id": "bad-save",
+            "enabled": true,
+            "expected_revision": rev
+        }))
+        .unwrap();
+    rev = enabled_bad["revision"].as_u64().unwrap();
+    assert!(
+        manager
+            .request(json!({
+                "type": "preview-profile-deployment",
+                "profile_id": profile_id,
+                "installation_id": installation_id,
+                "expected_revision": rev
+            }))
+            .is_err()
+    );
+
+    drop(manager);
+    fs::remove_dir_all(root).unwrap();
+}

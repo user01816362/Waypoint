@@ -1371,3 +1371,429 @@ fn reused_rollback_dir_clears_stale_vanilla_and_override_subdirectories() {
 
     fs::remove_dir_all(root).expect("clean test data");
 }
+
+fn owned_fixture(paths: &[&str]) -> Vec<OwnedFile> {
+    let digest = "a".repeat(64);
+    paths
+        .iter()
+        .map(|path| OwnedFile {
+            relative_path: (*path).to_owned(),
+            size_bytes: 1,
+            sha256: digest.clone(),
+        })
+        .collect()
+}
+
+#[test]
+fn thunderstore_layout_maps_bepinex_pack_plugins_config_melonloader_and_verbatim() {
+    let mod_id = PackageId::new("author-coolmod").expect("valid package ID");
+    let reserved_id = PackageId::new("con").expect("valid package ID");
+
+    // Non-Thunderstore archives stay verbatim.
+    let verbatim_files = owned_fixture(&["plugins/sample.dll", "BepInEx/config/mod.cfg"]);
+    let verbatim = PackageLayout::detect(&verbatim_files);
+    assert_eq!(verbatim, PackageLayout::Verbatim);
+    assert_eq!(
+        verbatim.map_deploy_path(&mod_id, "plugins/sample.dll"),
+        Some("plugins/sample.dll".to_owned())
+    );
+    assert_eq!(verbatim.map_deploy_path(&mod_id, OWNERSHIP_FILE), None);
+
+    // BepInExPack and variant prefixes unwrap verbatim even without manifest.json.
+    let pack_files = owned_fixture(&[
+        "BepInExPack_Valheim/doorstop_config.ini",
+        "BepInExPack_Valheim/BepInEx/core/BepInEx.dll",
+        "BepInExPack/winhttp.dll",
+    ]);
+    let pack_layout = PackageLayout::detect(&pack_files);
+    assert!(matches!(pack_layout, PackageLayout::Thunderstore { .. }));
+    assert_eq!(
+        pack_layout.map_deploy_path(&mod_id, "BepInExPack_Valheim/doorstop_config.ini"),
+        Some("doorstop_config.ini".to_owned())
+    );
+    assert_eq!(
+        pack_layout.map_deploy_path(&mod_id, "BepInExPack_Valheim/BepInEx/core/BepInEx.dll"),
+        Some("BepInEx/core/BepInEx.dll".to_owned())
+    );
+    assert_eq!(
+        pack_layout.map_deploy_path(&mod_id, "BepInExPack/winhttp.dll"),
+        Some("winhttp.dll".to_owned())
+    );
+
+    // Standard Thunderstore BepInEx package rules.
+    let ts_files = owned_fixture(&[
+        "manifest.json",
+        "icon.png",
+        "README.md",
+        "CHANGELOG.md",
+        "LICENSE",
+        "LICENSE.md",
+        "license.txt",
+        "plugins/Mod.dll",
+        "config/mod.cfg",
+        "core/Preload.dll",
+        "RootPlugin.dll",
+        "Hook.mm.dll",
+        "BepInEx/plugins/author-coolmod/AlreadyNested.dll",
+        "BepInEx/patchers/Patch.dll",
+        "BepInEx/core/CoreLib.dll",
+        "BepInEx/config/explicit.cfg",
+        "BepInEx/custom/data.bin",
+        "BepInEx/top.txt",
+    ]);
+    let ts_layout = PackageLayout::detect(&ts_files);
+    assert_eq!(
+        ts_layout,
+        PackageLayout::Thunderstore {
+            has_bepinex_root: true,
+            has_melonloader_root: false,
+            has_melonloader_markers: false,
+        }
+    );
+    for excluded in [
+        "manifest.json",
+        "icon.png",
+        "README.md",
+        "CHANGELOG.md",
+        "LICENSE",
+        "LICENSE.md",
+        "license.txt",
+    ] {
+        assert_eq!(ts_layout.map_deploy_path(&mod_id, excluded), None);
+    }
+    let map_ts = |path| ts_layout.map_deploy_path(&mod_id, path);
+    assert_eq!(
+        map_ts("plugins/Mod.dll"),
+        Some("BepInEx/plugins/author-coolmod/Mod.dll".to_owned())
+    );
+    assert_eq!(
+        map_ts("config/mod.cfg"),
+        Some("BepInEx/config/mod.cfg".to_owned())
+    );
+    assert_eq!(
+        map_ts("core/Preload.dll"),
+        Some("BepInEx/core/Preload.dll".to_owned())
+    );
+    assert_eq!(
+        map_ts("RootPlugin.dll"),
+        Some("BepInEx/plugins/author-coolmod/RootPlugin.dll".to_owned())
+    );
+    assert_eq!(
+        ts_layout.map_deploy_path(&reserved_id, "RootPlugin.dll"),
+        Some("BepInEx/plugins/pkg-con/RootPlugin.dll".to_owned())
+    );
+    assert_eq!(
+        map_ts("Hook.mm.dll"),
+        Some("BepInEx/monomod/author-coolmod/Hook.mm.dll".to_owned())
+    );
+    assert_eq!(
+        map_ts("BepInEx/plugins/author-coolmod/AlreadyNested.dll"),
+        Some("BepInEx/plugins/author-coolmod/AlreadyNested.dll".to_owned())
+    );
+    assert_eq!(
+        map_ts("BepInEx/patchers/Patch.dll"),
+        Some("BepInEx/patchers/author-coolmod/Patch.dll".to_owned())
+    );
+    assert_eq!(
+        map_ts("BepInEx/core/CoreLib.dll"),
+        Some("BepInEx/core/CoreLib.dll".to_owned())
+    );
+    assert_eq!(
+        map_ts("BepInEx/config/explicit.cfg"),
+        Some("BepInEx/config/explicit.cfg".to_owned())
+    );
+    assert_eq!(
+        map_ts("BepInEx/custom/data.bin"),
+        Some("BepInEx/custom/data.bin".to_owned())
+    );
+    assert_eq!(
+        map_ts("BepInEx/top.txt"),
+        Some("BepInEx/top.txt".to_owned())
+    );
+
+    // MelonLoader Thunderstore package rules.
+    let ml_files = owned_fixture(&[
+        "manifest.json",
+        "MelonLoader/Dependencies/Support.dll",
+        "Mods/Core.dll",
+        "UserData/ModConfig.cfg",
+        "Plugins/Boot.dll",
+        "dobby.dll",
+        "Helper.lib.dll",
+        "Bridge.managed.dll",
+        "Loose.dll",
+    ]);
+    let ml_layout = PackageLayout::detect(&ml_files);
+    assert_eq!(
+        ml_layout,
+        PackageLayout::Thunderstore {
+            has_bepinex_root: false,
+            has_melonloader_root: true,
+            has_melonloader_markers: true,
+        }
+    );
+    assert_eq!(
+        ml_layout.map_deploy_path(&mod_id, "Mods/Core.dll"),
+        Some("Mods/Core.dll".to_owned())
+    );
+    assert_eq!(
+        ml_layout.map_deploy_path(&mod_id, "UserData/ModConfig.cfg"),
+        Some("UserData/ModConfig.cfg".to_owned())
+    );
+    assert_eq!(
+        ml_layout.map_deploy_path(&mod_id, "Plugins/Boot.dll"),
+        Some("Plugins/Boot.dll".to_owned())
+    );
+    assert_eq!(
+        ml_layout.map_deploy_path(&mod_id, "dobby.dll"),
+        Some("dobby.dll".to_owned())
+    );
+    assert_eq!(
+        ml_layout.map_deploy_path(&mod_id, "Helper.lib.dll"),
+        Some("UserLibs/Helper.lib.dll".to_owned())
+    );
+    assert_eq!(
+        ml_layout.map_deploy_path(&mod_id, "Bridge.managed.dll"),
+        Some("MelonLoader/Managed/Bridge.managed.dll".to_owned())
+    );
+    assert_eq!(
+        ml_layout.map_deploy_path(&mod_id, "Loose.dll"),
+        Some("Mods/Loose.dll".to_owned())
+    );
+}
+
+#[test]
+fn thunderstore_deploy_conflicts_and_configs_use_normalized_paths_without_false_conflicts() {
+    let root = temp_dir("thunderstore-store-integration");
+    let store = PackageStore::open(root.join("managed")).expect("open store");
+    let version = Version::new("1.0.0").expect("valid version");
+    let alpha = PackageId::new("author-alpha").expect("valid package ID");
+    let beta = PackageId::new("author-beta").expect("valid package ID");
+    let dup = PackageId::new("author-dup").expect("valid package ID");
+
+    let zip_alpha = root.join("alpha.zip");
+    write_zip(
+        &zip_alpha,
+        &[
+            ("manifest.json", br#"{"name":"Alpha"}"#),
+            ("icon.png", b"alpha-icon"),
+            ("README.md", b"# Alpha"),
+            ("Mod.dll", b"alpha-dll"),
+            ("config/alpha.cfg", b"[General]\nEnabled = true\n"),
+            ("config/shared.cfg", b"[Shared]\nMode = 1\n"),
+        ],
+    );
+    let zip_beta = root.join("beta.zip");
+    write_zip(
+        &zip_beta,
+        &[
+            ("manifest.json", br#"{"name":"Beta"}"#),
+            ("icon.png", b"beta-icon"),
+            ("README.md", b"# Beta"),
+            ("Mod.dll", b"beta-dll"),
+            ("BepInEx/config/shared.cfg", b"[Shared]\nMode = 2\n"),
+        ],
+    );
+    let zip_dup = root.join("dup.zip");
+    write_zip(
+        &zip_dup,
+        &[
+            ("manifest.json", br#"{"name":"Dup"}"#),
+            ("plugins/Same.dll", b"one"),
+            ("BepInEx/plugins/Same.dll", b"two"),
+        ],
+    );
+
+    for (id, path) in [(&alpha, &zip_alpha), (&beta, &zip_beta), (&dup, &zip_dup)] {
+        let review = PackageStore::review_archive(path).expect("review archive");
+        let staged = store
+            .stage_archive(path, &review, id.clone(), version.clone())
+            .expect("stage archive");
+        store.commit(staged).expect("commit archive");
+    }
+
+    let entries = store
+        .verified_deployment_entries(&alpha, &version)
+        .expect("verified deployment entries");
+    let deploy_paths: Vec<&str> = entries
+        .iter()
+        .map(|entry| entry.relative_path.as_str())
+        .collect();
+    assert_eq!(
+        deploy_paths,
+        vec![
+            "BepInEx/config/alpha.cfg",
+            "BepInEx/config/shared.cfg",
+            "BepInEx/plugins/author-alpha/Mod.dll",
+        ]
+    );
+    assert!(entries.iter().all(|entry| entry.source_path.is_file()));
+
+    // No false conflicts on manifest.json, icon.png, README.md, or root Mod.dll.
+    let load_order = [(alpha.clone(), version.clone()), (beta, version.clone())];
+    let conflicts = store.profile_file_conflicts(&load_order);
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0].relative_path, "BepInEx/config/shared.cfg");
+    assert!(!conflicts[0].identical_content);
+
+    // Config listing uses mapped deploy paths and reads raw stored sources.
+    let configs = store
+        .list_package_config_files(&alpha, &version)
+        .expect("list normalized config files");
+    let config_paths: Vec<&str> = configs
+        .iter()
+        .map(|cfg| cfg.relative_path.as_str())
+        .collect();
+    assert_eq!(
+        config_paths,
+        vec!["BepInEx/config/alpha.cfg", "BepInEx/config/shared.cfg"]
+    );
+
+    // Intra-package mapped path collisions are rejected.
+    assert!(matches!(
+        store.verified_deployment_entries(&dup, &version),
+        Err(PackageError::InvalidArchive(_))
+    ));
+
+    fs::remove_dir_all(root).expect("clean test data");
+}
+
+#[test]
+fn userdata_mod_configs_deploy_and_sync_while_protected_saves_stay_blocked() {
+    assert!(!is_protected_save_path("UserData/ModConfig.cfg"));
+    assert!(!is_protected_save_path("BepInEx/config/saves.cfg"));
+    assert!(!is_protected_save_path("UserData/saves_backup/mod.cfg"));
+    assert!(is_protected_save_path("UserData/Saves/slot1.cfg"));
+    assert!(is_protected_save_path("userdata/savedata/slot2.ini"));
+    assert!(is_protected_save_path("UserData/Save/slot3.cfg"));
+    assert!(is_protected_save_path("saves/slot1.dat"));
+    assert!(is_protected_save_path("SaveData/world.sav"));
+
+    let root = temp_dir("userdata-vs-saves");
+    let install = root.join("game");
+    let rollback = root.join("rollback");
+    let sources = root.join("sources");
+    fs::create_dir_all(install.join("UserData/Saves")).expect("create saves dir");
+    fs::create_dir_all(install.join("UserData/SaveData")).expect("create savedata dir");
+    fs::create_dir_all(install.join("saves")).expect("create root saves dir");
+    fs::create_dir_all(&sources).expect("create sources dir");
+
+    fs::write(
+        install.join("UserData/ModConfig.cfg"),
+        "[Mod]\nEnabled = true\n",
+    )
+    .expect("write mod cfg");
+    fs::write(
+        install.join("UserData/Saves/slot1.cfg"),
+        "[Save]\nSlot = 1\n",
+    )
+    .expect("write save cfg");
+    fs::write(
+        install.join("UserData/SaveData/slot2.ini"),
+        "[Save]\nSlot = 2\n",
+    )
+    .expect("write savedata ini");
+    fs::write(install.join("saves/slot1.cfg"), "[Save]\nRoot = 1\n").expect("write save");
+
+    let listed = list_directory_config_files(&install, ALLOWED_INSTALLATION_CONFIG_DIRS, 64)
+        .expect("list allowed configs");
+    let listed_paths: Vec<&str> = listed
+        .iter()
+        .map(|file| file.relative_path.as_str())
+        .collect();
+    assert_eq!(listed_paths, vec!["UserData/ModConfig.cfg"]);
+
+    let write_cfg = |rel, text| write_installation_config_file(&install, rel, text);
+    write_cfg("UserData/ModConfig.cfg", "[Mod]\nEnabled = false\n")
+        .expect("sync UserData mod config");
+    assert_eq!(
+        fs::read_to_string(install.join("UserData/ModConfig.cfg")).expect("read synced config"),
+        "[Mod]\nEnabled = false\n"
+    );
+
+    for blocked in [
+        "UserData/Saves/slot1.cfg",
+        "UserData/SaveData/slot2.ini",
+        "saves/slot1.cfg",
+    ] {
+        assert!(matches!(
+            write_cfg(blocked, "[Save]\nSlot = 9\n"),
+            Err(PackageError::InvalidStorePath)
+        ));
+    }
+
+    let protected_prefixes: Vec<String> = PROTECTED_SAVE_PREFIXES
+        .iter()
+        .map(|prefix| (*prefix).to_owned())
+        .collect();
+    let payload = b"[Mod]\nDeployed = true\n";
+    let src = sources.join("mod.cfg");
+    fs::write(&src, payload).expect("write source");
+
+    for blocked in ["UserData/Saves/slot1.cfg", "saves/slot1.dat"] {
+        let blocked_plan = DeploymentPlan {
+            operation_id: "deploy-blocked-save".to_owned(),
+            target_root: install.clone(),
+            rollback_dir: rollback.clone(),
+            protected_prefixes: protected_prefixes.clone(),
+            files: vec![DeploymentFile {
+                relative_path: blocked.to_owned(),
+                source_path: src.clone(),
+                expected_sha256: sha256_hex(payload),
+                size_bytes: payload.len() as u64,
+            }],
+        };
+        assert!(matches!(
+            DeploymentEngine::apply(&blocked_plan),
+            Err(PackageError::InvalidStorePath)
+        ));
+    }
+    assert!(!install.join("saves/slot1.dat").exists());
+
+    let allowed_plan = DeploymentPlan {
+        operation_id: "deploy-userdata-mod".to_owned(),
+        target_root: install.clone(),
+        rollback_dir: rollback.clone(),
+        protected_prefixes,
+        files: vec![DeploymentFile {
+            relative_path: "UserData/ModConfig.cfg".to_owned(),
+            source_path: src,
+            expected_sha256: sha256_hex(payload),
+            size_bytes: payload.len() as u64,
+        }],
+    };
+    let journal = DeploymentEngine::apply(&allowed_plan).expect("deploy UserData/ModConfig.cfg");
+    assert_eq!(journal.phase, DeploymentPhase::Committed);
+    assert_eq!(
+        fs::read(install.join("UserData/ModConfig.cfg")).expect("read deployed cfg"),
+        payload
+    );
+
+    let store = PackageStore::open(root.join("managed")).expect("open store");
+    let ml_pkg = PackageId::new("author-melon").expect("valid package ID");
+    let ml_ver = Version::new("1.0.0").expect("valid version");
+    let ml_zip = root.join("melon.zip");
+    write_zip(
+        &ml_zip,
+        &[
+            ("manifest.json", br#"{"name":"Melon"}"#),
+            ("UserData/ModConfig.cfg", b"[Mod]\nEnabled = true\n"),
+            ("UserData/Saves/slot1.cfg", b"[Save]\nSlot = 1\n"),
+        ],
+    );
+    let review = PackageStore::review_archive(&ml_zip).expect("review melon archive");
+    let staged = store
+        .stage_archive(&ml_zip, &review, ml_pkg.clone(), ml_ver.clone())
+        .expect("stage melon archive");
+    store.commit(staged).expect("commit melon archive");
+    let pkg_configs = store
+        .list_package_config_files(&ml_pkg, &ml_ver)
+        .expect("list package config files");
+    let pkg_config_paths: Vec<&str> = pkg_configs
+        .iter()
+        .map(|file| file.relative_path.as_str())
+        .collect();
+    assert_eq!(pkg_config_paths, vec!["UserData/ModConfig.cfg"]);
+
+    fs::remove_dir_all(root).expect("clean test data");
+}

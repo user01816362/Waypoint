@@ -13,7 +13,6 @@ const DEPLOYMENT_META_FILE: &str = "deployment-meta.json";
 const DEPLOYMENT_META_SCHEMA_VERSION: u32 = 1;
 const MAX_DEPLOYMENT_META_BYTES: u64 = 64 * 1024;
 const MAX_DEPLOYMENT_PREVIEW_FILES: usize = 200;
-const PROTECTED_DEPLOY_PREFIXES: &[&str] = &["saves", "savedata", "save", "userdata"];
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -387,15 +386,6 @@ fn is_interrupted_phase(phase: DeploymentPhase) -> bool {
     )
 }
 
-fn is_protected_path(folded_relative_path: &str) -> bool {
-    PROTECTED_DEPLOY_PREFIXES.iter().any(|prefix| {
-        folded_relative_path == *prefix
-            || folded_relative_path
-                .strip_prefix(prefix)
-                .is_some_and(|rest| rest.starts_with('/'))
-    })
-}
-
 fn validate_profile_targets_installation(
     profile: &Profile,
     installation: &GameInstallation,
@@ -507,7 +497,7 @@ fn compose_entries(
             .map_err(|error| error.to_string())?;
         for file in files {
             let folded = file.relative_path.to_lowercase();
-            if is_protected_path(&folded) {
+            if waypoint_packages::is_protected_save_path(&file.relative_path) {
                 return Err(format!(
                     "package {package_id} targets protected game data path {}",
                     file.relative_path
@@ -552,7 +542,7 @@ fn compose_entries(
             let parsed = waypoint_packages::parse_cfg_ini(rel_path, text)
                 .map_err(|error| format!("package configuration file is invalid: {error}"))?;
             let folded = parsed.relative_path.to_lowercase();
-            if is_protected_path(&folded) {
+            if waypoint_packages::is_protected_save_path(&parsed.relative_path) {
                 return Err(format!(
                     "package configuration override targets protected game data path {}",
                     parsed.relative_path
@@ -848,7 +838,7 @@ fn deploy_profile_to_installation(
         operation_id,
         target_root: snapshot.installation.path.clone(),
         rollback_dir: rollback_dir.clone(),
-        protected_prefixes: PROTECTED_DEPLOY_PREFIXES
+        protected_prefixes: waypoint_packages::PROTECTED_SAVE_PREFIXES
             .iter()
             .map(|prefix| (*prefix).to_owned())
             .collect(),

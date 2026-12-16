@@ -143,7 +143,7 @@ pub(super) fn canonical_provider_path(path: &Path) -> Result<PathBuf, DiscoveryE
     }
     let metadata =
         fs::symlink_metadata(path).map_err(|_| DiscoveryError::InvalidProviderObservation)?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+    if !fs_atomic::is_non_symlink_directory(&metadata) {
         return Err(DiscoveryError::InvalidProviderObservation);
     }
     let canonical =
@@ -181,13 +181,15 @@ pub(super) fn hex_lower(bytes: &[u8]) -> String {
 }
 
 pub(super) fn real_directory(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    fs_atomic::is_non_symlink_directory(&metadata)
 }
 
 pub(super) fn ensure_real_directory(path: &Path) -> Result<(), DiscoveryError> {
     let metadata = fs::symlink_metadata(path).map_err(DiscoveryError::Io)?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+    if !fs_atomic::is_non_symlink_directory(&metadata) {
         return Err(DiscoveryError::UnsafeRegistry);
     }
     Ok(())

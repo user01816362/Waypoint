@@ -3,7 +3,7 @@ use super::*;
 /// Bound central-directory metadata before constructing ZipArchive, which keeps
 /// the library's in-memory entry index bounded for hostile local archives.
 pub(super) fn preflight_archive(path: &Path) -> Result<(), PackageError> {
-    let mut file = File::open(path)?;
+    let mut file = fs_atomic::open_regular_file_nofollow(path)?;
     preflight_archive_file(&mut file)
 }
 
@@ -394,7 +394,7 @@ pub(super) fn validate_archive_path(
     Ok(path)
 }
 
-fn is_windows_reserved_name(component: &str) -> bool {
+pub(super) fn is_windows_reserved_name(component: &str) -> bool {
     let base = component
         .split('.')
         .next()

@@ -42,13 +42,13 @@ fn program(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if path
-            .metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
-        {
+        if fs::symlink_metadata(path).is_ok_and(|m| {
+            waypoint_domain::fs_atomic::is_non_symlink_regular_file(&m)
+                && m.permissions().mode() & 0o111 != 0
+        }) {
             use std::io::Read;
             let mut magic = [0; 4];
-            if fs::File::open(path)
+            if waypoint_domain::fs_atomic::open_regular_file_nofollow(path)
                 .and_then(|mut file| file.read_exact(&mut magic))
                 .is_ok()
             {

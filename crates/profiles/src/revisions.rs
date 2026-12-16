@@ -77,7 +77,7 @@ impl FileProfileStore {
         if metadata.file_type().is_symlink() {
             return Err(ProfileStoreError::SymlinkRejected(path));
         }
-        if !metadata.is_dir() {
+        if !fs_atomic::is_non_symlink_directory(&metadata) {
             return Err(ProfileStoreError::CorruptStore(
                 "profile path is not a directory".into(),
             ));
@@ -169,7 +169,7 @@ pub(super) fn ensure_child_directory(
     if metadata.file_type().is_symlink() {
         return Err(ProfileStoreError::SymlinkRejected(path));
     }
-    if !metadata.is_dir() {
+    if !fs_atomic::is_non_symlink_directory(&metadata) {
         return Err(ProfileStoreError::CorruptStore(format!(
             "{} is not a directory",
             path.display()
@@ -190,14 +190,14 @@ pub(super) fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, 
     if metadata.file_type().is_symlink() {
         return Err(ProfileStoreError::SymlinkRejected(path.to_path_buf()));
     }
-    if !metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) {
         return Err(ProfileStoreError::CorruptStore(format!(
             "{} is not a regular file",
             path.display()
         )));
     }
     ensure_size(metadata.len())?;
-    let file = File::open(path)?;
+    let file = fs_atomic::open_regular_file_nofollow(path)?;
     let mut bytes = Vec::new();
     file.take(MAX_PROFILE_BYTES + 1).read_to_end(&mut bytes)?;
     ensure_size(bytes.len() as u64)?;

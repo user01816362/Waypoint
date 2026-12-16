@@ -258,14 +258,27 @@ impl PackageStore {
         validate_manifest(&manifest)?;
         verify_package_tree(&directory, &manifest)?;
 
+        let layout = PackageLayout::detect(&manifest.files);
+        let mut seen_mapped = BTreeSet::new();
         let mut entries = Vec::with_capacity(manifest.files.len());
         for file in manifest.files {
-            if file.relative_path.eq_ignore_ascii_case(OWNERSHIP_FILE) {
+            let Some(deploy_path) = layout.map_deploy_path(id, &file.relative_path) else {
                 continue;
+            };
+            let normalized = validate_archive_path(&deploy_path, false)?;
+            if normalized != deploy_path {
+                return Err(PackageError::InvalidArchive(
+                    "mapped deployment path is not normalized",
+                ));
+            }
+            if !seen_mapped.insert(deploy_path.to_lowercase()) {
+                return Err(PackageError::InvalidArchive(
+                    "package contains files that map to colliding deployment paths",
+                ));
             }
             let source_path = safe_child(&directory, &file.relative_path)?;
             entries.push(DeploymentFile {
-                relative_path: file.relative_path,
+                relative_path: deploy_path,
                 source_path,
                 expected_sha256: file.sha256,
                 size_bytes: file.size_bytes,

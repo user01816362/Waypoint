@@ -8,6 +8,7 @@ use std::{
 };
 
 use serde_json::Value;
+use waypoint_domain::fs_atomic;
 
 use crate::{InstallSource, ProviderObservation};
 
@@ -218,14 +219,13 @@ fn read_json_file(path: &Path) -> Result<Option<Value>, ()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(()),
     };
-    if metadata.file_type().is_symlink()
-        || !metadata.is_file()
+    if !fs_atomic::is_non_symlink_regular_file(&metadata)
         || metadata.len() > MAX_PROVIDER_JSON_BYTES
     {
         return Err(());
     }
     let mut contents = Vec::with_capacity(metadata.len() as usize);
-    fs::File::open(path)
+    fs_atomic::open_regular_file_nofollow(path)
         .map_err(|_| ())?
         .take(MAX_PROVIDER_JSON_BYTES + 1)
         .read_to_end(&mut contents)
@@ -344,7 +344,7 @@ fn existing_install_path(value: &str) -> Option<PathBuf> {
         return None;
     }
     let metadata = fs::symlink_metadata(&path).ok()?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+    if !fs_atomic::is_non_symlink_directory(&metadata) {
         return None;
     }
     fs::canonicalize(path).ok()

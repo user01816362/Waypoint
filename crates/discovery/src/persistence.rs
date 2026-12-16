@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn open_registry_lock(root: &Path) -> Result<File, DiscoveryError> {
     let lock_path = root.join("installations.lock");
     match fs::symlink_metadata(&lock_path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+        Ok(metadata) if !fs_atomic::is_non_symlink_regular_file(&metadata) => {
             return Err(DiscoveryError::UnsafeRegistry);
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -16,7 +16,7 @@ pub(super) fn open_registry_lock(root: &Path) -> Result<File, DiscoveryError> {
         .create(true)
         .truncate(false)
         .open(lock_path)?;
-    if !lock.metadata()?.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&lock.metadata()?) {
         return Err(DiscoveryError::UnsafeRegistry);
     }
     Ok(lock)
@@ -193,7 +193,7 @@ fn migrate_v1(
 
 pub(super) fn read_registry_bytes(path: &Path) -> Result<Option<Vec<u8>>, DiscoveryError> {
     let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+        Ok(metadata) if !fs_atomic::is_non_symlink_regular_file(&metadata) => {
             return Err(DiscoveryError::UnsafeRegistry);
         }
         Ok(metadata) => metadata,
@@ -206,9 +206,15 @@ pub(super) fn read_registry_bytes(path: &Path) -> Result<Option<Vec<u8>>, Discov
             limit: MAX_REGISTRY_BYTES,
         });
     }
-    let file = File::open(path)?;
+    let file = fs_atomic::open_regular_file_nofollow(path).map_err(|error| {
+        if error.kind() == io::ErrorKind::InvalidInput {
+            DiscoveryError::UnsafeRegistry
+        } else {
+            DiscoveryError::Io(error)
+        }
+    })?;
     let opened_metadata = file.metadata()?;
-    if !opened_metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&opened_metadata) {
         return Err(DiscoveryError::UnsafeRegistry);
     }
     if opened_metadata.len() > MAX_REGISTRY_BYTES {

@@ -265,7 +265,13 @@ impl ResolutionSnapshot {
             .insert(root_package_id.clone(), root_candidate);
         add_requirements(&mut state, root_package_id, root_candidate)?;
         let mut visited_states = 0;
-        let state = solve(&self.candidates, state, &mut visited_states, target)?;
+        let state = solve(
+            &self.candidates,
+            root_catalog_id,
+            state,
+            &mut visited_states,
+            target,
+        )?;
         let order = dependency_order(&state.selected)?;
         let packages = order
             .into_iter()
@@ -341,6 +347,7 @@ fn add_requirements<'a>(
 
 fn solve<'a>(
     candidates: &'a BTreeMap<PackageId, Vec<SnapshotRelease>>,
+    root_catalog_id: &CatalogId,
     mut state: SearchState<'a>,
     visited_states: &mut usize,
     target: Option<(TargetOperatingSystem, TargetArchitecture)>,
@@ -364,7 +371,7 @@ fn solve<'a>(
             &selected.semantic_version,
         ) && selected.supports_target(target)
         {
-            return solve(candidates, state, visited_states, target);
+            return solve(candidates, root_catalog_id, state, visited_states, target);
         }
         return Err(ResolutionError::NoCompatibleRelease(package_id));
     }
@@ -386,7 +393,11 @@ fn solve<'a>(
         .map(|candidate| &candidate.catalog_id)
         .collect::<BTreeSet<_>>();
     if sources.len() > 1 {
-        return Err(ResolutionError::AmbiguousSource(package_id));
+        if sources.contains(root_catalog_id) {
+            compatible.retain(|candidate| candidate.catalog_id == *root_catalog_id);
+        } else {
+            return Err(ResolutionError::AmbiguousSource(package_id));
+        }
     }
     compatible.sort_by(|left, right| {
         SemanticVersion::cmp_precedence(&right.semantic_version, &left.semantic_version)
@@ -418,7 +429,7 @@ fn solve<'a>(
             last_error = Some(ResolutionError::NoCompatibleRelease(dependency_id));
             continue;
         }
-        match solve(candidates, branch, visited_states, target) {
+        match solve(candidates, root_catalog_id, branch, visited_states, target) {
             Ok(solution) => return Ok(solution),
             Err(error) => last_error = Some(error),
         }
@@ -797,5 +808,96 @@ mod tests {
         assert_eq!(plan.packages.len(), 2);
         assert_eq!(plan.packages[0].package_id, package_id("library"));
         assert_eq!(plan.packages[1].package_id, package_id("root-mod"));
+    }
+
+    #[test]
+    fn prefers_root_catalog_when_multiple_communities_publish_same_dependency() {
+        let lethal = index(
+            "thunderstore-lethal-company",
+            vec![
+                listing(
+                    "bepinex-bepinexpack",
+                    vec![release("5.4.2100", Vec::new(), Vec::new())],
+                ),
+                listing(
+                    "author-lc-mod",
+                    vec![release(
+                        "1.0.0",
+                        vec![PackageDependency {
+                            package_id: package_id("bepinex-bepinexpack"),
+                            version_requirement: ">=5.4.2100".to_owned(),
+                        }],
+                        Vec::new(),
+                    )],
+                ),
+            ],
+        );
+        let valheim = index(
+            "thunderstore-valheim",
+            vec![listing(
+                "bepinex-bepinexpack",
+                vec![release("5.4.2200", Vec::new(), Vec::new())],
+            )],
+        );
+
+        let plan = resolve_package(
+            &[&lethal, &valheim],
+            &lethal.catalog_id,
+            &package_id("author-lc-mod"),
+            &Version::new("1.0.0").expect("valid version"),
+        )
+        .expect("resolve shared dependency from root community catalog");
+
+        assert_eq!(plan.packages.len(), 2);
+        assert_eq!(
+            plan.packages[0].package_id,
+            package_id("bepinex-bepinexpack")
+        );
+        assert_eq!(plan.packages[0].catalog_id, lethal.catalog_id);
+        assert_eq!(plan.packages[0].version.as_str(), "5.4.2100");
+        assert_eq!(plan.packages[1].package_id, package_id("author-lc-mod"));
+    }
+
+    #[test]
+    fn rejects_ambiguous_dependency_absent_from_root_catalog() {
+        let root_cat = index(
+            "root-catalog",
+            vec![listing(
+                "root-mod",
+                vec![release(
+                    "1.0.0",
+                    vec![PackageDependency {
+                        package_id: package_id("shared-lib"),
+                        version_requirement: ">=1.0.0".to_owned(),
+                    }],
+                    Vec::new(),
+                )],
+            )],
+        );
+        let mirror_a = index(
+            "mirror-a",
+            vec![listing(
+                "shared-lib",
+                vec![release("1.0.0", Vec::new(), Vec::new())],
+            )],
+        );
+        let mirror_b = index(
+            "mirror-b",
+            vec![listing(
+                "shared-lib",
+                vec![release("1.0.0", Vec::new(), Vec::new())],
+            )],
+        );
+
+        let result = resolve_package(
+            &[&root_cat, &mirror_a, &mirror_b],
+            &root_cat.catalog_id,
+            &package_id("root-mod"),
+            &Version::new("1.0.0").expect("valid version"),
+        );
+        assert!(matches!(
+            result,
+            Err(ResolutionError::AmbiguousSource(id)) if id == package_id("shared-lib")
+        ));
     }
 }

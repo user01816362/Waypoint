@@ -270,19 +270,23 @@ impl PackageStore {
             return Err(PackageError::OwnershipManifestInvalid);
         }
 
-        let mut config_files: Vec<&OwnedFile> = manifest
+        let layout = PackageLayout::detect(&manifest.files);
+        let mut config_files: Vec<(String, &OwnedFile)> = manifest
             .files
             .iter()
-            .filter(|file| {
-                !file.relative_path.eq_ignore_ascii_case(OWNERSHIP_FILE)
-                    && is_cfg_or_ini_path(&file.relative_path)
+            .filter_map(|file| {
+                let path = layout.map_deploy_path(id, &file.relative_path)?;
+                if is_protected_save_path(&path) || !is_cfg_or_ini_path(&path) {
+                    return None;
+                }
+                Some((path, file))
             })
             .collect();
-        config_files.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+        config_files.sort_by(|left, right| left.0.cmp(&right.0));
         config_files.truncate(MAX_PACKAGE_CONFIG_FILES);
 
         let mut parsed_files = Vec::with_capacity(config_files.len());
-        for owned in config_files {
+        for (deploy_path, owned) in config_files {
             let path = safe_child(&directory, &owned.relative_path)?;
             let bytes = fs_atomic::read_bounded_regular_file(&path, MAX_MOD_CONFIG_BYTES as u64)?;
             if bytes.len() as u64 != owned.size_bytes
@@ -292,7 +296,7 @@ impl PackageStore {
             }
             let text = String::from_utf8(bytes)
                 .map_err(|_| PackageError::InvalidArchive("config file is not valid UTF-8"))?;
-            parsed_files.push(parse_cfg_ini(&owned.relative_path, &text)?);
+            parsed_files.push(parse_cfg_ini(&deploy_path, &text)?);
         }
         Ok(parsed_files)
     }
@@ -322,6 +326,9 @@ pub fn list_directory_config_files(
 
     for subdir in subdirs {
         let normalized_subdir = validate_archive_path(subdir, true)?;
+        if is_protected_save_path(&normalized_subdir) {
+            continue;
+        }
         let Some(subdir_path) = resolve_non_symlink_subdir(installation_root, &normalized_subdir)?
         else {
             continue;
@@ -357,6 +364,9 @@ pub fn list_directory_config_files(
                     continue;
                 }
                 let relative_path = format!("{rel_dir}/{name}");
+                if is_protected_save_path(&relative_path) {
+                    continue;
+                }
                 if is_dir {
                     if depth < MAX_CONFIG_SCAN_DEPTH {
                         queue.push_back((path, relative_path, depth + 1));
@@ -432,7 +442,7 @@ pub fn write_installation_config_file(
             .is_some_and(|head| head.eq_ignore_ascii_case(dir))
             && relative_path.as_bytes().get(dir.len()) == Some(&b'/')
     });
-    if !under_allowed {
+    if !under_allowed || is_protected_save_path(relative_path) {
         return Err(PackageError::InvalidStorePath);
     }
 

@@ -16,7 +16,7 @@ fn read_regular_file_bounded(
     if metadata.file_type().is_symlink() {
         return Err(ProfileStoreError::SymlinkRejected(path.to_path_buf()));
     }
-    if !metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) {
         return Err(ProfileStoreError::UnsafeSyncPath(path.to_path_buf()));
     }
     if metadata.len() > max_size {
@@ -26,7 +26,7 @@ fn read_regular_file_bounded(
         });
     }
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    File::open(path)?
+    fs_atomic::open_regular_file_nofollow(path)?
         .take(max_size + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max_size {
@@ -44,16 +44,10 @@ pub(super) fn replace_file_safely(
     bytes: &[u8],
     max_size: u64,
 ) -> Result<(), ProfileStoreError> {
+    if !destination.starts_with(directory) {
+        return Err(ProfileStoreError::UnsafeSyncPath(destination.to_path_buf()));
+    }
     let _ = read_regular_file_bounded(destination, max_size)?;
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temporary = directory.join(format!(
-        ".waypoint-{}-{nanos}-{sequence}.tmp",
-        std::process::id()
-    ));
     let backup = recovery_path(destination);
     if read_regular_file_bounded(&backup, max_size)?.is_some() {
         if !destination.exists() {
@@ -62,52 +56,8 @@ pub(super) fn replace_file_safely(
             fs::remove_file(&backup)?;
         }
     }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
-        let _ = fs::remove_file(&temporary);
-        return Err(error.into());
-    }
-    drop(file);
-
-    #[cfg(unix)]
-    {
-        if let Err(error) = fs::rename(&temporary, destination) {
-            let _ = fs::remove_file(&temporary);
-            return Err(error.into());
-        }
-        fs_atomic::sync_directory(directory);
-        Ok(())
-    }
-
-    #[cfg(not(unix))]
-    {
-        match fs::rename(&temporary, destination) {
-            Ok(()) => {
-                fs_atomic::sync_directory(directory);
-                Ok(())
-            }
-            Err(_) => {
-                if destination.exists() {
-                    fs::rename(destination, &backup)?;
-                }
-                if let Err(error) = fs::rename(&temporary, destination) {
-                    if backup.exists() {
-                        let _ = fs::rename(&backup, destination);
-                    }
-                    let _ = fs::remove_file(&temporary);
-                    return Err(error.into());
-                }
-                if backup.exists() {
-                    fs::remove_file(backup)?;
-                }
-                fs_atomic::sync_directory(directory);
-                Ok(())
-            }
-        }
-    }
+    fs_atomic::write_atomic(destination, bytes)?;
+    Ok(())
 }
 
 fn recovery_path(destination: &Path) -> PathBuf {

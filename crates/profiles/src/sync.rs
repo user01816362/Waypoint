@@ -416,7 +416,7 @@ impl FileProfileStore {
         selected_folder: &Path,
     ) -> Result<(PathBuf, String, PathBuf, PathBuf, PathBuf), ProfileStoreError> {
         let metadata = fs::symlink_metadata(selected_folder)?;
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        if !fs_atomic::is_non_symlink_directory(&metadata) {
             return Err(ProfileStoreError::UnsafeSyncPath(
                 selected_folder.to_path_buf(),
             ));

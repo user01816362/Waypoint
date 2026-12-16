@@ -4,6 +4,30 @@ use waypoint_domain::sha256_eq;
 const DEPLOYMENT_JOURNAL_SCHEMA_VERSION: u32 = 1;
 const DEPLOYMENT_JOURNAL_FILE: &str = "journal.json";
 
+/// Relative path prefixes reserved for player save data that deployment and
+/// live installation config editing must never read or overwrite.
+pub const PROTECTED_SAVE_PREFIXES: &[&str] = &[
+    "saves",
+    "savedata",
+    "save",
+    "userdata/saves",
+    "userdata/savedata",
+    "userdata/save",
+];
+
+/// Return `true` when `relative_path` targets a protected player save directory
+/// or any file inside it.
+pub fn is_protected_save_path(relative_path: &str) -> bool {
+    let normalized = relative_path.replace('\\', "/").to_lowercase();
+    let trimmed = normalized.trim_matches('/');
+    PROTECTED_SAVE_PREFIXES.iter().any(|prefix| {
+        trimmed == *prefix
+            || trimmed
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeploymentPhase {

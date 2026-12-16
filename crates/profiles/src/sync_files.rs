@@ -66,21 +66,23 @@ fn reclaim_stale_sync_lock(path: &Path) -> Result<bool, ProfileStoreError> {
     if metadata.file_type().is_symlink() {
         return Err(ProfileStoreError::SymlinkRejected(path.to_path_buf()));
     }
-    if !metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) {
         return Err(ProfileStoreError::UnsafeSyncPath(path.to_path_buf()));
     }
     let now_seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let embedded_timestamp = File::open(path).ok().and_then(|file| {
-        let mut bytes = Vec::new();
-        let mut limited = file.take(MAX_SYNC_LOCK_BYTES);
-        limited.read_to_end(&mut bytes).ok()?;
-        let text = std::str::from_utf8(&bytes).ok()?;
-        let (_, ts_part) = text.trim().split_once(':')?;
-        ts_part.parse::<u64>().ok()
-    });
+    let embedded_timestamp = fs_atomic::open_regular_file_nofollow(path)
+        .ok()
+        .and_then(|file| {
+            let mut bytes = Vec::new();
+            let mut limited = file.take(MAX_SYNC_LOCK_BYTES);
+            limited.read_to_end(&mut bytes).ok()?;
+            let text = std::str::from_utf8(&bytes).ok()?;
+            let (_, ts_part) = text.trim().split_once(':')?;
+            ts_part.parse::<u64>().ok()
+        });
     let is_stale = match embedded_timestamp {
         Some(timestamp) => now_seconds.saturating_sub(timestamp) > STALE_SYNC_LOCK_SECONDS,
         None => metadata
@@ -113,12 +115,12 @@ pub(super) fn read_shared_archive(
     if metadata.file_type().is_symlink() {
         return Err(ProfileStoreError::SymlinkRejected(path.to_path_buf()));
     }
-    if !metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) {
         return Err(ProfileStoreError::UnsafeSyncPath(path.to_path_buf()));
     }
     ensure_size(metadata.len())?;
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    File::open(path)?
+    fs_atomic::open_regular_file_nofollow(path)?
         .take(MAX_PROFILE_BYTES + 1)
         .read_to_end(&mut bytes)?;
     ensure_size(bytes.len() as u64)?;
@@ -159,7 +161,7 @@ pub(super) fn read_sync_state(
     if metadata.file_type().is_symlink() {
         return Err(ProfileStoreError::SymlinkRejected(path.to_path_buf()));
     }
-    if !metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) {
         return Err(ProfileStoreError::UnsafeSyncPath(path.to_path_buf()));
     }
     if metadata.len() > MAX_SYNC_STATE_BYTES {
@@ -169,7 +171,7 @@ pub(super) fn read_sync_state(
         });
     }
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    File::open(path)?
+    fs_atomic::open_regular_file_nofollow(path)?
         .take(MAX_SYNC_STATE_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_SYNC_STATE_BYTES {

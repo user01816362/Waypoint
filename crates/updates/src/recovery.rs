@@ -2,7 +2,7 @@
 
 use std::{
     cmp::Ordering as CmpOrdering,
-    fs::{self, File},
+    fs,
     io::{self, Read},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -10,7 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use waypoint_domain::{fs_atomic::write_atomic, sha256_eq, validate_sha256};
+use waypoint_domain::{fs_atomic, sha256_eq, validate_sha256};
 
 use super::{
     MAX_UPDATE_ASSET_BYTES, StagedUpdate, UpdateError, digest_file, expected_asset_name,
@@ -63,12 +63,13 @@ pub(super) fn publish_receipt(staged: StagedUpdate) -> Result<StagedUpdate, Upda
     };
     let bytes = serde_json::to_vec(&receipt)?;
     let path = staged.path.with_extension("receipt.json");
-    write_atomic(&path, &bytes)?;
+    fs_atomic::write_atomic(&path, &bytes)?;
     Ok(staged)
 }
 
 fn checked_root(root: &Path) -> Result<PathBuf, UpdateError> {
-    if !fs::symlink_metadata(root)?.is_dir() {
+    let metadata = fs::symlink_metadata(root)?;
+    if !fs_atomic::is_non_symlink_directory(&metadata) {
         return Err(UpdateError::UnsafeStagingPath);
     }
     Ok(fs::canonicalize(root)?)
@@ -98,7 +99,8 @@ pub fn staged_update_tags(root: &Path, target: &str) -> Result<Vec<String>, Upda
             continue;
         };
         if entry.file_type()?.is_file()
-            && fs::symlink_metadata(package_path(&root, target, tag)?).is_ok_and(|m| m.is_file())
+            && fs::symlink_metadata(package_path(&root, target, tag)?)
+                .is_ok_and(|m| fs_atomic::is_non_symlink_regular_file(&m))
         {
             tags.push(tag.to_owned());
         }
@@ -133,11 +135,11 @@ pub fn recover_staged_update(
     let path = package_path(&checked_root(root)?, target, tag)?;
     let receipt_path = path.with_extension("receipt.json");
     let metadata = fs::symlink_metadata(&receipt_path)?;
-    if !metadata.is_file() || metadata.len() > MAX_RECEIPT_BYTES {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) || metadata.len() > MAX_RECEIPT_BYTES {
         return Err(UpdateError::UnsafeStagingPath);
     }
     let mut bytes = Vec::new();
-    File::open(receipt_path)?
+    fs_atomic::open_regular_file_nofollow(&receipt_path)?
         .take(MAX_RECEIPT_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_RECEIPT_BYTES {
@@ -153,7 +155,7 @@ pub fn recover_staged_update(
         return Err(UpdateError::InvalidRelease);
     }
     let metadata = fs::symlink_metadata(&path)?;
-    if !metadata.is_file()
+    if !fs_atomic::is_non_symlink_regular_file(&metadata)
         || metadata.len() != receipt.size_bytes
         || !sha256_eq(&digest_file(&path, receipt.size_bytes)?, &receipt.sha256)
     {

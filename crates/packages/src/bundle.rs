@@ -154,7 +154,8 @@ impl PackageStore {
             for manifest in &index.packages {
                 let root = self.bundle_directory(&manifest.package_id, &manifest.version);
                 for (number, file) in manifest.files.iter().enumerate() {
-                    let input = File::open(safe_child(&root, &file.relative_path)?)?;
+                    let child = safe_child(&root, &file.relative_path)?;
+                    let input = fs_atomic::open_regular_file_nofollow(&child)?;
                     writer.start_file(
                         format!("packages/{}/{number}", manifest.package_id),
                         options,
@@ -249,7 +250,7 @@ fn read_bundle(
         return Err(PackageError::InvalidStorePath);
     }
     let metadata = fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if !fs_atomic::is_non_symlink_regular_file(&metadata) {
         return Err(PackageError::InvalidArchive("input is not a regular file"));
     }
     let file_size = metadata.len();
@@ -262,7 +263,7 @@ fn read_bundle(
             limit: MAX_ARCHIVE_BYTES,
         });
     }
-    let mut input = File::open(path)?;
+    let mut input = fs_atomic::open_regular_file_nofollow(path)?;
     let (archive_bytes, archive_sha256) = copy_and_hash(&mut input, io::sink(), MAX_ARCHIVE_BYTES)?;
     if archive_bytes != file_size {
         return Err(PackageError::IntegrityMismatch);

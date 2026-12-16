@@ -2,12 +2,13 @@
 
 use std::{
     collections::{BTreeSet, VecDeque},
-    fs::{self, File},
+    fs,
     io::Read,
     path::Path,
 };
 
 use serde::{Deserialize, Serialize};
+use waypoint_domain::fs_atomic;
 
 use super::validation::real_directory;
 
@@ -108,7 +109,9 @@ pub(crate) fn inspect_installation_runtime_for_host(
             let Ok(metadata) = fs::symlink_metadata(&path) else {
                 continue;
             };
-            if metadata.file_type().is_symlink() {
+            let is_dir = fs_atomic::is_non_symlink_directory(&metadata);
+            let is_file = fs_atomic::is_non_symlink_regular_file(&metadata);
+            if !is_dir && !is_file {
                 continue;
             }
 
@@ -122,12 +125,12 @@ pub(crate) fn inspect_installation_runtime_for_host(
             let name_lower = name.to_ascii_lowercase();
             let child_depth = depth + 1;
 
-            if metadata.is_dir() {
+            if is_dir {
                 record_directory_markers(&rel_lower, &name_lower, &mut markers);
                 if child_depth < MAX_INSPECT_DEPTH {
                     queue.push_back((path, relative_path, child_depth));
                 }
-            } else if metadata.is_file() {
+            } else {
                 record_file_markers(&rel_lower, &name_lower, &mut markers);
                 let inspected = should_inspect_executable(&rel_lower, &name_lower, metadata.len())
                     .then(|| inspect_binary_header(&path))
@@ -339,7 +342,7 @@ fn select_primary_executable(mut candidates: Vec<BinaryCandidate>) -> Option<Bin
 }
 
 fn inspect_binary_header(path: &Path) -> Option<(&'static str, Vec<String>)> {
-    let mut file = File::open(path).ok()?;
+    let mut file = fs_atomic::open_regular_file_nofollow(path).ok()?;
     let mut buffer = [0_u8; MAX_HEADER_BYTES];
     let mut total = 0;
     while total < buffer.len() {

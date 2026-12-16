@@ -5,7 +5,7 @@ pub(super) fn extract_archive(
     payload_directory: &Path,
     entries: &[ArchiveEntryPreview],
 ) -> Result<(Vec<OwnedFile>, Vec<String>), PackageError> {
-    let mut archive = ZipArchive::new(File::open(archive_path)?)?;
+    let mut archive = ZipArchive::new(fs_atomic::open_regular_file_nofollow(archive_path)?)?;
     let mut owned_files = Vec::with_capacity(entries.len());
     let mut owned_directories = BTreeSet::new();
     for (index, expected) in entries.iter().enumerate() {

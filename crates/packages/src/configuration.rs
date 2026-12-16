@@ -19,12 +19,12 @@ impl PackageStore {
                 Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
                 Err(err) => return Err(err.into()),
             };
-            let invalid = if component.as_path() == path.as_path() {
-                !metadata.is_file() || metadata.len() > LIMIT
+            let valid = if component.as_path() == path.as_path() {
+                fs_atomic::is_non_symlink_regular_file(&metadata) && metadata.len() <= LIMIT
             } else {
-                !metadata.is_dir()
+                fs_atomic::is_non_symlink_directory(&metadata)
             };
-            if metadata.file_type().is_symlink() || invalid {
+            if !valid {
                 return Err(PackageError::InvalidStorePath);
             }
         }
@@ -35,7 +35,9 @@ impl PackageStore {
             .find(|file| file.relative_path == NAME)
             .ok_or(PackageError::OwnershipManifestInvalid)?;
         let mut bytes = Vec::new();
-        File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        fs_atomic::open_regular_file_nofollow(&path)?
+            .take(LIMIT + 1)
+            .read_to_end(&mut bytes)?;
         if manifest.package_id != *id
             || manifest.version != *version
             || owned.size_bytes > LIMIT

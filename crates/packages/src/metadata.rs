@@ -34,7 +34,7 @@ fn read_local_manifest(path: &Path, preview: &ArchivePreview) -> Option<LocalMan
         return None;
     }
     preflight_archive(path).ok()?;
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+    let mut zip = ZipArchive::new(fs_atomic::open_regular_file_nofollow(path).ok()?).ok()?;
     let member = zip.by_index(index).ok()?;
     let raw_name = member.name().ok()?;
     let member_name: &str = raw_name.as_ref();
@@ -137,7 +137,8 @@ pub(super) fn library_name(path: &Path) -> Result<String, PackageError> {
 
 pub(super) fn inspect_archive(path: &Path) -> Result<Vec<ArchiveEntryPreview>, PackageError> {
     preflight_archive(path)?;
-    inspect_open_archive(ZipArchive::new(File::open(path)?)?)
+    let file = fs_atomic::open_regular_file_nofollow(path)?;
+    inspect_open_archive(ZipArchive::new(file)?)
 }
 
 fn normalize_suggested_package_id(raw: &str) -> String {

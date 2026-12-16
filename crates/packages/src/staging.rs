@@ -12,7 +12,7 @@ impl PackageStore {
     pub fn review_archive(path: impl AsRef<Path>) -> Result<ArchivePreview, PackageError> {
         let path = path.as_ref();
         let metadata = fs::symlink_metadata(path)?;
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
+        if !fs_atomic::is_non_symlink_regular_file(&metadata) {
             return Err(PackageError::InvalidArchive("input is not a regular file"));
         }
         let file_size = metadata.len();
@@ -317,7 +317,7 @@ impl PackageStore {
             .create_new(true)
             .open(&archive_copy)?;
         let (archive_bytes, archive_sha256) = copy_and_hash(
-            File::open(archive_path)?,
+            fs_atomic::open_regular_file_nofollow(archive_path)?,
             &mut archive_output,
             MAX_ARCHIVE_BYTES,
         )?;

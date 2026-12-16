@@ -36,10 +36,9 @@ use sync_files::write_sync_state;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -64,7 +63,6 @@ const MAX_SYNC_DIRECTORY_ENTRIES: usize = 10_000;
 const MAX_SYNC_CONFLICT_BRANCHES: usize = 8;
 const MAX_SHARED_PROFILE_REVISION: u64 = 9_999_999_999;
 const MAX_EXTERNAL_PROFILE_REVISION: u64 = MAX_SHARED_PROFILE_REVISION - 1;
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FolderSyncOutcome {
@@ -237,29 +235,10 @@ fn write_immutable_bytes(
     destination: &Path,
     bytes: &[u8],
 ) -> Result<(), ProfileStoreError> {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temporary = directory.join(format!(
-        ".waypoint-{}-{nanos}-{sequence}.tmp",
-        std::process::id()
-    ));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
-        let _ = fs::remove_file(&temporary);
-        return Err(error.into());
+    if !destination.starts_with(directory) {
+        return Err(ProfileStoreError::UnsafeSyncPath(destination.to_path_buf()));
     }
-    drop(file);
-    if let Err(error) = fs::rename(&temporary, destination) {
-        let _ = fs::remove_file(&temporary);
-        return Err(error.into());
-    }
-    fs_atomic::sync_directory(directory);
+    fs_atomic::write_atomic(destination, bytes)?;
     Ok(())
 }
 
