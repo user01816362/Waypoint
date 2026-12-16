@@ -144,10 +144,17 @@ private struct PackageRecoveryRow: View {
                         .lineLimit(2)
                         .textSelection(.enabled)
                 }
-                Text(operation.reasonDescription ?? waypointString("recovery.file_count", String(operation.totalFileCount), String(operation.totalFileBytes)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                Text(operation.reasonDescription ?? waypointString(
+                    "recovery.file_count",
+                    operation.totalFileCount.formatted(),
+                    ByteCountFormatter.string(
+                        fromByteCount: Int64(clamping: operation.totalFileBytes),
+                        countStyle: .file
+                    )
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
             }
             .contentShape(Rectangle())
         }

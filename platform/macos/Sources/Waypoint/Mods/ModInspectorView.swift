@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct ProfileModInspectorView: View {
@@ -12,6 +13,8 @@ struct ProfileModInspectorView: View {
     @State private var showingVersionEditor = false
     @State private var versionText = ""
     @State private var showingRemoveConfirmation = false
+    @State private var showingTechnicalDetails = false
+    @State private var didCopySHA256 = false
 
     private var isBusy: Bool {
         model.profileModsIsLoading
@@ -124,11 +127,31 @@ struct ProfileModInspectorView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                     if let sha256 = mod.source.sha256 {
-                        Text(waypointString("mods.source_sha256", sha256))
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                        DisclosureGroup(
+                            waypointString("catalog.technical_details"),
+                            isExpanded: $showingTechnicalDetails
+                        ) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(waypointString("mods.source_sha256", sha256))
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button(
+                                    waypointString(didCopySHA256 ? "action.copied" : "action.copy"),
+                                    systemImage: didCopySHA256 ? "checkmark" : "doc.on.doc"
+                                ) {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(sha256, forType: .string)
+                                    didCopySHA256 = true
+                                }
+                                .buttonStyle(.glass)
+                                .controlSize(.small)
+                            }
+                            .padding(.top, 4)
+                        }
+                        .font(.caption)
                     }
 
                     if let updateCandidate = mod.updateCandidate {
@@ -305,6 +328,13 @@ struct ProfileModInspectorView: View {
             Button(waypointString("action.cancel"), role: .cancel) {}
         } message: {
             Text(waypointString("mods.remove_package_message"))
+        }
+        .onChange(of: mod.packageID) { _, _ in
+            showingTechnicalDetails = false
+            didCopySHA256 = false
+        }
+        .onChange(of: mod.source.sha256) { _, _ in
+            didCopySHA256 = false
         }
     }
 }

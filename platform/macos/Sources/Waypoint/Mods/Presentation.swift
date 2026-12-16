@@ -17,5 +17,5 @@ func profileModSourceLabel(_ source: ProfileModSource) -> String {
 }
 
 func formattedByteCount(_ value: UInt64) -> String {
-    waypointString("mods.byte_count", value.formatted())
+    ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .file)
 }

@@ -317,7 +317,10 @@ private struct CatalogReleaseCard: View {
                                     waypointString(
                                         "catalog.artifact_detail",
                                         artifact.filename,
-                                        String(artifact.sizeBytes),
+                                        ByteCountFormatter.string(
+                                            fromByteCount: Int64(clamping: artifact.sizeBytes),
+                                            countStyle: .file
+                                        ),
                                         artifact.operatingSystem,
                                         artifact.architecture
                                     ),
@@ -379,7 +382,10 @@ private struct CatalogPackageInstallReviewPanel: View {
                                 Text(waypointString(
                                     "catalog.install_plan_artifact",
                                     package.artifact.filename,
-                                    String(package.artifact.sizeBytes),
+                                    ByteCountFormatter.string(
+                                        fromByteCount: Int64(clamping: package.artifact.sizeBytes),
+                                        countStyle: .file
+                                    ),
                                     package.artifact.displayIntegrity
                                 ))
                                 .font(.caption.monospaced())

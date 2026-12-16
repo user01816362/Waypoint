@@ -366,6 +366,36 @@ struct NavigationTests {
         #expect(parsed.entries.count == 1)
     }
 
+    @Test func formattedByteCountAndSizeLocalizationsAvoidLiteralBytesSuffix() {
+        let expectedMegabytes = ByteCountFormatter.string(fromByteCount: 14_300_000, countStyle: .file)
+        #expect(formattedByteCount(14_300_000) == expectedMegabytes)
+        #expect(formattedByteCount(UInt64.max) == ByteCountFormatter.string(fromByteCount: Int64.max, countStyle: .file))
+
+        let artifactDetail = waypointString("catalog.artifact_detail", "mod.zip", "14.3 MB", "mac-os", "aarch64")
+        #expect(!artifactDetail.contains("%"))
+        #expect(artifactDetail.contains("mod.zip"))
+        #expect(artifactDetail.contains("14.3 MB"))
+        #expect(!artifactDetail.localizedCaseInsensitiveContains("bytes"))
+
+        let planArtifact = waypointString("catalog.install_plan_artifact", "mod.zip", "14.3 MB", "sha256")
+        #expect(!planArtifact.contains("%"))
+        #expect(planArtifact.contains("mod.zip"))
+        #expect(planArtifact.contains("14.3 MB"))
+        #expect(!planArtifact.localizedCaseInsensitiveContains("bytes"))
+
+        let recoveryFiles = waypointString("recovery.file_count", "12", "14.3 MB")
+        #expect(!recoveryFiles.contains("%"))
+        #expect(recoveryFiles.contains("12"))
+        #expect(recoveryFiles.contains("14.3 MB"))
+        #expect(!recoveryFiles.localizedCaseInsensitiveContains("bytes"))
+
+        #expect(waypointString("catalog.technical_details") == "Technical Details")
+        #expect(waypointString("action.copy") == "Copy")
+        #expect(waypointString("action.copied") == "Copied")
+        let sourceHash = waypointString("mods.source_sha256", "abcdef")
+        #expect(!sourceHash.contains("%") && sourceHash.contains("abcdef"))
+    }
+
     @Test func activityEntriesResolveLocalizedTitlesAcrossNewEvents() {
         let codes = [
             "installation_deployment_committed",
