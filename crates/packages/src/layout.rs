@@ -179,9 +179,7 @@ impl PackageLayout {
 
 fn is_bepinex_pack_root(segment: &str) -> bool {
     let lower = segment.to_ascii_lowercase();
-    lower == "bepinexpack"
-        || lower.starts_with("bepinexpack_")
-        || lower.starts_with("bepinexpack-")
+    lower == "bepinexpack" || lower.starts_with("bepinexpack_") || lower.starts_with("bepinexpack-")
 }
 
 fn safe_package_dir(package_id: &PackageId) -> String {

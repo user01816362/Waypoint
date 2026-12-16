@@ -31,7 +31,9 @@ use waypoint_desktop_ffi::ManagerClient;
 use crate::{
     WorkspaceContext,
     async_bridge::{request_async, spawn_blocking_ui},
-    dialogs::{confirm_action, confirm_discard_unsaved, confirm_unsaved_changes, open_local_folder},
+    dialogs::{
+        confirm_action, confirm_discard_unsaved, confirm_unsaved_changes, open_local_folder,
+    },
 };
 
 const MAX_CONFIGURATION_BYTES: usize = 1024 * 1024;
