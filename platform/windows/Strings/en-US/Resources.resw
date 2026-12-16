@@ -1287,4 +1287,13 @@
   <data name="StorageCleanupSkippedModifiedCount" xml:space="preserve"><value>{count} skipped (modified)</value></data>
   <data name="StorageCleanupPendingRecoveryCount" xml:space="preserve"><value>{count} pending recovery</value></data>
   <data name="StorageCleanupFailedStatus" xml:space="preserve"><value>Storage cleanup failed.</value></data>
+
+  <!-- Polish: Mods Hero, Drop Overlay, Inspector Technical Details & Live Launch Preview -->
+  <data name="ModsHeroContextControl.Text" xml:space="preserve"><value>No active preset</value></data>
+  <data name="ModsHeroNoActivePresetLabel" xml:space="preserve"><value>No active preset</value></data>
+  <data name="ModsHeroNoModsInstalledLabel" xml:space="preserve"><value>No mods installed</value></data>
+  <data name="ModsHeroEnabledSummaryFormat" xml:space="preserve"><value>{enabled} of {total} enabled</value></data>
+  <data name="ModsDropOverlayLabel.Text" xml:space="preserve"><value>Drop mod archive (.zip) to review &amp; import</value></data>
+  <data name="InspectorTechnicalDetailsExpander.Header" xml:space="preserve"><value>Technical details</value></data>
+  <data name="LaunchOptionsSteamPreviewPlaceholder" xml:space="preserve"><value>Enter arguments or a DLL override to preview Steam launch options</value></data>
 </root>

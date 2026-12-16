@@ -17,7 +17,11 @@ namespace winrt::WaypointWindows::implementation
     winrt::fire_and_forget MainWindow::SelectProfileAsync(std::string profile_id, std::string profile_name)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        if (!m_core)
+        if (!m_core || m_configuration_operation_running || m_configuration_transition_running)
+        {
+            co_return;
+        }
+        if (HasUnsavedConfigurationChanges() && !co_await ConfirmDiscardUnsavedConfigurationAsync())
         {
             co_return;
         }

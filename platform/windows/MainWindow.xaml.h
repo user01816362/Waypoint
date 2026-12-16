@@ -118,8 +118,8 @@ namespace winrt::WaypointWindows::implementation
         void ConfigRawTextEditor_TextChanged(
             IInspectable const& sender,
             Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
-        void SwitchToJsonConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
-        void SwitchToCfgConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        winrt::fire_and_forget SwitchToJsonConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        winrt::fire_and_forget SwitchToCfgConfig_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void RevertConfigChanges_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void OpenConfigFolder_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget SaveConfigFile_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -129,7 +129,9 @@ namespace winrt::WaypointWindows::implementation
         winrt::fire_and_forget ClearActivity_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         winrt::fire_and_forget AddCustomCatalog_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
         void SearchCatalogs_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
+        void Mods_DragEnter(IInspectable const&, Microsoft::UI::Xaml::DragEventArgs const& args);
         void Mods_DragOver(IInspectable const&, Microsoft::UI::Xaml::DragEventArgs const& args);
+        void Mods_DragLeave(IInspectable const&, Microsoft::UI::Xaml::DragEventArgs const& args);
         winrt::fire_and_forget Mods_Drop(IInspectable const&, Microsoft::UI::Xaml::DragEventArgs args);
         winrt::fire_and_forget ReviewModFile(winrt::hstring dropped);
         void ImportLocalPackage_Click(IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const& args);
@@ -584,6 +586,7 @@ namespace winrt::WaypointWindows::implementation
             winrt::hstring completion_status,
             bool refresh_mods_after);
         winrt::fire_and_forget SelectProfileAsync(std::string profile_id, std::string profile_name);
+        winrt::fire_and_forget SwitchWorkspaceProfileAsync(std::string profile_id, std::string profile_name);
         void ApplyProfilesFilter();
         void BeginProfileModsRefresh();
         winrt::fire_and_forget RefreshProfileModsAsync(std::string profile_id, std::uint64_t generation);
@@ -609,6 +612,7 @@ namespace winrt::WaypointWindows::implementation
         void OpenProfileModInspector(std::string const& package_id);
         void UpdateModsHeroHeader();
         bool CanDragReorderMods();
+        bool CanAcceptModDrop(Microsoft::UI::Xaml::DragEventArgs const& args);
         std::optional<ProfileModRow> SelectedProfileMod();
         std::optional<ProfileModRow> FindProfileMod(std::string const& package_id) const;
         winrt::hstring FormatProfileModUpdateStatus(ProfileModUpdateCandidate const& candidate) const;
@@ -653,6 +657,9 @@ namespace winrt::WaypointWindows::implementation
         winrt::Windows::Foundation::IAsyncOperation<bool> PersistConfigFileAsync();
         winrt::fire_and_forget ResetSelectedConfigFileAsync();
         winrt::fire_and_forget OpenConfigFolderAsync();
+        winrt::Windows::Foundation::IAsyncOperation<bool> ConfirmDiscardUnsavedConfigurationAsync();
+        winrt::fire_and_forget SelectConfigFileAfterConfirmAsync(std::size_t target_index);
+        winrt::fire_and_forget ToggleConfigRawModeAfterConfirmAsync(bool desired_raw_mode);
         winrt::fire_and_forget ResolveUnsavedConfigurationSelectionAsync(std::string target_package_id);
         winrt::fire_and_forget ResolveUnsavedConfigurationNavigationAsync(winrt::hstring target_page);
         winrt::fire_and_forget CancelLocalPackageReviewAsync(std::string review_id);

@@ -5,18 +5,63 @@ namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
+    bool MainWindow::CanAcceptModDrop(DragEventArgs const& args)
+    {
+        using namespace winrt::Windows::ApplicationModel::DataTransfer;
+        return m_dragged_mod_package_id.empty()
+            && ModsInstalled()
+            && ModsInstalled().Visibility() == Visibility::Visible
+            && ImportLocalPackageButton()
+            && ImportLocalPackageButton().IsEnabled()
+            && args.DataView()
+            && args.DataView().Contains(StandardDataFormats::StorageItems());
+    }
+
+    void MainWindow::Mods_DragEnter(IInspectable const&, DragEventArgs const& args)
+    {
+        using namespace winrt::Windows::ApplicationModel::DataTransfer;
+        bool const can_accept = CanAcceptModDrop(args);
+        if (can_accept)
+        {
+            args.AcceptedOperation(DataPackageOperation::Copy);
+        }
+        if (ModsDropOverlay())
+        {
+            ModsDropOverlay().Visibility(can_accept ? Visibility::Visible : Visibility::Collapsed);
+        }
+    }
+
     void MainWindow::Mods_DragOver(IInspectable const&, DragEventArgs const& args)
     {
         using namespace winrt::Windows::ApplicationModel::DataTransfer;
-        if (ImportLocalPackageButton().IsEnabled() && args.DataView().Contains(StandardDataFormats::StorageItems()))
+        bool const can_accept = CanAcceptModDrop(args);
+        if (can_accept)
+        {
             args.AcceptedOperation(DataPackageOperation::Copy);
+        }
+        if (ModsDropOverlay())
+        {
+            ModsDropOverlay().Visibility(can_accept ? Visibility::Visible : Visibility::Collapsed);
+        }
+    }
+
+    void MainWindow::Mods_DragLeave(IInspectable const&, DragEventArgs const&)
+    {
+        if (ModsDropOverlay())
+        {
+            ModsDropOverlay().Visibility(Visibility::Collapsed);
+        }
     }
 
     winrt::fire_and_forget MainWindow::Mods_Drop(IInspectable const&, DragEventArgs args)
     {
         [[maybe_unused]] auto lifetime = get_strong();
+        if (ModsDropOverlay())
+        {
+            ModsDropOverlay().Visibility(Visibility::Collapsed);
+        }
         auto const profile = ActiveProfile();
-        if (!profile || !ImportLocalPackageButton().IsEnabled()) co_return;
+        if (!profile || !CanAcceptModDrop(args)) co_return;
         auto const id = profile->id;
         auto const deferral = args.GetDeferral();
         try
@@ -25,9 +70,15 @@ namespace winrt::WaypointWindows::implementation
             auto const active = ActiveProfile();
             if (active && active->id == id && items.Size() == 1 && !items.GetAt(0).Path().empty()
                 && items.GetAt(0).IsOfType(winrt::Windows::Storage::StorageItemTypes::File))
+            {
                 ReviewModFile(items.GetAt(0).Path());
+            }
             else
-                ProfileModsStatusText().Text(Text(L"DropOneMod"));
+            {
+                auto const drop_message = Text(L"DropOneMod");
+                ProfileModsStatusText().Text(drop_message);
+                SetStatus(drop_message);
+            }
         }
         catch (hresult_error const& error)
         {

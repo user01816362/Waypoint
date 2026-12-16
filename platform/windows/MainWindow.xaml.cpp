@@ -562,7 +562,8 @@ namespace winrt::WaypointWindows::implementation
 
         auto const busy = m_profile_mod_operation_running || IsModToggleBusy()
             || m_profile_folder_sync_running || m_profile_mod_update_confirmation_open
-            || m_deployment_operation_running;
+            || m_deployment_operation_running || m_configuration_operation_running
+            || m_configuration_transition_running;
         bool any_matching{};
         for (auto const& profile : m_profiles)
         {
@@ -585,7 +586,7 @@ namespace winrt::WaypointWindows::implementation
             {
                 if (auto self = weak.get())
                 {
-                    self->SelectProfileAsync(profile_id, profile_name);
+                    self->SwitchWorkspaceProfileAsync(profile_id, profile_name);
                 }
             });
             WorkspaceContextFlyout().Items().Append(item);
@@ -619,6 +620,20 @@ namespace winrt::WaypointWindows::implementation
             }
         });
         WorkspaceContextFlyout().Items().Append(manage_presets);
+    }
+
+    winrt::fire_and_forget MainWindow::SwitchWorkspaceProfileAsync(std::string profile_id, std::string profile_name)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (m_configuration_operation_running || m_configuration_transition_running)
+        {
+            co_return;
+        }
+        if (HasUnsavedConfigurationChanges() && !co_await ConfirmDiscardUnsavedConfigurationAsync())
+        {
+            co_return;
+        }
+        SelectProfileAsync(std::move(profile_id), std::move(profile_name));
     }
 
     void MainWindow::ShowSettingsSection(hstring const& section)
@@ -692,6 +707,10 @@ namespace winrt::WaypointWindows::implementation
         auto const open_diagnostics = page == L"activity";
         auto const effective_page = open_diagnostics ? hstring(L"settings") : page;
         m_current_page = effective_page;
+        if (ModsDropOverlay())
+        {
+            ModsDropOverlay().Visibility(Visibility::Collapsed);
+        }
         LibraryPanel().Visibility(Visibility::Collapsed);
         ProfilesPanel().Visibility(Visibility::Collapsed);
         ModsPanel().Visibility(Visibility::Collapsed);
@@ -779,6 +798,10 @@ namespace winrt::WaypointWindows::implementation
 
     void MainWindow::RequestNavigationToPage(hstring const& page)
     {
+        if (m_current_page == L"configuration" && (m_configuration_operation_running || m_configuration_transition_running))
+        {
+            return;
+        }
         if (page == L"activity")
         {
             if (m_current_page == L"configuration" && HasUnsavedConfigurationChanges())

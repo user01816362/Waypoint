@@ -215,11 +215,27 @@ namespace winrt::WaypointWindows::implementation
         LoadProfileConfiguration(*found);
     }
 
-    void MainWindow::SwitchToJsonConfig_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::SwitchToJsonConfig_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        if (m_config_file_dirty || m_config_files.empty())
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (m_config_files.empty() || m_configuration_operation_running || m_configuration_transition_running)
         {
-            return;
+            co_return;
+        }
+        auto const profile_id = m_configuration_profile_id;
+        auto const package_id = m_configuration_package_id;
+        if (m_config_file_dirty)
+        {
+            if (!co_await ConfirmDiscardUnsavedConfigurationAsync())
+            {
+                co_return;
+            }
+            if (m_configuration_profile_id != profile_id
+                || m_configuration_package_id != package_id
+                || m_config_files.empty())
+            {
+                co_return;
+            }
         }
         m_config_force_json_mode = true;
         ConfigurationCfgSection().Visibility(Visibility::Collapsed);
@@ -229,11 +245,27 @@ namespace winrt::WaypointWindows::implementation
         UpdateConfigurationControls();
     }
 
-    void MainWindow::SwitchToCfgConfig_Click(IInspectable const&, RoutedEventArgs const&)
+    winrt::fire_and_forget MainWindow::SwitchToCfgConfig_Click(IInspectable const&, RoutedEventArgs const&)
     {
-        if (m_configuration_dirty || m_config_files.empty())
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (m_config_files.empty() || m_configuration_operation_running || m_configuration_transition_running)
         {
-            return;
+            co_return;
+        }
+        auto const profile_id = m_configuration_profile_id;
+        auto const package_id = m_configuration_package_id;
+        if (m_configuration_dirty)
+        {
+            if (!co_await ConfirmDiscardUnsavedConfigurationAsync())
+            {
+                co_return;
+            }
+            if (m_configuration_profile_id != profile_id
+                || m_configuration_package_id != package_id
+                || m_config_files.empty())
+            {
+                co_return;
+            }
         }
         m_config_force_json_mode = false;
         RebuildConfigFileEditor();
@@ -406,13 +438,13 @@ namespace winrt::WaypointWindows::implementation
         bool const has_cfg_file = !m_config_files.empty() && m_selected_config_file_index < m_config_files.size();
         bool const cfg_has_override = has_cfg_file && m_config_files[m_selected_config_file_index].has_override;
         bool const can_sync = has_selection && has_cfg_file && CanSyncSelectedConfigFileToInstallation();
-        if (ConfigFileSelectorCombo()) ConfigFileSelectorCombo().IsEnabled(has_cfg_file && !busy && !m_config_file_dirty);
-        if (ConfigRawTextToggle()) ConfigRawTextToggle().IsEnabled(has_cfg_file && !busy && !m_config_file_dirty);
-        if (SwitchToJsonConfigButton()) SwitchToJsonConfigButton().IsEnabled(has_selection && has_cfg_file && !m_config_file_dirty && !busy);
+        if (ConfigFileSelectorCombo()) ConfigFileSelectorCombo().IsEnabled(has_cfg_file && !busy);
+        if (ConfigRawTextToggle()) ConfigRawTextToggle().IsEnabled(has_cfg_file && !busy);
+        if (SwitchToJsonConfigButton()) SwitchToJsonConfigButton().IsEnabled(has_selection && has_cfg_file && !busy);
         if (SwitchToCfgConfigButton())
         {
             SwitchToCfgConfigButton().Visibility((has_cfg_file && m_config_force_json_mode) ? Visibility::Visible : Visibility::Collapsed);
-            SwitchToCfgConfigButton().IsEnabled(has_selection && has_cfg_file && !m_configuration_dirty && !busy);
+            SwitchToCfgConfigButton().IsEnabled(has_selection && has_cfg_file && !busy);
         }
         if (ConfigSyncToInstallationCheckBox())
         {

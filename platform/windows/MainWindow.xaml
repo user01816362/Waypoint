@@ -199,7 +199,7 @@
                         <ListView x:Name="ProfilesList" Grid.Row="3" x:Uid="ProfilesList" SelectionMode="Single" SelectionChanged="ProfilesList_SelectionChanged" />
                     </Grid>
 
-                    <Grid x:Name="ModsPanel" AllowDrop="True" DragOver="Mods_DragOver" Drop="Mods_Drop" Visibility="Collapsed" RowSpacing="12">
+                    <Grid x:Name="ModsPanel" Background="Transparent" AllowDrop="True" DragEnter="Mods_DragEnter" DragOver="Mods_DragOver" DragLeave="Mods_DragLeave" Drop="Mods_Drop" Visibility="Collapsed" RowSpacing="12">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -238,7 +238,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock x:Name="ModsHeroContextText" Text="No active preset" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="ModsHeroContextText" x:Uid="ModsHeroContextControl" Text="No active preset" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
                                         <TextBlock x:Name="ProfileModsStatusText" x:Uid="ProfileModsStatusControl" Text="Loading installed mods…" Style="{StaticResource WaypointSecondaryTextStyle}" AutomationProperties.LiveSetting="Polite" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -388,7 +388,6 @@
 
                                                     <StackPanel Spacing="4">
                                                         <TextBlock x:Name="ProfileModInspectorSourceText" Text="" Style="{StaticResource WaypointSecondaryTextStyle}" IsTextSelectionEnabled="True" />
-                                                        <TextBlock x:Name="ProfileModInspectorHashText" Text="" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
                                                         <TextBlock x:Name="ProfileModInspectorUpdateSummaryText" Text="" Style="{StaticResource WaypointSecondaryTextStyle}" />
                                                     </StackPanel>
 
@@ -420,6 +419,21 @@
                                                             <Button x:Name="InspectorClearIgnoreButton" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" x:Uid="ClearProfileModIgnoreButton" Content="Clear ignore" Click="InspectorClearIgnore_Click" IsEnabled="False" />
                                                         </Grid>
                                                     </StackPanel>
+
+                                                    <Expander x:Name="InspectorTechnicalDetailsExpander"
+                                                              x:Uid="InspectorTechnicalDetailsExpander"
+                                                              Header="Technical details"
+                                                              IsExpanded="False"
+                                                              HorizontalAlignment="Stretch"
+                                                              HorizontalContentAlignment="Stretch"
+                                                              Visibility="Collapsed">
+                                                        <TextBlock x:Name="ProfileModInspectorHashText"
+                                                                   Text=""
+                                                                   FontFamily="Consolas"
+                                                                   FontSize="11"
+                                                                   TextWrapping="Wrap"
+                                                                   IsTextSelectionEnabled="True" />
+                                                    </Expander>
                                                 </StackPanel>
                                             </ScrollViewer>
                                         </Border>
@@ -551,6 +565,29 @@
                                 </StackPanel>
                                 <ListView x:Name="CatalogSourcesList" Grid.Row="3" x:Uid="CatalogSourcesList" SelectionMode="None" />
                             </Grid>
+                        </Border>
+
+                        <Border x:Name="ModsDropOverlay"
+                                Grid.Row="0"
+                                Grid.RowSpan="3"
+                                Visibility="Collapsed"
+                                IsHitTestVisible="False"
+                                CornerRadius="8"
+                                BorderThickness="2"
+                                BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                Background="{ThemeResource SmokeFillColorDefaultBrush}">
+                            <Border HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Padding="28,20,28,20"
+                                    CornerRadius="8"
+                                    BorderThickness="1"
+                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                <StackPanel Spacing="10" HorizontalAlignment="Center">
+                                    <FontIcon Glyph="&#xE7B8;" FontSize="32" Foreground="{ThemeResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center" />
+                                    <TextBlock x:Uid="ModsDropOverlayLabel" Text="Drop mod archive (.zip) to review &amp; import" Style="{StaticResource SubtitleTextBlockStyle}" TextAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
                         </Border>
                     </Grid>
 

@@ -5,6 +5,28 @@ namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
+    namespace
+    {
+        hstring FormatEnabledOfTotal(hstring const& format, std::uint64_t enabled, std::uint64_t total)
+        {
+            auto replace_all = [](std::wstring& text, std::wstring_view token, std::wstring_view replacement)
+            {
+                std::size_t pos{};
+                while ((pos = text.find(token, pos)) != std::wstring::npos)
+                {
+                    text.replace(pos, token.size(), replacement);
+                    pos += replacement.size();
+                }
+            };
+            std::wstring formatted(format);
+            auto const enabled_str = std::wstring(to_hstring(enabled));
+            auto const total_str = std::wstring(to_hstring(total));
+            replace_all(formatted, L"{enabled}", enabled_str);
+            replace_all(formatted, L"{total}", total_str);
+            return hstring(formatted);
+        }
+    }
+
     void MainWindow::BeginProfileModsRefresh()
     {
         if (!m_core)
@@ -71,30 +93,28 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
-        auto const active_game = ActiveGameInstallation();
         auto const active_profile = ActiveProfile();
         if (!active_profile)
         {
-            ModsHeroContextText().Text(active_game
-                ? FromUtf8(active_game->display_name) + L" · " + Text(L"NoActiveProfileStatus")
-                : Text(L"NoActiveProfileStatus"));
+            ModsHeroContextText().Text(Text(L"ModsHeroNoActivePresetLabel"));
             return;
         }
-        auto const game_name = active_game
-            ? FromUtf8(active_game->display_name) + L" · "
-            : hstring{};
         std::uint64_t enabled_count = active_profile->enabled_package_count;
         std::uint64_t total_count = active_profile->installed_package_count;
         if (m_profile_mods_profile_id == active_profile->id)
         {
-            total_count = m_profile_mods.size();
+            total_count = static_cast<std::uint64_t>(m_profile_mods.size());
             enabled_count = static_cast<std::uint64_t>(std::count_if(
                 m_profile_mods.begin(), m_profile_mods.end(),
                 [](auto const& mod) { return mod.enabled; }));
         }
-        ModsHeroContextText().Text(game_name + FromUtf8(active_profile->name)
-            + L" · " + to_hstring(enabled_count) + L"/" + to_hstring(total_count)
-            + L" " + Text(L"GameCardModsShortLabel"));
+        if (total_count == 0)
+        {
+            ModsHeroContextText().Text(Text(L"ModsHeroNoModsInstalledLabel"));
+            return;
+        }
+        ModsHeroContextText().Text(FormatEnabledOfTotal(
+            Text(L"ModsHeroEnabledSummaryFormat"), enabled_count, total_count));
     }
 
     void MainWindow::UpdateProfileHealthBadge()
@@ -257,11 +277,20 @@ namespace winrt::WaypointWindows::implementation
         {
             ProfileModInspectorHashText().Text(Text(L"LocalPackageSha256Label") + L": " + FromUtf8(local_sha256));
             ProfileModInspectorHashText().Visibility(Visibility::Visible);
+            if (InspectorTechnicalDetailsExpander())
+            {
+                InspectorTechnicalDetailsExpander().Visibility(Visibility::Visible);
+            }
         }
         else
         {
             ProfileModInspectorHashText().Text({});
             ProfileModInspectorHashText().Visibility(Visibility::Collapsed);
+            if (InspectorTechnicalDetailsExpander())
+            {
+                InspectorTechnicalDetailsExpander().IsExpanded(false);
+                InspectorTechnicalDetailsExpander().Visibility(Visibility::Collapsed);
+            }
         }
 
         ProfileModInspectorUpdateSummaryText().Text(Text(L"ProfileModUpdateLabel") + L": "
@@ -449,6 +478,10 @@ namespace winrt::WaypointWindows::implementation
         if (package_id.empty())
         {
             return;
+        }
+        if (package_id != m_selected_profile_mod_id && InspectorTechnicalDetailsExpander())
+        {
+            InspectorTechnicalDetailsExpander().IsExpanded(false);
         }
         m_selected_profile_mod_id = package_id;
         if (ProfileModsList())
@@ -692,7 +725,12 @@ namespace winrt::WaypointWindows::implementation
             auto const actual_index = m_displayed_profile_mod_indices[static_cast<std::size_t>(selection_index)];
             if (actual_index < m_profile_mods.size())
             {
-                m_selected_profile_mod_id = m_profile_mods[actual_index].package_id;
+                auto const& next_id = m_profile_mods[actual_index].package_id;
+                if (next_id != m_selected_profile_mod_id && InspectorTechnicalDetailsExpander())
+                {
+                    InspectorTechnicalDetailsExpander().IsExpanded(false);
+                }
+                m_selected_profile_mod_id = next_id;
                 if (ModsInspectorSplitView())
                 {
                     ModsInspectorSplitView().IsPaneOpen(true);
@@ -714,6 +752,10 @@ namespace winrt::WaypointWindows::implementation
         {
             BoolGuard guard{ m_updating_profile_mods };
             ProfileModsList().SelectedIndex(-1);
+        }
+        if (InspectorTechnicalDetailsExpander())
+        {
+            InspectorTechnicalDetailsExpander().IsExpanded(false);
         }
         if (ModsInspectorSplitView())
         {

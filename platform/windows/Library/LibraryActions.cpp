@@ -5,6 +5,442 @@ namespace winrt::WaypointWindows::implementation
 {
     using namespace waypoint_window_support;
 
+    namespace
+    {
+        bool IsAsciiAlpha(unsigned char byte) noexcept
+        {
+            return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z');
+        }
+
+        bool IsAsciiAlnum(unsigned char byte) noexcept
+        {
+            return IsAsciiAlpha(byte) || (byte >= '0' && byte <= '9');
+        }
+
+        char ToLowerAscii(unsigned char byte) noexcept
+        {
+            return (byte >= 'A' && byte <= 'Z')
+                ? static_cast<char>(byte - 'A' + 'a')
+                : static_cast<char>(byte);
+        }
+
+        std::string_view TrimAsciiWhitespace(std::string_view input) noexcept
+        {
+            auto const is_space = [](char ch) noexcept
+            {
+                return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
+            };
+            while (!input.empty() && is_space(input.front()))
+            {
+                input.remove_prefix(1U);
+            }
+            while (!input.empty() && is_space(input.back()))
+            {
+                input.remove_suffix(1U);
+            }
+            return input;
+        }
+
+        std::string_view StripDllSuffix(std::string_view name) noexcept
+        {
+            if (name.size() > 4U)
+            {
+                auto const suffix = name.substr(name.size() - 4U);
+                if (suffix[0] == '.'
+                    && (suffix[1] == 'd' || suffix[1] == 'D')
+                    && (suffix[2] == 'l' || suffix[2] == 'L')
+                    && (suffix[3] == 'l' || suffix[3] == 'L'))
+                {
+                    return name.substr(0U, name.size() - 4U);
+                }
+            }
+            return name;
+        }
+
+        bool EqualsAsciiIgnoreCase(std::string_view lhs, std::string_view rhs) noexcept
+        {
+            if (lhs.size() != rhs.size())
+            {
+                return false;
+            }
+            for (std::size_t idx = 0U; idx < lhs.size(); ++idx)
+            {
+                if (ToLowerAscii(static_cast<unsigned char>(lhs[idx]))
+                    != ToLowerAscii(static_cast<unsigned char>(rhs[idx])))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool IsValidEnvKey(std::string_view key) noexcept
+        {
+            constexpr std::size_t max_env_key_bytes = 64U;
+            if (key.empty() || key.size() > max_env_key_bytes)
+            {
+                return false;
+            }
+            auto const first = static_cast<unsigned char>(key.front());
+            if (!(IsAsciiAlpha(first) || first == '_'))
+            {
+                return false;
+            }
+            return std::all_of(key.begin(), key.end(), [](char ch) noexcept
+            {
+                auto const byte = static_cast<unsigned char>(ch);
+                return IsAsciiAlnum(byte) || byte == '_';
+            });
+        }
+
+        std::optional<std::pair<std::string, std::string>> SplitEnvAssignment(std::string_view token)
+        {
+            auto const eq = token.find('=');
+            if (eq == std::string_view::npos)
+            {
+                return std::nullopt;
+            }
+            auto const key = token.substr(0U, eq);
+            if (!IsValidEnvKey(key))
+            {
+                return std::nullopt;
+            }
+            return std::pair<std::string, std::string>{
+                std::string(key),
+                std::string(token.substr(eq + 1U))
+            };
+        }
+
+        std::string NormalizeDllOverrideForPreview(std::string_view raw)
+        {
+            auto const trimmed = TrimAsciiWhitespace(raw);
+            if (trimmed.empty())
+            {
+                return {};
+            }
+            auto const base = StripDllSuffix(trimmed);
+            std::string normalized;
+            normalized.reserve(base.size());
+            for (char ch : base)
+            {
+                auto const byte = static_cast<unsigned char>(ch);
+                if (byte < 0x20U || byte == 0x7FU)
+                {
+                    return {};
+                }
+                normalized.push_back(ToLowerAscii(byte));
+            }
+            return normalized;
+        }
+
+        bool IsSafeBareLaunchToken(std::string_view token) noexcept
+        {
+            if (token.empty() || token == "%command%")
+            {
+                return false;
+            }
+            return std::all_of(token.begin(), token.end(), [](char ch) noexcept
+            {
+                auto const byte = static_cast<unsigned char>(ch);
+                return IsAsciiAlnum(byte)
+                    || byte == '-' || byte == '_' || byte == '.'
+                    || byte == '/' || byte == ':' || byte == '+' || byte == '@';
+            });
+        }
+
+        std::string EscapeDoubleQuotedLaunchValue(std::string_view value)
+        {
+            std::string escaped;
+            escaped.reserve(value.size());
+            for (char ch : value)
+            {
+                if (ch == '"' || ch == '\\' || ch == '$' || ch == '`')
+                {
+                    escaped.push_back('\\');
+                }
+                escaped.push_back(ch);
+            }
+            return escaped;
+        }
+
+        std::string FormatLaunchToken(std::string_view token)
+        {
+            if (IsSafeBareLaunchToken(token))
+            {
+                return std::string(token);
+            }
+            return "\"" + EscapeDoubleQuotedLaunchValue(token) + "\"";
+        }
+
+        void MergeWineDllOverride(std::map<std::string, std::string>& env_vars, std::string const& dll)
+        {
+            auto const dll_eq = dll.find('=');
+            auto const dll_name = StripDllSuffix(TrimAsciiWhitespace(
+                dll_eq == std::string::npos ? std::string_view(dll) : std::string_view(dll).substr(0U, dll_eq)));
+            auto& entry = env_vars["WINEDLLOVERRIDES"];
+            bool already_present{};
+            std::size_t start{};
+            while (start <= entry.size())
+            {
+                auto const semi = entry.find(';', start);
+                auto const segment = semi == std::string::npos
+                    ? std::string_view(entry).substr(start)
+                    : std::string_view(entry).substr(start, semi - start);
+                auto const eq = segment.find('=');
+                auto const name = TrimAsciiWhitespace(
+                    eq == std::string_view::npos ? segment : segment.substr(0U, eq));
+                if (!name.empty() && !dll_name.empty() && EqualsAsciiIgnoreCase(StripDllSuffix(name), dll_name))
+                {
+                    already_present = true;
+                    break;
+                }
+                if (semi == std::string::npos)
+                {
+                    break;
+                }
+                start = semi + 1U;
+            }
+            if (!already_present)
+            {
+                if (!entry.empty() && entry.back() != ';')
+                {
+                    entry.push_back(';');
+                }
+                entry += dll;
+                if (dll_eq == std::string::npos)
+                {
+                    entry += "=n,b";
+                }
+            }
+        }
+
+        std::string FormatLiveSteamLaunchOptionsPreview(
+            std::string_view raw_args,
+            std::string_view raw_dll,
+            std::string_view suggested_dll,
+            bool proton_detected)
+        {
+            struct LexToken
+            {
+                std::string text;
+                bool quoted_prefix{};
+            };
+            enum class QuoteState
+            {
+                Unquoted,
+                Single,
+                Double
+            };
+
+            std::vector<LexToken> tokens;
+            std::string current;
+            bool in_token{};
+            bool quoted_prefix{};
+            bool seen_equals{};
+            QuoteState state = QuoteState::Unquoted;
+
+            for (std::size_t idx = 0U; idx < raw_args.size(); ++idx)
+            {
+                char const ch = raw_args[idx];
+                auto const byte = static_cast<unsigned char>(ch);
+                if (byte < 0x20U || byte == 0x7FU)
+                {
+                    continue;
+                }
+                if (state == QuoteState::Unquoted)
+                {
+                    if (ch == ' ' || ch == '\t')
+                    {
+                        if (in_token)
+                        {
+                            tokens.push_back(LexToken{ std::move(current), quoted_prefix });
+                            current.clear();
+                            in_token = false;
+                            quoted_prefix = false;
+                            seen_equals = false;
+                        }
+                        continue;
+                    }
+                    if (ch == '\'')
+                    {
+                        in_token = true;
+                        if (!seen_equals) quoted_prefix = true;
+                        state = QuoteState::Single;
+                    }
+                    else if (ch == '"')
+                    {
+                        in_token = true;
+                        if (!seen_equals) quoted_prefix = true;
+                        state = QuoteState::Double;
+                    }
+                    else if (ch == '\\' && (idx + 1U) < raw_args.size())
+                    {
+                        char const next = raw_args[++idx];
+                        in_token = true;
+                        if (next == ' ' || next == '"' || next == '\'' || next == '\\')
+                        {
+                            current.push_back(next);
+                        }
+                        else
+                        {
+                            current.push_back('\\');
+                            current.push_back(next);
+                        }
+                    }
+                    else
+                    {
+                        in_token = true;
+                        if (ch == '=') seen_equals = true;
+                        current.push_back(ch);
+                    }
+                }
+                else if (state == QuoteState::Single)
+                {
+                    if (ch == '\'')
+                    {
+                        state = QuoteState::Unquoted;
+                    }
+                    else
+                    {
+                        current.push_back(ch);
+                    }
+                }
+                else
+                {
+                    if (ch == '"')
+                    {
+                        state = QuoteState::Unquoted;
+                    }
+                    else if (ch == '\\' && (idx + 1U) < raw_args.size())
+                    {
+                        char const next = raw_args[++idx];
+                        if (next == '"' || next == '\\')
+                        {
+                            current.push_back(next);
+                        }
+                        else
+                        {
+                            current.push_back('\\');
+                            current.push_back(next);
+                        }
+                    }
+                    else
+                    {
+                        current.push_back(ch);
+                    }
+                }
+            }
+            if (in_token)
+            {
+                tokens.push_back(LexToken{ std::move(current), quoted_prefix });
+            }
+
+            std::optional<std::size_t> command_index;
+            for (std::size_t idx = 0U; idx < tokens.size(); ++idx)
+            {
+                if (!tokens[idx].quoted_prefix && tokens[idx].text == "%command%")
+                {
+                    command_index = idx;
+                    break;
+                }
+            }
+
+            std::map<std::string, std::string> env_vars;
+            std::vector<std::string> wrapper_prefix;
+            std::vector<std::string> args;
+
+            if (command_index)
+            {
+                bool in_wrapper{};
+                for (std::size_t idx = 0U; idx < *command_index; ++idx)
+                {
+                    auto const& tok = tokens[idx];
+                    if (!in_wrapper && !tok.quoted_prefix)
+                    {
+                        if (auto env_pair = SplitEnvAssignment(tok.text))
+                        {
+                            env_vars[std::move(env_pair->first)] = std::move(env_pair->second);
+                            continue;
+                        }
+                    }
+                    in_wrapper = true;
+                    wrapper_prefix.push_back(tok.text);
+                }
+                for (std::size_t idx = *command_index + 1U; idx < tokens.size(); ++idx)
+                {
+                    args.push_back(tokens[idx].text);
+                }
+            }
+            else
+            {
+                bool in_args{};
+                for (auto const& tok : tokens)
+                {
+                    if (!in_args && !tok.quoted_prefix)
+                    {
+                        if (auto env_pair = SplitEnvAssignment(tok.text))
+                        {
+                            env_vars[std::move(env_pair->first)] = std::move(env_pair->second);
+                            continue;
+                        }
+                    }
+                    in_args = true;
+                    args.push_back(tok.text);
+                }
+            }
+
+            auto effective_dll = NormalizeDllOverrideForPreview(raw_dll);
+            if (effective_dll.empty() && proton_detected)
+            {
+                effective_dll = NormalizeDllOverrideForPreview(suggested_dll);
+            }
+            if (!effective_dll.empty())
+            {
+                MergeWineDllOverride(env_vars, effective_dll);
+            }
+
+            if (env_vars.empty() && wrapper_prefix.empty() && args.empty())
+            {
+                return {};
+            }
+
+            std::string preview;
+            auto append_part = [&preview](std::string_view part)
+            {
+                if (!preview.empty())
+                {
+                    preview.push_back(' ');
+                }
+                preview.append(part);
+            };
+
+            for (auto const& [key, value] : env_vars)
+            {
+                if (IsSafeBareLaunchToken(value))
+                {
+                    append_part(key + "=" + value);
+                }
+                else
+                {
+                    append_part(key + "=\"" + EscapeDoubleQuotedLaunchValue(value) + "\"");
+                }
+            }
+            for (auto const& token : wrapper_prefix)
+            {
+                append_part(FormatLaunchToken(token));
+            }
+            if (!env_vars.empty() || !wrapper_prefix.empty())
+            {
+                append_part("%command%");
+            }
+            for (auto const& token : args)
+            {
+                append_part(FormatLaunchToken(token));
+            }
+            return preview;
+        }
+    }
+
     winrt::fire_and_forget MainWindow::DiscoverGames_Click(IInspectable const&, RoutedEventArgs const&)
     {
         [[maybe_unused]] auto lifetime = get_strong();
@@ -620,49 +1056,105 @@ namespace winrt::WaypointWindows::implementation
             stack.Children().Append(proton_hint);
         }
 
-        if (!steam_preview.empty())
+        TextBlock preview_label;
+        preview_label.Text(Text(L"LaunchOptionsSteamPreviewLabel"));
+        preview_label.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+        stack.Children().Append(preview_label);
+
+        Grid preview_row;
+        preview_row.ColumnSpacing(8);
+        ColumnDefinition text_col;
+        text_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+        ColumnDefinition copy_col;
+        copy_col.Width(GridLengthHelper::Auto());
+        preview_row.ColumnDefinitions().Append(text_col);
+        preview_row.ColumnDefinitions().Append(copy_col);
+
+        TextBox preview_box;
+        preview_box.Text(FromUtf8(steam_preview));
+        preview_box.PlaceholderText(Text(L"LaunchOptionsSteamPreviewPlaceholder"));
+        preview_box.IsReadOnly(true);
+        preview_box.TextWrapping(TextWrapping::Wrap);
+        preview_box.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
+        AutomationProperties::SetName(preview_box, Text(L"LaunchOptionsSteamPreviewLabel"));
+        Grid::SetColumn(preview_box, 0);
+        preview_row.Children().Append(preview_box);
+
+        Button copy_button;
+        copy_button.Content(winrt::box_value(Text(L"CopyButton")));
+        copy_button.VerticalAlignment(VerticalAlignment::Center);
+        copy_button.IsEnabled(!steam_preview.empty());
+        copy_button.Click([weak = get_weak(), weak_preview = winrt::make_weak(preview_box)](IInspectable const&, RoutedEventArgs const&)
         {
-            TextBlock preview_label;
-            preview_label.Text(Text(L"LaunchOptionsSteamPreviewLabel"));
-            preview_label.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
-            stack.Children().Append(preview_label);
-
-            Grid preview_row;
-            preview_row.ColumnSpacing(8);
-            ColumnDefinition text_col;
-            text_col.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
-            ColumnDefinition copy_col;
-            copy_col.Width(GridLengthHelper::Auto());
-            preview_row.ColumnDefinitions().Append(text_col);
-            preview_row.ColumnDefinitions().Append(copy_col);
-
-            TextBox preview_box;
-            preview_box.Text(FromUtf8(steam_preview));
-            preview_box.IsReadOnly(true);
-            preview_box.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
-            AutomationProperties::SetName(preview_box, Text(L"LaunchOptionsSteamPreviewLabel"));
-            Grid::SetColumn(preview_box, 0);
-            preview_row.Children().Append(preview_box);
-
-            Button copy_button;
-            copy_button.Content(winrt::box_value(Text(L"CopyButton")));
-            copy_button.VerticalAlignment(VerticalAlignment::Center);
-            auto const preview_copy = FromUtf8(steam_preview);
-            copy_button.Click([weak = get_weak(), preview_copy](IInspectable const&, RoutedEventArgs const&)
+            auto const box = weak_preview.get();
+            if (!box)
             {
-                winrt::Windows::ApplicationModel::DataTransfer::DataPackage package;
-                package.SetText(preview_copy);
-                winrt::Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(package);
-                winrt::Windows::ApplicationModel::DataTransfer::Clipboard::Flush();
-                if (auto self = weak.get())
+                return;
+            }
+            auto const current_preview = box.Text();
+            if (current_preview.empty())
+            {
+                return;
+            }
+            winrt::Windows::ApplicationModel::DataTransfer::DataPackage package;
+            package.SetText(current_preview);
+            winrt::Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(package);
+            winrt::Windows::ApplicationModel::DataTransfer::Clipboard::Flush();
+            if (auto self = weak.get())
+            {
+                self->SetStatus(self->Text(L"LaunchOptionsSteamPreviewCopiedStatus"));
+            }
+        });
+        Grid::SetColumn(copy_button, 1);
+        preview_row.Children().Append(copy_button);
+        stack.Children().Append(preview_row);
+
+        auto on_launch_input_changed = [
+            weak_args = winrt::make_weak(custom_args_box),
+            weak_dll = winrt::make_weak(dll_override_box),
+            weak_preview = winrt::make_weak(preview_box),
+            weak_copy = winrt::make_weak(copy_button),
+            initial_args = custom_args,
+            initial_dll = proton_dll,
+            initial_preview = steam_preview,
+            suggested_dll,
+            proton_detected
+        ](IInspectable const&, TextChangedEventArgs const&)
+        {
+            auto const args_control = weak_args.get();
+            auto const dll_control = weak_dll.get();
+            auto const preview_control = weak_preview.get();
+            auto const copy_control = weak_copy.get();
+            if (!args_control || !dll_control || !preview_control || !copy_control)
+            {
+                return;
+            }
+            try
+            {
+                auto const current_args = Utf8(args_control.Text());
+                auto const current_dll = Utf8(dll_control.Text());
+                std::string updated_preview;
+                if (current_args == initial_args
+                    && TrimAsciiWhitespace(current_dll) == TrimAsciiWhitespace(initial_dll)
+                    && !initial_preview.empty())
                 {
-                    self->SetStatus(self->Text(L"LaunchOptionsSteamPreviewCopiedStatus"));
+                    updated_preview = initial_preview;
                 }
-            });
-            Grid::SetColumn(copy_button, 1);
-            preview_row.Children().Append(copy_button);
-            stack.Children().Append(preview_row);
-        }
+                else
+                {
+                    updated_preview = FormatLiveSteamLaunchOptionsPreview(
+                        current_args, current_dll, suggested_dll, proton_detected);
+                }
+                preview_control.Text(FromUtf8(updated_preview));
+                copy_control.IsEnabled(!updated_preview.empty());
+            }
+            catch (...)
+            {
+                // Keep previous preview if transient input cannot be UTF-8 encoded.
+            }
+        };
+        custom_args_box.TextChanged(on_launch_input_changed);
+        dll_override_box.TextChanged(on_launch_input_changed);
 
         if (!notes.empty())
         {

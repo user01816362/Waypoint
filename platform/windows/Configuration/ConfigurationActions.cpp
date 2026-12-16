@@ -84,10 +84,92 @@ namespace winrt::WaypointWindows::implementation
         BeginProfileModsRefresh();
     }
 
+    winrt::Windows::Foundation::IAsyncOperation<bool> MainWindow::ConfirmDiscardUnsavedConfigurationAsync()
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        if (!HasUnsavedConfigurationChanges())
+        {
+            co_return true;
+        }
+        if (m_configuration_operation_running || m_configuration_transition_running)
+        {
+            co_return false;
+        }
+        struct TransitionGuard
+        {
+            MainWindow& window;
+
+            explicit TransitionGuard(MainWindow& target) noexcept
+                : window(target)
+            {
+            }
+
+            TransitionGuard(TransitionGuard const&) = delete;
+            TransitionGuard& operator=(TransitionGuard const&) = delete;
+
+            ~TransitionGuard() noexcept
+            {
+                window.m_configuration_transition_running = false;
+                try
+                {
+                    window.UpdateConfigurationControls();
+                }
+                catch (...)
+                {
+                }
+            }
+        };
+        m_configuration_transition_running = true;
+        TransitionGuard guard(*this);
+        UpdateConfigurationControls();
+
+        ContentDialog dialog;
+        dialog.Title(winrt::box_value(Text(L"ConfigurationUnsavedTitle")));
+        dialog.Content(winrt::box_value(Text(m_configuration_stale
+            ? L"ConfigurationUnsavedStaleDescription" : L"ConfigurationUnsavedDescription")));
+        if (!m_configuration_stale)
+        {
+            dialog.PrimaryButtonText(Text(L"ConfigurationSaveAction"));
+        }
+        dialog.SecondaryButtonText(Text(L"ConfigurationDiscardAction"));
+        dialog.CloseButtonText(Text(L"ConfigurationKeepEditingAction"));
+        dialog.DefaultButton(ContentDialogButton::Close);
+
+        auto const result = co_await ShowDialogSafelyAsync(dialog);
+        if (result == ContentDialogResult::Primary)
+        {
+            bool const saved = m_config_file_dirty
+                ? co_await PersistConfigFileAsync()
+                : co_await PersistProfileConfigurationAsync(false);
+            co_return saved;
+        }
+        if (result == ContentDialogResult::Secondary)
+        {
+            bool const had_json_dirty = m_configuration_dirty;
+            bool const had_cfg_dirty = m_config_file_dirty;
+            m_configuration_dirty = false;
+            m_config_file_dirty = false;
+            m_config_file_pending_edits.clear();
+            m_configuration_stale = false;
+            if (had_json_dirty)
+            {
+                BoolGuard editor_guard{ m_updating_configuration_editor };
+                ConfigurationJsonEditor().Text(FromUtf8(m_configuration_baseline_json));
+                m_configuration_size_valid = m_configuration_baseline_json.size() <= MaxProfileConfigBytes;
+            }
+            if (had_cfg_dirty && !m_config_files.empty() && m_selected_config_file_index < m_config_files.size())
+            {
+                RenderSelectedConfigFile();
+            }
+            co_return true;
+        }
+        co_return false;
+    }
+
     winrt::fire_and_forget MainWindow::ResolveUnsavedConfigurationSelectionAsync(std::string target_package_id)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        if (m_configuration_transition_running)
+        if (m_configuration_operation_running || m_configuration_transition_running)
         {
             co_return;
         }
@@ -131,7 +213,7 @@ namespace winrt::WaypointWindows::implementation
     winrt::fire_and_forget MainWindow::ResolveUnsavedConfigurationNavigationAsync(hstring target_page)
     {
         [[maybe_unused]] auto lifetime = get_strong();
-        if (m_configuration_transition_running)
+        if (m_configuration_operation_running || m_configuration_transition_running)
         {
             co_return;
         }

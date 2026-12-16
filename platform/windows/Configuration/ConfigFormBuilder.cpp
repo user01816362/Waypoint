@@ -389,7 +389,62 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
-        m_selected_config_file_index = static_cast<std::size_t>(idx);
+        auto const target_index = static_cast<std::size_t>(idx);
+        if (target_index == m_selected_config_file_index)
+        {
+            return;
+        }
+        if (m_configuration_transition_running)
+        {
+            BoolGuard guard{ m_updating_configuration_editor };
+            if (m_selected_config_file_index < m_config_files.size())
+            {
+                ConfigFileSelectorCombo().SelectedIndex(static_cast<std::int32_t>(m_selected_config_file_index));
+            }
+            return;
+        }
+        if (m_config_file_dirty)
+        {
+            {
+                BoolGuard guard{ m_updating_configuration_editor };
+                if (m_selected_config_file_index < m_config_files.size())
+                {
+                    ConfigFileSelectorCombo().SelectedIndex(static_cast<std::int32_t>(m_selected_config_file_index));
+                }
+            }
+            SelectConfigFileAfterConfirmAsync(target_index);
+            return;
+        }
+        m_selected_config_file_index = target_index;
+        RenderSelectedConfigFile();
+    }
+
+    winrt::fire_and_forget MainWindow::SelectConfigFileAfterConfirmAsync(std::size_t target_index)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        auto const profile_id = m_configuration_profile_id;
+        auto const package_id = m_configuration_package_id;
+        if (!co_await ConfirmDiscardUnsavedConfigurationAsync())
+        {
+            if (ConfigFileSelectorCombo() && m_selected_config_file_index < m_config_files.size())
+            {
+                BoolGuard guard{ m_updating_configuration_editor };
+                ConfigFileSelectorCombo().SelectedIndex(static_cast<std::int32_t>(m_selected_config_file_index));
+            }
+            co_return;
+        }
+        if (m_configuration_profile_id != profile_id
+            || m_configuration_package_id != package_id
+            || m_config_force_json_mode
+            || target_index >= m_config_files.size())
+        {
+            co_return;
+        }
+        m_selected_config_file_index = target_index;
+        {
+            BoolGuard guard{ m_updating_configuration_editor };
+            ConfigFileSelectorCombo().SelectedIndex(static_cast<std::int32_t>(m_selected_config_file_index));
+        }
         RenderSelectedConfigFile();
     }
 
@@ -399,16 +454,58 @@ namespace winrt::WaypointWindows::implementation
         {
             return;
         }
-        if (m_config_file_dirty)
+        bool const desired_raw_mode = ConfigRawTextToggle().IsOn();
+        if (desired_raw_mode == m_config_file_raw_mode)
+        {
+            return;
+        }
+        if (m_configuration_transition_running)
         {
             BoolGuard guard{ m_updating_configuration_editor };
             ConfigRawTextToggle().IsOn(m_config_file_raw_mode);
             return;
         }
-        m_config_file_raw_mode = ConfigRawTextToggle().IsOn();
+        if (m_config_file_dirty)
+        {
+            {
+                BoolGuard guard{ m_updating_configuration_editor };
+                ConfigRawTextToggle().IsOn(m_config_file_raw_mode);
+            }
+            ToggleConfigRawModeAfterConfirmAsync(desired_raw_mode);
+            return;
+        }
+        m_config_file_raw_mode = desired_raw_mode;
         ConfigTypedEntriesPanel().Visibility(m_config_file_raw_mode ? Visibility::Collapsed : Visibility::Visible);
         ConfigRawTextEditor().Visibility(m_config_file_raw_mode ? Visibility::Visible : Visibility::Collapsed);
         UpdateConfigurationControls();
+    }
+
+    winrt::fire_and_forget MainWindow::ToggleConfigRawModeAfterConfirmAsync(bool desired_raw_mode)
+    {
+        [[maybe_unused]] auto lifetime = get_strong();
+        auto const profile_id = m_configuration_profile_id;
+        auto const package_id = m_configuration_package_id;
+        auto const file_index = m_selected_config_file_index;
+        if (!co_await ConfirmDiscardUnsavedConfigurationAsync())
+        {
+            if (ConfigRawTextToggle())
+            {
+                BoolGuard guard{ m_updating_configuration_editor };
+                ConfigRawTextToggle().IsOn(m_config_file_raw_mode);
+            }
+            co_return;
+        }
+        if (m_configuration_profile_id != profile_id
+            || m_configuration_package_id != package_id
+            || m_config_force_json_mode
+            || m_config_files.empty()
+            || m_selected_config_file_index != file_index
+            || m_selected_config_file_index >= m_config_files.size())
+        {
+            co_return;
+        }
+        m_config_file_raw_mode = desired_raw_mode;
+        RenderSelectedConfigFile();
     }
 
     void MainWindow::ConfigRawTextEditor_TextChanged(IInspectable const&, TextChangedEventArgs const&)

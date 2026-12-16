@@ -7,6 +7,7 @@
 #include "NativeFileDialogs.h"
 #include <chrono>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <ctime>
 #include <map>
@@ -15,6 +16,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <utility>
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
@@ -619,45 +621,352 @@ namespace waypoint_window_support
         return formatted.str();
     }
 
+    struct UniqueWin32Handle
+    {
+        HANDLE handle{ INVALID_HANDLE_VALUE };
+
+        UniqueWin32Handle() noexcept = default;
+        explicit UniqueWin32Handle(HANDLE value) noexcept
+            : handle(value)
+        {
+        }
+
+        UniqueWin32Handle(UniqueWin32Handle const&) = delete;
+        UniqueWin32Handle& operator=(UniqueWin32Handle const&) = delete;
+
+        UniqueWin32Handle(UniqueWin32Handle&& other) noexcept
+            : handle(std::exchange(other.handle, INVALID_HANDLE_VALUE))
+        {
+        }
+
+        UniqueWin32Handle& operator=(UniqueWin32Handle&& other) noexcept
+        {
+            if (this != &other)
+            {
+                reset();
+                handle = std::exchange(other.handle, INVALID_HANDLE_VALUE);
+            }
+            return *this;
+        }
+
+        ~UniqueWin32Handle() noexcept
+        {
+            reset();
+        }
+
+        [[nodiscard]] bool valid() const noexcept
+        {
+            return handle != INVALID_HANDLE_VALUE && handle != nullptr;
+        }
+
+        void reset() noexcept
+        {
+            if (valid())
+            {
+                CloseHandle(handle);
+                handle = INVALID_HANDLE_VALUE;
+            }
+        }
+    };
+
+    inline std::atomic_uint64_t NextTempFileNonce{ 1U };
+
+    [[nodiscard]] inline bool IsNameSurrogateReparsePoint(HANDLE handle) noexcept
+    {
+        FILE_ATTRIBUTE_TAG_INFO tag_info{};
+        if (!GetFileInformationByHandleEx(
+                handle,
+                FileAttributeTagInfo,
+                &tag_info,
+                static_cast<DWORD>(sizeof(tag_info))))
+        {
+            return true;
+        }
+        if ((tag_info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0U)
+        {
+            return false;
+        }
+        return tag_info.ReparseTag == 0U
+            || IsReparseTagNameSurrogate(tag_info.ReparseTag) != 0U;
+    }
+
     inline std::string ReadTextFile(hstring const& path)
     {
-        constexpr std::uintmax_t maximum_size = 8 * 1024 * 1024;
-        std::error_code error;
-        auto const size = std::filesystem::file_size(std::filesystem::path(path.c_str()), error);
-        if (error || size > maximum_size)
-        {
-            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeReadOrIs"));
-        }
-        std::ifstream file(std::filesystem::path(path.c_str()), std::ios::binary);
-        if (!file)
+        constexpr std::uint64_t maximum_size = 8ULL * 1024ULL * 1024ULL;
+        if (path.empty())
         {
             throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeOpened"));
         }
-        std::string bytes(static_cast<std::size_t>(size), '\0');
-        if (!bytes.empty() && !file.read(bytes.data(), static_cast<std::streamsize>(bytes.size())))
+
+        UniqueWin32Handle file(CreateFileW(
+            path.c_str(),
+            GENERIC_READ,
+            FILE_SHARE_READ,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT,
+            nullptr));
+        if (!file.valid())
         {
-            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeRead"));
+            DWORD const last_error = GetLastError();
+            throw hresult_error(
+                HRESULT_FROM_WIN32(last_error),
+                winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeOpened"));
+        }
+
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!GetFileInformationByHandle(file.handle, &info)
+            || GetFileType(file.handle) != FILE_TYPE_DISK
+            || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0U)
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeReadOrIs"));
+        }
+
+        if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0U)
+        {
+            if (IsNameSurrogateReparsePoint(file.handle))
+            {
+                throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeReadOrIs"));
+            }
+
+            file.reset();
+            file = UniqueWin32Handle(CreateFileW(
+                path.c_str(),
+                GENERIC_READ,
+                FILE_SHARE_READ,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
+                nullptr));
+            if (!file.valid())
+            {
+                DWORD const last_error = GetLastError();
+                throw hresult_error(
+                    HRESULT_FROM_WIN32(last_error),
+                    winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeOpened"));
+            }
+
+            info = {};
+            if (!GetFileInformationByHandle(file.handle, &info)
+                || GetFileType(file.handle) != FILE_TYPE_DISK
+                || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0U
+                || ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0U
+                    && IsNameSurrogateReparsePoint(file.handle)))
+            {
+                throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeReadOrIs"));
+            }
+        }
+
+        std::uint64_t const file_size =
+            (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32U)
+            | static_cast<std::uint64_t>(info.nFileSizeLow);
+        if (file_size > maximum_size)
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeReadOrIs"));
+        }
+
+        std::string bytes;
+        bytes.reserve(static_cast<std::size_t>(file_size));
+        std::vector<char> buffer(64U * 1024U);
+        for (;;)
+        {
+            DWORD read_now{};
+            if (!ReadFile(
+                    file.handle,
+                    buffer.data(),
+                    static_cast<DWORD>(buffer.size()),
+                    &read_now,
+                    nullptr))
+            {
+                DWORD const last_error = GetLastError();
+                throw hresult_error(
+                    HRESULT_FROM_WIN32(last_error),
+                    winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeRead"));
+            }
+            if (read_now == 0U)
+            {
+                break;
+            }
+            if (bytes.size() > static_cast<std::size_t>(maximum_size) - static_cast<std::size_t>(read_now))
+            {
+                throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedProfileFileCouldNotBeReadOrIs"));
+            }
+            bytes.append(buffer.data(), static_cast<std::size_t>(read_now));
         }
         return bytes;
     }
 
     inline void WriteTextFile(hstring const& path, std::string_view contents)
     {
-        constexpr std::size_t maximum_size = 15 * 1024 * 1024;
+        constexpr std::size_t maximum_size = 15U * 1024U * 1024U;
         if (contents.size() > maximum_size)
         {
             throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheExportedDataExceedsTheSupportedFileSize"));
         }
-        std::ofstream file(std::filesystem::path(path.c_str()), std::ios::binary | std::ios::trunc);
-        if (!file || (!contents.empty() && !file.write(contents.data(), static_cast<std::streamsize>(contents.size()))))
+        if (path.empty())
         {
             throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeWritten"));
         }
-        file.flush();
-        if (!file)
+
         {
-            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeSavedCompletely"));
+            UniqueWin32Handle existing_dest(CreateFileW(
+                path.c_str(),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                nullptr));
+            if (existing_dest.valid())
+            {
+                BY_HANDLE_FILE_INFORMATION dest_info{};
+                if (!GetFileInformationByHandle(existing_dest.handle, &dest_info)
+                    || GetFileType(existing_dest.handle) != FILE_TYPE_DISK
+                    || (dest_info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0U
+                    || ((dest_info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0U
+                        && IsNameSurrogateReparsePoint(existing_dest.handle)))
+                {
+                    throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeWritten"));
+                }
+            }
+            else
+            {
+                DWORD const dest_error = GetLastError();
+                if (dest_error != ERROR_FILE_NOT_FOUND)
+                {
+                    throw hresult_error(
+                        HRESULT_FROM_WIN32(dest_error),
+                        winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeWritten"));
+                }
+            }
         }
+
+        std::filesystem::path const dest_path(path.c_str());
+        std::filesystem::path const parent_dir = dest_path.parent_path();
+        std::wstring const base_name = dest_path.filename().wstring();
+        if (base_name.empty() || base_name == L"." || base_name == L"..")
+        {
+            throw hresult_error(E_FAIL, winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeWritten"));
+        }
+
+        DWORD const pid = GetCurrentProcessId();
+        std::uint64_t const tick = GetTickCount64() & 0xFFFFULL;
+        std::wstring temp_path_str;
+        UniqueWin32Handle temp_file;
+        DWORD create_error = ERROR_FILE_EXISTS;
+        for (std::uint32_t attempt = 0U; attempt < 64U; ++attempt)
+        {
+            std::uint64_t const seq = NextTempFileNonce.fetch_add(1U, std::memory_order_relaxed);
+            std::wstring const candidate_name = L".waypoint-" + std::to_wstring(pid)
+                + L"-" + std::to_wstring(tick)
+                + L"-" + std::to_wstring(seq) + L".tmp";
+            std::filesystem::path const candidate_path = parent_dir.empty()
+                ? std::filesystem::path(candidate_name)
+                : (parent_dir / candidate_name);
+            temp_path_str = candidate_path.wstring();
+
+            UniqueWin32Handle candidate(CreateFileW(
+                temp_path_str.c_str(),
+                GENERIC_WRITE,
+                0U,
+                nullptr,
+                CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+                nullptr));
+            if (candidate.valid())
+            {
+                temp_file = std::move(candidate);
+                create_error = ERROR_SUCCESS;
+                break;
+            }
+            create_error = GetLastError();
+            if (create_error != ERROR_FILE_EXISTS && create_error != ERROR_ALREADY_EXISTS)
+            {
+                break;
+            }
+        }
+        if (!temp_file.valid())
+        {
+            throw hresult_error(
+                HRESULT_FROM_WIN32(create_error),
+                winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeWritten"));
+        }
+
+        struct TempFileCleanupGuard
+        {
+            UniqueWin32Handle& handle;
+            std::wstring const& temp_path;
+            bool committed{};
+
+            TempFileCleanupGuard(UniqueWin32Handle& target_handle, std::wstring const& target_path) noexcept
+                : handle(target_handle), temp_path(target_path)
+            {
+            }
+
+            TempFileCleanupGuard(TempFileCleanupGuard const&) = delete;
+            TempFileCleanupGuard& operator=(TempFileCleanupGuard const&) = delete;
+
+            ~TempFileCleanupGuard() noexcept
+            {
+                if (!committed)
+                {
+                    handle.reset();
+                    if (!temp_path.empty())
+                    {
+                        DeleteFileW(temp_path.c_str());
+                    }
+                }
+            }
+        };
+        TempFileCleanupGuard cleanup(temp_file, temp_path_str);
+
+        std::size_t total_written{};
+        while (total_written < contents.size())
+        {
+            std::size_t const remaining = contents.size() - total_written;
+            DWORD const chunk = static_cast<DWORD>(std::min<std::size_t>(remaining, 1024U * 1024U));
+            DWORD written_now{};
+            if (!WriteFile(
+                    temp_file.handle,
+                    contents.data() + total_written,
+                    chunk,
+                    &written_now,
+                    nullptr)
+                || written_now == 0U)
+            {
+                DWORD const last_error = GetLastError();
+                throw hresult_error(
+                    last_error != ERROR_SUCCESS ? HRESULT_FROM_WIN32(last_error) : E_FAIL,
+                    winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeWritten"));
+            }
+            total_written += static_cast<std::size_t>(written_now);
+        }
+
+        if (!FlushFileBuffers(temp_file.handle))
+        {
+            DWORD const last_error = GetLastError();
+            throw hresult_error(
+                HRESULT_FROM_WIN32(last_error),
+                winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeSavedCompletely"));
+        }
+        if (!CloseHandle(std::exchange(temp_file.handle, INVALID_HANDLE_VALUE)))
+        {
+            DWORD const last_error = GetLastError();
+            throw hresult_error(
+                HRESULT_FROM_WIN32(last_error),
+                winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeSavedCompletely"));
+        }
+        if (!MoveFileExW(
+                temp_path_str.c_str(),
+                path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            DWORD const last_error = GetLastError();
+            throw hresult_error(
+                HRESULT_FROM_WIN32(last_error),
+                winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader().GetString(L"ErrorTheSelectedFileCouldNotBeSavedCompletely"));
+        }
+        cleanup.committed = true;
     }
 
     inline std::string ProfileIdForImport(std::uint64_t value)
